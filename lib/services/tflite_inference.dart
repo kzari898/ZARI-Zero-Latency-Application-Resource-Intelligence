@@ -1,0 +1,202 @@
+// ============================================================
+//  services/tflite_inference.dart
+//  FeatureEngineeringEngine  –  converts raw context snapshots
+//  into a Float32List feature vector, then runs TFLite inference.
+// ============================================================
+
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tflite_flutter/tflite_flutter.dart';
+import 'package:uuid/uuid.dart';
+
+import '../models/context_vector.dart';
+
+// ── Provider ─────────────────────────────────────────────────
+final tfliteServiceProvider = Provider<TFLiteInferenceService>(
+      (ref) => TFLiteInferenceService(),
+);
+
+// ══════════════════════════════════════════════════════════════
+//  Feature Engineering Engine
+// ══════════════════════════════════════════════════════════════
+
+/// Converts a [RawContextSnapshot] into a 12-element normalised
+/// [Float32List] that the TFLite Random Forest model expects.
+///
+/// Feature layout (see [ContextVector] constants for indices):
+///   [0]  hourOfDay       → hour / 23
+///   [1]  dayOfWeek       → weekday / 6
+///   [2]  isWeekend       → 1.0 if Sat/Sun else 0.0
+///   [3]  wifiConnected   → 1.0 / 0.0
+///   [4]  wifiSignalNorm  → (dBm + 100) / 70  clamped [0,1]
+///   [5]  btEnabled       → 1.0 / 0.0
+///   [6]  btDeviceCount   → count / 10  clamped [0,1]
+///   [7]  batteryNorm     → percent / 100
+///   [8]  isCharging      → 1.0 / 0.0
+///   [9]  tempNorm        → celsius / 100  clamped [0,1]
+///   [10] ramUsageNorm    → percent / 100
+///   [11] activeAppNorm   → count / 50  clamped [0,1]
+class FeatureEngineeringEngine {
+  static const int featureCount = 12;
+
+  ContextVector engineer(RawContextSnapshot raw) {
+    final features = Float32List(featureCount);
+
+    // [0] hour of day
+    features[ContextVector.kHourOfDay] =
+        raw.capturedAt.hour / 23.0;
+
+    // [1] day of week (Mon=1, Sun=7 → [0,1])
+    features[ContextVector.kDayOfWeek] =
+        (raw.capturedAt.weekday - 1) / 6.0;
+
+    // [2] weekend flag
+    final isWeekend = raw.capturedAt.weekday >= 6;
+    features[ContextVector.kIsWeekend] = isWeekend ? 1.0 : 0.0;
+
+    // [3] wifi connected
+    features[ContextVector.kWifiConnected] =
+    raw.wifiConnected ? 1.0 : 0.0;
+
+    // [4] wifi signal (-100 dBm = 0, -30 dBm = 1)
+    final signalDbm = raw.wifiSignalDbm ?? -100;
+    features[ContextVector.kWifiSignalNorm] =
+        ((signalDbm + 100) / 70.0).clamp(0.0, 1.0);
+
+    // [5] bluetooth enabled
+    features[ContextVector.kBtEnabled] =
+    raw.bluetoothEnabled ? 1.0 : 0.0;
+
+    // [6] bluetooth device count
+    features[ContextVector.kBtDeviceCount] =
+        (raw.bluetoothConnectedDevices / 10.0).clamp(0.0, 1.0);
+
+    // [7] battery
+    features[ContextVector.kBatteryNorm] =
+        (raw.batteryPercent / 100.0).clamp(0.0, 1.0);
+
+    // [8] is charging
+    features[ContextVector.kIsCharging] = raw.isCharging ? 1.0 : 0.0;
+
+    // [9] temperature
+    final temp = raw.temperatureCelsius ?? 25.0;
+    features[ContextVector.kTempNorm] = (temp / 100.0).clamp(0.0, 1.0);
+
+    // [10] RAM usage
+    features[ContextVector.kRamUsageNorm] =
+        (raw.ramUsagePercent / 100.0).clamp(0.0, 1.0);
+
+    // [11] active app count
+    features[ContextVector.kActiveAppNorm] =
+        (raw.activeAppCount / 50.0).clamp(0.0, 1.0);
+
+    return ContextVector(
+      features: features,
+      engineeredAt: DateTime.now(),
+      vectorId: const Uuid().v4(),
+    );
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+//  TFLite Inference Service
+// ══════════════════════════════════════════════════════════════
+
+class TFLiteInferenceService {
+  static const String _modelPath  = 'assets/models/zari_rf.tflite';
+  static const double _preloadThreshold = 0.85;
+  static const int    _topK = 5;
+
+  Interpreter? _interpreter;
+  List<String>  _appLabels = [];
+
+  final FeatureEngineeringEngine _featureEngine = FeatureEngineeringEngine();
+
+  bool get isLoaded => _interpreter != null;
+
+  // ── Init ───────────────────────────────────────────────────
+  Future<void> loadModel({List<String> appLabels = const []}) async {
+    try {
+      _interpreter = await Interpreter.fromAsset(
+        _modelPath,
+        options: InterpreterOptions()..threads = 2,
+      );
+      _appLabels = appLabels.isNotEmpty ? appLabels : _defaultLabels;
+      debugPrint('[TFLite] Model loaded. Input: '
+          '${_interpreter!.getInputTensors().first.shape}');
+    } on Exception catch (e) {
+      debugPrint('[TFLite] Load failed: $e');
+    }
+  }
+
+  void dispose() {
+    _interpreter?.close();
+    _interpreter = null;
+  }
+
+  // ── Run inference ─────────────────────────────────────────
+  InferencePrediction? predict(RawContextSnapshot rawContext) {
+    if (_interpreter == null) {
+      debugPrint('[TFLite] Model not loaded.');
+      return null;
+    }
+
+    // 1. Feature engineering
+    final vector = _featureEngine.engineer(rawContext);
+
+    // 2. Prepare tensors
+    //    Input shape:  [1, 12]  (batch size 1, 12 features)
+    //    Output shape: [1, N]   (N = number of app classes)
+    final input  = [vector.features.toList()];
+    final output = List.generate(
+      1, (_) => List.filled(_appLabels.length, 0.0),
+    );
+
+    // 3. Run model
+    _interpreter!.run(input, output);
+
+    // 4. Post-process – softmax probabilities
+    final probs   = _softmax(output[0]);
+    final indexed = List.generate(probs.length, (i) => (i, probs[i]));
+    indexed.sort((a, b) => b.$2.compareTo(a.$2));
+
+    final topK = indexed
+        .take(_topK)
+        .map((e) => AppProbability(
+      appName: e.$1 < _appLabels.length
+          ? _appLabels[e.$1]
+          : 'App ${e.$1}',
+      probability: e.$2,
+    ))
+        .toList();
+
+    final best       = topK.first;
+    final confidence = best.probability;
+
+    return InferencePrediction(
+      predictedAppName: best.appName,
+      confidenceScore: confidence,
+      shouldPreload: confidence >= _preloadThreshold,
+      topK: topK,
+      predictedAt: DateTime.now(),
+    );
+  }
+
+  // ── Helpers ────────────────────────────────────────────────
+  List<double> _softmax(List<double> logits) {
+    final maxVal = logits.reduce(math.max);
+    final exps   = logits.map((x) => math.exp(x - maxVal)).toList();
+    final sum    = exps.reduce((a, b) => a + b);
+    return exps.map((e) => e / sum).toList();
+  }
+
+  static final List<String> _defaultLabels = [
+    'Chrome', 'Spotify', 'VSCode', 'Slack', 'Discord',
+    'Excel', 'Word', 'Zoom', 'Steam', 'Firefox',
+    'Terminal', 'Notepad++', 'Photoshop', 'OBS', 'Teams',
+    'Outlook', 'PowerPoint', 'Explorer', 'Task Manager', 'Settings',
+  ];
+}

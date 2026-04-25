@@ -1,0 +1,98 @@
+name: zari
+description: Z.A.R.I. - Zero-latency Application Resource Intelligence
+version: 1.0.0+1
+publish_to: 'none'
+
+environment:
+  sdk: '>=3.9.0 <4.0.0'
+  flutter: '>=3.35.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # ── Firebase ──────────────────────────────────────────────
+  firebase_core: ^4.7.0
+  firebase_auth: ^6.4.0
+  cloud_firestore: ^6.3.0
+  firebase_storage: ^13.3.0
+
+  # ── Local Persistence ─────────────────────────────────────
+  sqflite: ^2.3.3+1
+  sqflite_common_ffi: ^2.3.4+1      # Windows Desktop support (2.4.x needs Dart >=3.10)
+  path: ^1.9.1
+  path_provider: ^2.1.5
+
+  # ── ML / TFLite ───────────────────────────────────────────
+  tflite_flutter: ^0.12.1           # Official TF-managed fork (helper pkg discontinued)
+
+  # ── State Management ──────────────────────────────────────
+  riverpod: ^3.2.1
+  flutter_riverpod: ^3.3.1
+
+  # ── Connectivity & Platform ───────────────────────────────
+  connectivity_plus: ^6.1.0
+  permission_handler: ^11.3.1
+  battery_plus: ^6.0.3
+
+  # ── Navigation ────────────────────────────────────────────
+  go_router: ^17.2.2
+
+  # ── UI & Animation ────────────────────────────────────────
+  glassmorphism: ^3.0.0
+  lottie: ^3.3.1
+  shimmer: ^3.0.0
+  animated_text_kit: ^4.2.3
+  fl_chart: ^1.2.0
+  percent_indicator: ^4.2.3
+  rive: ^0.13.18
+
+  # ── Utilities ─────────────────────────────────────────────
+  intl: ^0.20.1
+  uuid: ^4.5.1
+  logger: ^2.5.0
+  freezed_annotation: ^3.1.0
+  json_annotation: ^4.9.0
+  equatable: ^2.0.5
+  collection: ^1.19.1
+  rxdart: ^0.28.0
+
+  # ── Windows Desktop ───────────────────────────────────────
+  window_manager: ^0.5.1
+  bitsdojo_window: ^0.1.6
+  screen_retriever: ^0.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  build_runner: ^2.4.14
+  freezed: ^3.2.3
+  json_serializable: ^6.9.5
+  mockito: ^5.4.5
+  faker: ^2.2.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/models/
+    - assets/lottie/
+    - assets/images/
+    - assets/fonts/
+
+  fonts:
+    - family: Rajdhani
+      fonts:
+        - asset: assets/fonts/Rajdhani-Regular.ttf
+        - asset: assets/fonts/Rajdhani-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Rajdhani-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Rajdhani-Bold.ttf
+          weight: 700
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Regular.ttf
+        - asset: assets/fonts/JetBrainsMono-Bold.ttf
+          weight: 700
