@@ -28,9 +28,12 @@ class RamMetrics extends Equatable {
     usedGb: (map['used_gb'] as num).toDouble(),
     availableGb: (map['available_gb'] as num).toDouble(),
     usagePercent: (map['usage_percent'] as num).toDouble(),
-    timestamp: DateTime.fromMillisecondsSinceEpoch(map['timestamp'] as int),
+    timestamp: map['timestamp'] != null
+        ? DateTime.fromMillisecondsSinceEpoch(
+            map['timestamp'] is int ? map['timestamp'] as int : (map['timestamp'] as num).toInt())
+        : DateTime.now(),
     topProcesses: (map['top_processes'] as List? ?? [])
-        .map((e) => ProcessInfo.fromMap(e as Map<String, dynamic>))
+        .map((e) => ProcessInfo.fromMap(Map<String, dynamic>.from(e as Map)))
         .toList(),
   );
 

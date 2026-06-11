@@ -4,6 +4,7 @@
 //  Shown when the user is not logged in.
 // ============================================================
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -32,14 +33,35 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     super.dispose();
   }
 
+  String _friendlyAuthError(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'user-not-found':      return 'No account found with this email.';
+      case 'wrong-password':      return 'Incorrect password. Please try again.';
+      case 'invalid-email':       return 'The email address is not valid.';
+      case 'user-disabled':       return 'This account has been disabled.';
+      case 'too-many-requests':   return 'Too many attempts. Please wait and try again.';
+      case 'network-request-failed': return 'Network error. Check your connection.';
+      case 'invalid-credential':  return 'Incorrect email or password.';
+      default:                    return 'Sign-in failed. Please check your credentials.';
+    }
+  }
+
   Future<void> _signIn() async {
+    final email = _emailCtrl.text.trim();
+    final password = _passwordCtrl.text;
+    if (email.isEmpty || password.isEmpty) {
+      setState(() => _error = 'Please enter your email and password.');
+      return;
+    }
     setState(() { _isLoading = true; _error = null; });
     try {
       final svc = ref.read(firebaseServiceProvider);
-      await svc.signInWithEmail(_emailCtrl.text.trim(), _passwordCtrl.text);
-      if (mounted) context.go(AppRoutes.dashboard);
+      await svc.signInWithEmail(email, password);
+      // Navigation is handled automatically by the GoRouter auth redirect guard.
+    } on FirebaseAuthException catch (e) {
+      if (mounted) setState(() => _error = _friendlyAuthError(e));
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = 'An unexpected error occurred. Please try again.');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -145,6 +167,28 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           ),
                         )
                       : const Text('SIGN IN'),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // Forgot password
+              SizedBox(
+                width: double.infinity,
+                child: TextButton(
+                  onPressed: _isLoading ? null : () => context.go(AppRoutes.forgotPassword),
+                  child: const Text('Forgot Password?',
+                    style: TextStyle(color: GlassConstants.neonCyan, fontSize: 13)),
+                ),
+              ),
+              const SizedBox(height: 4),
+
+              // Create account
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _isLoading ? null : () => context.go(AppRoutes.createAccount),
+                  icon: const Icon(Icons.person_add_rounded, size: 16),
+                  label: const Text('CREATE AN ACCOUNT'),
                 ),
               ),
             ],

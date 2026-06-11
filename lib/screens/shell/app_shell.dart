@@ -1,7 +1,7 @@
 // ============================================================
 //  screens/shell/app_shell.dart
-//  Main application shell – animated glassmorphic background,
-//  AdaptiveNavigationRail sidebar, safety overlay injection.
+//  ZARI – Light vibrant shell v2
+//  White sidebar with colored pill indicators + soft blob bg
 // ============================================================
 
 import 'dart:math' as math;
@@ -14,76 +14,38 @@ import 'package:go_router/go_router.dart';
 import '../../core/router/app_router.dart';
 import '../../core/constants/glass_constants.dart';
 import '../../services/system_monitor.dart';
+import '../../services/green_mode_service.dart';
 import '../../widgets/safety_overlay.dart';
 
-// ── Nav item descriptor ───────────────────────────────────────
 class _NavItem {
-  final String route;
+  final String   route;
   final IconData icon;
   final IconData activeIcon;
-  final String label;
-
+  final String   label;
+  final Color    accentColor;
   const _NavItem({
     required this.route,
     required this.icon,
     required this.activeIcon,
     required this.label,
+    this.accentColor = GlassConstants.neonViolet,
   });
 }
 
 const List<_NavItem> _navItems = [
-  _NavItem(
-    route: AppRoutes.dashboard,
-    icon: Icons.dashboard_outlined,
-    activeIcon: Icons.dashboard_rounded,
-    label: 'Dashboard',
-  ),
-  _NavItem(
-    route: AppRoutes.ramManager,
-    icon: Icons.memory_outlined,
-    activeIcon: Icons.memory_rounded,
-    label: 'RAM',
-  ),
-  _NavItem(
-    route: AppRoutes.inference,
-    icon: Icons.psychology_outlined,
-    activeIcon: Icons.psychology_rounded,
-    label: 'Inference',
-  ),
-  _NavItem(
-    route: AppRoutes.zombie,
-    icon: Icons.bug_report_outlined,
-    activeIcon: Icons.bug_report_rounded,
-    label: 'Zombie',
-  ),
-  _NavItem(
-    route: AppRoutes.safety,
-    icon: Icons.shield_outlined,
-    activeIcon: Icons.shield_rounded,
-    label: 'Safety',
-  ),
-  _NavItem(
-    route: AppRoutes.logs,
-    icon: Icons.receipt_long_outlined,
-    activeIcon: Icons.receipt_long_rounded,
-    label: 'Logs',
-  ),
-  _NavItem(
-    route: AppRoutes.profile,
-    icon: Icons.person_outlined,
-    activeIcon: Icons.person_rounded,
-    label: 'Profile',
-  ),
-  _NavItem(
-    route: AppRoutes.settings,
-    icon: Icons.settings_outlined,
-    activeIcon: Icons.settings_rounded,
-    label: 'Settings',
-  ),
+  _NavItem(route: AppRoutes.dashboard,  icon: Icons.dashboard_outlined,    activeIcon: Icons.dashboard_rounded,    label: 'Dashboard',  accentColor: GlassConstants.neonViolet),
+  _NavItem(route: AppRoutes.ramManager, icon: Icons.memory_outlined,       activeIcon: Icons.memory_rounded,       label: 'RAM',        accentColor: GlassConstants.neonCyan),
+  _NavItem(route: AppRoutes.inference,  icon: Icons.psychology_outlined,   activeIcon: Icons.psychology_rounded,   label: 'Inference',  accentColor: Color(0xFFFF4DAD)),
+  _NavItem(route: AppRoutes.zombie,     icon: Icons.bug_report_outlined,   activeIcon: Icons.bug_report_rounded,   label: 'Zombie',     accentColor: GlassConstants.neonAmber),
+  _NavItem(route: AppRoutes.safety,     icon: Icons.shield_outlined,       activeIcon: Icons.shield_rounded,       label: 'Safety',     accentColor: GlassConstants.neonRed),
+  _NavItem(route: AppRoutes.logs,       icon: Icons.receipt_long_outlined, activeIcon: Icons.receipt_long_rounded, label: 'Logs',       accentColor: GlassConstants.neonViolet),
+  _NavItem(route: AppRoutes.greenMode,  icon: Icons.eco_outlined,          activeIcon: Icons.eco_rounded,          label: 'Green',      accentColor: GlassConstants.neonGreen),
+  _NavItem(route: AppRoutes.scheduler,  icon: Icons.schedule_outlined,     activeIcon: Icons.schedule_rounded,     label: 'Schedule',   accentColor: GlassConstants.neonCyan),
+  _NavItem(route: AppRoutes.profile,    icon: Icons.person_outlined,       activeIcon: Icons.person_rounded,       label: 'Profile',    accentColor: GlassConstants.neonViolet),
+  _NavItem(route: AppRoutes.settings,   icon: Icons.settings_outlined,     activeIcon: Icons.settings_rounded,     label: 'Settings',   accentColor: GlassConstants.textMuted),
+  _NavItem(route: AppRoutes.chatbot,    icon: Icons.smart_toy_outlined,    activeIcon: Icons.smart_toy_rounded,    label: 'Assistant',  accentColor: GlassConstants.neonCyan),
 ];
 
-// ══════════════════════════════════════════════════════════════
-//  AppShell
 // ══════════════════════════════════════════════════════════════
 class AppShell extends ConsumerWidget {
   final Widget child;
@@ -91,36 +53,64 @@ class AppShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final monitor = ref.watch(systemMonitorProvider);
+    final monitor   = ref.watch(systemMonitorProvider);
+    final greenMode = ref.watch(greenModeProvider);
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: isDark ? const Color(0xFF0D0E1A) : GlassConstants.scaffoldBg,
       body: Stack(
         children: [
-          // ── Animated blob background ─────────────────────
-          const _BlobBackground(),
+          // Soft animated blob background
+          _BlobBackground(greenMode: greenMode),
 
-          // ── Layout ───────────────────────────────────────
           Row(
             children: [
-              // Navigation rail
               _ZariNavigationRail(),
-
-              // Vertical divider
-              Container(
-                width: 1,
-                color: GlassConstants.borderWeak,
-              ),
-
-              // Page content
+              // Subtle divider
+              Container(width: 1, color: GlassConstants.borderWeak),
               Expanded(child: child),
             ],
           ),
 
-          // ── Safety overlay (global) ──────────────────────
+          // Safety overlay
           if (monitor.safetyState.isBlocked)
-            SafetyProtocolOverlay(
-              message: monitor.safetyState.message,
+            SafetyProtocolOverlay(message: monitor.safetyState.message),
+
+          // Scheduler blocked banner
+          if (monitor.isPredictionBlocked)
+            Positioned(
+              top: 0, left: 89, right: 0,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                decoration: BoxDecoration(
+                  color: GlassConstants.violetFill,
+                  border: const Border(
+                    bottom: BorderSide(color: GlassConstants.borderPrimary, width: 1),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: GlassConstants.neonViolet.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Icon(Icons.schedule_rounded, size: 13, color: GlassConstants.neonViolet),
+                    ),
+                    const SizedBox(width: 10),
+                    const Text(
+                      'SCHEDULER: Prediction & preloading paused for this time window.',
+                      style: TextStyle(
+                        fontFamily: 'JetBrainsMono', fontSize: 10,
+                        letterSpacing: 0.8, color: GlassConstants.neonViolet,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
         ],
       ),
@@ -132,52 +122,100 @@ class AppShell extends ConsumerWidget {
 class _ZariNavigationRail extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final location  = GoRouterState.of(context).matchedLocation;
+    final location    = GoRouterState.of(context).matchedLocation;
+    final isGreenMode = ref.watch(greenModeProvider);
+    final isDark      = Theme.of(context).brightness == Brightness.dark;
 
-    int selectedIndex = _navItems.indexWhere(
-          (item) => location.startsWith(item.route),
-    );
+    int selectedIndex = _navItems.indexWhere((item) => location.startsWith(item.route));
     if (selectedIndex == -1) selectedIndex = 0;
 
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: Container(
-          width: 88,
-          color: GlassConstants.cardBackground,
+    return Container(
+      width: 88,
+      decoration: BoxDecoration(
+        color: isDark
+            ? const Color(0xFF14162A).withValues(alpha: 0.92)
+            : Colors.white.withValues(alpha: 0.85),
+        border: Border(right: BorderSide(
+          color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+        )),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF6C47FF).withValues(alpha: 0.06),
+            blurRadius: 32,
+            offset: const Offset(4, 0),
+          ),
+        ],
+      ),
+      child: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
           child: Column(
             children: [
-              // ── Logo ─────────────────────────────────────
-              const SizedBox(height: 24),
-              _ZariLogo(),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
 
-              Container(height: 1, color: GlassConstants.borderWeak,
-                  margin: const EdgeInsets.symmetric(horizontal: 12)),
+              // ── Logo mark ────────────────────────────────
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 600),
+                width: 50, height: 50,
+                decoration: BoxDecoration(
+                  gradient: isGreenMode
+                      ? GlassConstants.preloadGradient
+                      : GlassConstants.cyanGradient,
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: GlassConstants.accentShadow,
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  'Z',
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                    fontSize: 28, fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'ZARI',
+                style: TextStyle(
+                  fontFamily: 'JetBrainsMono', fontSize: 8,
+                  letterSpacing: 2.5, fontWeight: FontWeight.w700,
+                  color: GlassConstants.neonViolet,
+                ),
+              ),
+
               const SizedBox(height: 16),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Divider(color: GlassConstants.borderWeak, height: 1),
+              ),
+              const SizedBox(height: 12),
 
               // ── Nav items ─────────────────────────────────
               Expanded(
                 child: ListView.builder(
                   itemCount: _navItems.length,
+                  padding: const EdgeInsets.only(bottom: 8),
                   itemBuilder: (_, i) {
-                    final item      = _navItems[i];
-                    final isActive  = i == selectedIndex;
+                    final item     = _navItems[i];
+                    final isActive = i == selectedIndex;
+                    final accent   = item.accentColor;
+
                     return _NavRailItem(
-                      item: item,
-                      isActive: isActive,
+                      item: item, isActive: isActive, accent: accent,
                       onTap: () => context.go(item.route),
                     );
                   },
                 ),
               ),
 
-              // ── Z.A.R.I. version ─────────────────────────
               Padding(
-                padding: const EdgeInsets.only(bottom: 20),
+                padding: const EdgeInsets.only(bottom: 16),
                 child: Text(
-                  'v1.0',
-                  style: theme.textTheme.labelSmall,
+                  'v2.0',
+                  style: TextStyle(
+                    fontFamily: 'JetBrainsMono', fontSize: 8,
+                    letterSpacing: 1.5, color: GlassConstants.textMuted,
+                  ),
                 ),
               ),
             ],
@@ -189,16 +227,14 @@ class _ZariNavigationRail extends ConsumerWidget {
 }
 
 class _NavRailItem extends StatefulWidget {
-  final _NavItem item;
-  final bool isActive;
+  final _NavItem     item;
+  final bool         isActive;
+  final Color        accent;
   final VoidCallback onTap;
-
   const _NavRailItem({
-    required this.item,
-    required this.isActive,
-    required this.onTap,
+    required this.item, required this.isActive,
+    required this.accent, required this.onTap,
   });
-
   @override
   State<_NavRailItem> createState() => _NavRailItemState();
 }
@@ -212,71 +248,66 @@ class _NavRailItemState extends State<_NavRailItem>
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 150),
-    );
-    _scale = Tween<double>(begin: 1.0, end: 1.1).animate(
-      CurvedAnimation(parent: _ctrl, curve: Curves.easeOut),
-    );
+    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 150));
+    _scale = Tween<double>(begin: 1.0, end: 1.08)
+        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOut));
   }
 
   @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
+  void dispose() { _ctrl.dispose(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) {
-    final theme    = Theme.of(context);
-    final active   = widget.isActive;
-    final color    = active
-        ? GlassConstants.neonCyan
-        : (_hovered ? Colors.white70 : const Color(0xFF6B6F9A));
+    final active  = widget.isActive;
+    final accent  = widget.accent;
+    final isDark  = Theme.of(context).brightness == Brightness.dark;
+
+    final iconColor = active
+        ? accent
+        : (_hovered
+            ? (isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary)
+            : (isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted));
 
     return MouseRegion(
-      onEnter: (_) {
-        setState(() => _hovered = true);
-        _ctrl.forward();
-      },
-      onExit: (_) {
-        setState(() => _hovered = false);
-        _ctrl.reverse();
-      },
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) { setState(() => _hovered = true);  _ctrl.forward(); },
+      onExit:  (_) { setState(() => _hovered = false); _ctrl.reverse(); },
       child: GestureDetector(
         onTap: widget.onTap,
         child: ScaleTransition(
           scale: _scale,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
-            margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             padding: const EdgeInsets.symmetric(vertical: 10),
             decoration: BoxDecoration(
               color: active
-                  ? GlassConstants.cyanFill
-                  : Colors.transparent,
+                  ? accent.withValues(alpha: 0.10)
+                  : (_hovered
+                      ? (isDark
+                          ? Colors.white.withValues(alpha: 0.05)
+                          : GlassConstants.scaffoldBg)
+                      : Colors.transparent),
               borderRadius: GlassConstants.smallRadius,
               border: active
-                  ? Border.all(color: GlassConstants.borderPrimary)
+                  ? Border(left: BorderSide(color: accent, width: 3))
                   : null,
             ),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
                   active ? widget.item.activeIcon : widget.item.icon,
-                  color: color,
-                  size: 22,
+                  color: iconColor, size: 22,
                 ),
                 const SizedBox(height: 4),
                 Text(
                   widget.item.label.toUpperCase(),
                   style: TextStyle(
                     fontFamily: 'JetBrainsMono',
-                    fontSize: 9,
-                    letterSpacing: 0.5,
+                    fontSize: 8, letterSpacing: 0.5,
                     fontWeight: active ? FontWeight.w700 : FontWeight.w400,
-                    color: color,
+                    color: iconColor,
                   ),
                 ),
               ],
@@ -288,38 +319,10 @@ class _NavRailItemState extends State<_NavRailItem>
   }
 }
 
-// ── Z.A.R.I. logo mark ────────────────────────────────────────
-class _ZariLogo extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 48,
-      height: 48,
-      decoration: BoxDecoration(
-        gradient: GlassConstants.cyanGradient,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: GlassConstants.cardShadow,
-      ),
-      alignment: Alignment.center,
-      child: const Text(
-        'Z',
-        style: TextStyle(
-          fontFamily: 'Rajdhani',
-          fontSize: 28,
-          fontWeight: FontWeight.w700,
-          color: Color(0xFF06070F),
-        ),
-      ),
-    );
-  }
-}
-
-// ══════════════════════════════════════════════════════════════
-//  Animated blob background
-// ══════════════════════════════════════════════════════════════
+// ── Blob background (light pastel blobs on white) ─────────────
 class _BlobBackground extends StatefulWidget {
-  const _BlobBackground();
-
+  final bool greenMode;
+  const _BlobBackground({this.greenMode = false});
   @override
   State<_BlobBackground> createState() => _BlobBackgroundState();
 }
@@ -329,120 +332,91 @@ class _BlobBackgroundState extends State<_BlobBackground>
   late final List<AnimationController> _controllers;
   late final List<Animation<Offset>>   _positions;
 
-  static const _blobs = [
-    _BlobData(color: Color(0x3300FFD1), radius: 300, beginX: 0.1, beginY: 0.1),
-    _BlobData(color: Color(0x337B61FF), radius: 250, beginX: 0.8, beginY: 0.3),
-    _BlobData(color: Color(0x2239FF14), radius: 200, beginX: 0.5, beginY: 0.8),
-    _BlobData(color: Color(0x22FF3B5C), radius: 180, beginX: 0.2, beginY: 0.7),
-  ];
+  static const _blobRadii = [350.0, 280.0, 220.0, 200.0];
+  static const _beginX    = [0.05, 0.7,  0.45, 0.15];
+  static const _beginY    = [0.05, 0.2,  0.75, 0.65];
 
   @override
   void initState() {
     super.initState();
     final rng = math.Random(42);
+    _controllers = List.generate(4, (i) => AnimationController(
+      vsync: this,
+      duration: Duration(seconds: widget.greenMode ? 50 + i * 12 : 14 + i * 5),
+    )..repeat(reverse: true));
 
-    _controllers = List.generate(_blobs.length, (i) {
-      return AnimationController(
-        vsync: this,
-        duration: Duration(seconds: 12 + i * 4),
-      )..repeat(reverse: true);
-    });
-
-    _positions = List.generate(_blobs.length, (i) {
-      final blob = _blobs[i];
-      final endX = blob.beginX + (rng.nextDouble() - 0.5) * 0.4;
-      final endY = blob.beginY + (rng.nextDouble() - 0.5) * 0.4;
+    _positions = List.generate(4, (i) {
+      final endX = (_beginX[i] + (rng.nextDouble() - 0.5) * 0.45).clamp(0.0, 1.0);
+      final endY = (_beginY[i] + (rng.nextDouble() - 0.5) * 0.45).clamp(0.0, 1.0);
       return Tween<Offset>(
-        begin: Offset(blob.beginX, blob.beginY),
-        end: Offset(endX.clamp(0.0, 1.0), endY.clamp(0.0, 1.0)),
-      ).animate(CurvedAnimation(
-        parent: _controllers[i],
-        curve: Curves.easeInOut,
-      ));
+        begin: Offset(_beginX[i], _beginY[i]),
+        end: Offset(endX, endY),
+      ).animate(CurvedAnimation(parent: _controllers[i], curve: Curves.easeInOut));
     });
   }
 
   @override
   void dispose() {
-    for (final c in _controllers) {
-      c.dispose();
-    }
+    for (final c in _controllers) { c.dispose(); }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Dark blob colours are more saturated/deeper for visibility on dark bg
+    final blobColors = isDark
+        ? const [
+            Color(0x456C47FF),
+            Color(0x3500C9FF),
+            Color(0x3000D4A8),
+            Color(0x38FF4DAD),
+          ]
+        : const [
+            Color(0x306C47FF),
+            Color(0x2800C9FF),
+            Color(0x2800D4A8),
+            Color(0x28FF4DAD),
+          ];
+
     return Positioned.fill(
       child: Stack(
         children: [
-          // Deep space base
-          Container(color: const Color(0xFF06070F)),
+          // Base background
+          Container(
+            color: isDark ? const Color(0xFF0D0E1A) : GlassConstants.scaffoldBg,
+          ),
 
-          // Blobs
-          ...List.generate(_blobs.length, (i) {
-            final blob = _blobs[i];
-            return AnimatedBuilder(
-              animation: _positions[i],
-              builder: (context, _) {
-                return Positioned.fill(
-                  child: FractionalTranslation(
-                    translation: _positions[i].value,
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 80, sigmaY: 80),
-                      child: Container(
-                        width: blob.radius * 2,
-                        height: blob.radius * 2,
-                        decoration: BoxDecoration(
-                          color: blob.color,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
+          // Animated soft blobs
+          ...List.generate(4, (i) => AnimatedBuilder(
+            animation: _positions[i],
+            builder: (_, __) => Positioned.fill(
+              child: FractionalTranslation(
+                translation: _positions[i].value,
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: Container(
+                    width: _blobRadii[i] * 2,
+                    height: _blobRadii[i] * 2,
+                    decoration: BoxDecoration(
+                      color: blobColors[i],
+                      shape: BoxShape.circle,
                     ),
                   ),
-                );
-              },
-            );
-          }),
+                ),
+              ),
+            ),
+          )),
 
-          // Fine noise overlay for texture
+          // Blur pass to smear blobs
           Positioned.fill(
-            child: CustomPaint(
-              painter: _NoisePainter(),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 80, sigmaY: 80),
+              child: const SizedBox.expand(),
             ),
           ),
         ],
       ),
     );
   }
-}
-
-class _BlobData {
-  final Color  color;
-  final double radius;
-  final double beginX;
-  final double beginY;
-  const _BlobData({
-    required this.color,
-    required this.radius,
-    required this.beginX,
-    required this.beginY,
-  });
-}
-
-// Minimal noise grain painter
-class _NoisePainter extends CustomPainter {
-  static final _rng = math.Random(0);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = Colors.white.withOpacity(0.012);
-    for (int i = 0; i < 800; i++) {
-      final x = _rng.nextDouble() * size.width;
-      final y = _rng.nextDouble() * size.height;
-      canvas.drawCircle(Offset(x, y), 0.5, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

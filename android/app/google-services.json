@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "11237150799",
+    "project_id": "zari-9f575",
+    "storage_bucket": "zari-9f575.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:11237150799:android:af2669054dd204fa265a3a",
+        "android_client_info": {
+          "package_name": "com.example.code"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCODXdKAiNKG-qSL5rO__3GWA7-WoOgiAY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

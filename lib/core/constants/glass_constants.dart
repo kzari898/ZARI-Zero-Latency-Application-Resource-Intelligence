@@ -1,83 +1,127 @@
 // ============================================================
-//  core/theme/glass_constants.dart
-//  Glassmorphism design tokens – colours, blur, radius, etc.
+//  core/constants/glass_constants.dart
+//  ZARI – Light vibrant design tokens v2
+//  Premium light theme: soft whites + vivid electric accents
 // ============================================================
 
 import 'package:flutter/material.dart';
 
 abstract final class GlassConstants {
   // ── Blur sigmas ────────────────────────────────────────────
-  static const double blurStrong  = 40.0;
-  static const double blurMedium  = 20.0;
-  static const double blurLight   = 10.0;
+  static const double blurStrong = 40.0;
+  static const double blurMedium = 20.0;
+  static const double blurLight  = 10.0;
 
   // ── Background fills ───────────────────────────────────────
-  static const Color cardBackground   = Color(0x1AFFFFFF);  // 10 %
-  static const Color inputBackground  = Color(0x0DFFFFFF);  // 5 %
-  static const Color modalBackground  = Color(0x26000000);  // 15 %
-  static const Color overlayBarrier   = Color(0xCC000000);  // 80 %
+  static const Color scaffoldBg     = Color(0xFFF0F2FF); // lavender-white
+  static const Color cardBackground = Color(0xFFFFFFFF); // pure white
+  static const Color inputBackground = Color(0xFFF5F6FF);
+  static const Color modalBackground = Color(0x99FFFFFF);
+  static const Color overlayBarrier  = Color(0x66000000);
 
   // ── Border colours ─────────────────────────────────────────
-  static const Color borderWeak      = Color(0x1AFFFFFF);   // 10 %
-  static const Color borderMedium    = Color(0x33FFFFFF);   // 20 %
-  static const Color borderStrong    = Color(0x66FFFFFF);   // 40 %
-  static const Color borderPrimary   = Color(0x9900FFD1);   // cyan 60 %
-  static const Color borderDanger    = Color(0x99FF3B5C);   // red  60 %
-  static const Color borderSuccess   = Color(0x9939FF14);   // green60 %
+  static const Color borderWeak    = Color(0xFFE4E6F5);
+  static const Color borderMedium  = Color(0xFFCDD0EE);
+  static const Color borderStrong  = Color(0xFFB0B5DF);
+  static const Color borderPrimary = Color(0xFF6C47FF);   // violet
+  static const Color borderDanger  = Color(0xFFFF4567);
+  static const Color borderSuccess = Color(0xFF00D4A8);
+  static const Color borderInfo    = Color(0xFF00C9FF);
 
   // ── Tinted fills ───────────────────────────────────────────
-  static const Color cyanFill   = Color(0x1A00FFD1);
-  static const Color violetFill = Color(0x1A7B61FF);
-  static const Color greenFill  = Color(0x1A39FF14);
-  static const Color redFill    = Color(0x1AFF3B5C);
+  static const Color violetFill = Color(0xFFEDE8FF); // soft violet tint
+  static const Color cyanFill   = Color(0xFFE0F8FF); // soft sky tint
+  static const Color greenFill  = Color(0xFFDFF9F3); // soft mint tint
+  static const Color redFill    = Color(0xFFFFEAEE); // soft coral tint
+  static const Color amberFill  = Color(0xFFFFF4E0); // soft amber tint
 
   // ── Border radius ──────────────────────────────────────────
-  static final BorderRadius defaultRadius  = BorderRadius.circular(16);
-  static final BorderRadius largeRadius    = BorderRadius.circular(24);
-  static final BorderRadius smallRadius    = BorderRadius.circular(8);
-  static final BorderRadius pillRadius     = BorderRadius.circular(100);
+  static final BorderRadius defaultRadius = BorderRadius.circular(16);
+  static final BorderRadius largeRadius   = BorderRadius.circular(24);
+  static final BorderRadius smallRadius   = BorderRadius.circular(10);
+  static final BorderRadius pillRadius    = BorderRadius.circular(100);
 
-  // ── Accent colours (raw) ───────────────────────────────────
-  static const Color neonCyan    = Color(0xFF00FFD1);
-  static const Color neonGreen   = Color(0xFF39FF14);
-  static const Color neonViolet  = Color(0xFF7B61FF);
-  static const Color neonRed     = Color(0xFFFF3B5C);
-  static const Color neonAmber   = Color(0xFFFFAB00);
+  // ── Accent colours (vivid, eye-catching) ───────────────────
+  static const Color neonCyan   = Color(0xFF00C9FF); // vivid sky
+  static const Color neonGreen  = Color(0xFF00D4A8); // vivid mint
+  static const Color neonViolet = Color(0xFF6C47FF); // electric violet
+  static const Color neonRed    = Color(0xFFFF4567); // coral red
+  static const Color neonAmber  = Color(0xFFFF9500); // vivid amber
+  static const Color neonPink   = Color(0xFFFF4DAD); // hot pink
+
+  // ── Text colours ───────────────────────────────────────────
+  static const Color textPrimary = Color(0xFF1A1D3A); // deep navy
+  static const Color textMuted   = Color(0xFF7B82A8); // lavender gray
+  static const Color textOnAccent = Color(0xFFFFFFFF); // white on buttons
 
   // ── Gradient presets ───────────────────────────────────────
   static const LinearGradient cyanGradient = LinearGradient(
-    colors: [Color(0xFF00FFD1), Color(0xFF7B61FF)],
+    colors: [Color(0xFF6C47FF), Color(0xFF00C9FF)],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  static const LinearGradient violetGradient = LinearGradient(
+    colors: [Color(0xFF6C47FF), Color(0xFFFF4DAD)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient dangerGradient = LinearGradient(
-    colors: [Color(0xFFFF3B5C), Color(0xFFFFAB00)],
+    colors: [Color(0xFFFF4567), Color(0xFFFF9500)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient preloadGradient = LinearGradient(
-    colors: [Color(0xFF39FF14), Color(0xFF00FFD1)],
+    colors: [Color(0xFF00D4A8), Color(0xFF6C47FF)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
-  // ── Shadow ─────────────────────────────────────────────────
+  static const LinearGradient sunriseGradient = LinearGradient(
+    colors: [Color(0xFFFF9500), Color(0xFFFF4DAD)],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  // ── Card shadow (light, coloured) ──────────────────────────
   static List<BoxShadow> get cardShadow => [
-    const BoxShadow(
-      color: Color(0x3300FFD1),
+    BoxShadow(
+      color: const Color(0xFF6C47FF).withValues(alpha: 0.08),
       blurRadius: 24,
-      spreadRadius: -4,
-      offset: Offset(0, 8),
+      spreadRadius: 0,
+      offset: const Offset(0, 6),
+    ),
+    BoxShadow(
+      color: Colors.black.withValues(alpha: 0.04),
+      blurRadius: 8,
+      offset: const Offset(0, 2),
+    ),
+  ];
+
+  static List<BoxShadow> get accentShadow => [
+    BoxShadow(
+      color: const Color(0xFF6C47FF).withValues(alpha: 0.30),
+      blurRadius: 20,
+      spreadRadius: -2,
+      offset: const Offset(0, 8),
     ),
   ];
 
   static List<BoxShadow> get dangerShadow => [
-    const BoxShadow(
-      color: Color(0x55FF3B5C),
-      blurRadius: 24,
-      spreadRadius: -4,
+    BoxShadow(
+      color: const Color(0xFFFF4567).withValues(alpha: 0.25),
+      blurRadius: 20,
+      spreadRadius: -2,
+    ),
+  ];
+
+  static List<BoxShadow> get successShadow => [
+    BoxShadow(
+      color: const Color(0xFF00D4A8).withValues(alpha: 0.25),
+      blurRadius: 20,
+      spreadRadius: -2,
     ),
   ];
 }

@@ -1,7 +1,7 @@
 // ============================================================
 //  services/sqlite_service.dart
 //  DatabaseHelper using sqflite (sqflite_common_ffi on Desktop).
-//  Stores raw behavioral logs. Implements cloud ↔ local merge.
+//  v3: adds app_settings + prediction_schedules tables.
 // ============================================================
 
 import 'package:flutter/foundation.dart';
@@ -10,13 +10,14 @@ import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/behavioral_log.dart';
+import '../models/prediction_schedule.dart';
 
 class DatabaseHelper {
   DatabaseHelper._internal();
   static final DatabaseHelper instance = DatabaseHelper._internal();
 
   static const _dbName    = 'zari_local.db';
-  static const _dbVersion = 2;
+  static const _dbVersion = 3; // bumped from 2
 
   Database? _db;
 
@@ -40,6 +41,7 @@ class DatabaseHelper {
   }
 
   Future<void> _onCreate(Database db, int version) async {
+    // ── v1 tables ──
     await db.execute('''
       CREATE TABLE behavioral_logs (
         id              TEXT PRIMARY KEY,
@@ -63,6 +65,7 @@ class DatabaseHelper {
       )
     ''');
 
+    // ── v2 table ──
     await db.execute('''
       CREATE TABLE inference_history (
         id              TEXT PRIMARY KEY,
@@ -74,7 +77,10 @@ class DatabaseHelper {
       )
     ''');
 
-    // Indexes for fast unsynced query
+    // ── v3 tables ──
+    await _createV3Tables(db);
+
+    // Indexes
     await db.execute(
       'CREATE INDEX idx_logs_synced ON behavioral_logs (synced_to_cloud)',
     );
@@ -83,9 +89,29 @@ class DatabaseHelper {
     );
   }
 
+  Future<void> _createV3Tables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS prediction_schedules (
+        id             TEXT PRIMARY KEY,
+        day_of_week    INTEGER NOT NULL,
+        start_hour     INTEGER NOT NULL,
+        start_minute   INTEGER NOT NULL,
+        end_hour       INTEGER NOT NULL,
+        end_minute     INTEGER NOT NULL,
+        is_enabled     INTEGER NOT NULL DEFAULT 1
+      )
+    ''');
+  }
+
   Future<void> _onUpgrade(Database db, int oldV, int newV) async {
     if (oldV < 2) {
-      // v2: add inference_history table
       await db.execute('''
         CREATE TABLE IF NOT EXISTS inference_history (
           id              TEXT PRIMARY KEY,
@@ -96,6 +122,9 @@ class DatabaseHelper {
           predicted_at    INTEGER NOT NULL
         )
       ''');
+    }
+    if (oldV < 3) {
+      await _createV3Tables(db);
     }
   }
 
@@ -108,6 +137,17 @@ class DatabaseHelper {
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
     return log.id;
+  }
+
+  Future<List<BehavioralLog>> getAllLogs(String userId) async {
+    final db = await database;
+    final rows = await db.query(
+      'behavioral_logs',
+      where: 'user_id = ?',
+      whereArgs: [userId],
+      orderBy: 'occurred_at DESC',
+    );
+    return rows.map(BehavioralLog.fromMap).toList();
   }
 
   Future<List<BehavioralLog>> getUnsyncedLogs(String userId) async {
@@ -123,8 +163,8 @@ class DatabaseHelper {
 
   Future<void> markLogsSynced(List<String> ids) async {
     if (ids.isEmpty) return;
-    final db     = await database;
-    final inClause = List.filled(ids.length, '?').join(',');
+    final db        = await database;
+    final inClause  = List.filled(ids.length, '?').join(',');
     await db.rawUpdate(
       'UPDATE behavioral_logs SET synced_to_cloud = 1 '
           'WHERE id IN ($inClause)',
@@ -133,11 +173,6 @@ class DatabaseHelper {
   }
 
   // ── Merge logic: Firebase ↔ SQLite ────────────────────────
-  /// Called after fetching [cloudLogs] from Firestore.
-  /// Strategy:
-  ///   1. For every cloud log, upsert into local DB (cloud wins on conflict).
-  ///   2. For every local log NOT in cloudIds, keep local (will sync later).
-  ///   3. Return the merged count.
   Future<MergeResult> mergeCloudLogs({
     required String userId,
     required List<BehavioralLog> cloudLogs,
@@ -155,7 +190,6 @@ class DatabaseHelper {
         );
 
         if (existing.isEmpty) {
-          // New cloud record – insert locally
           await txn.insert(
             'behavioral_logs',
             log.markSynced().toMap(),
@@ -163,9 +197,7 @@ class DatabaseHelper {
           );
           inserted++;
         } else {
-          // Already exists locally – mark as synced but don't overwrite
-          final localSynced =
-              (existing.first['synced_to_cloud'] as int) == 1;
+          final localSynced = (existing.first['synced_to_cloud'] as int) == 1;
           if (!localSynced) {
             await txn.rawUpdate(
               'UPDATE behavioral_logs SET synced_to_cloud = 1 WHERE id = ?',
@@ -178,7 +210,7 @@ class DatabaseHelper {
     });
 
     debugPrint(
-      '[DatabaseHelper] Merge complete – inserted=$inserted, skipped=$skipped',
+      '[DatabaseHelper] Merge – inserted=$inserted, skipped=$skipped',
     );
     return MergeResult(inserted: inserted, skipped: skipped);
   }
@@ -235,10 +267,70 @@ class DatabaseHelper {
     });
   }
 
+  // ── App settings (key-value) ────────────────────────────────
+  Future<String?> getSetting(String key) async {
+    final db   = await database;
+    final rows = await db.query(
+      'app_settings',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: [key],
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['value'] as String?;
+  }
+
+  Future<void> setSetting(String key, String value) async {
+    final db = await database;
+    await db.insert(
+      'app_settings',
+      {'key': key, 'value': value},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  // ── Prediction schedules ───────────────────────────────────
+  Future<List<PredictionSchedule>> getAllSchedules() async {
+    final db   = await database;
+    final rows = await db.query(
+      'prediction_schedules',
+      orderBy: 'day_of_week ASC, start_hour ASC, start_minute ASC',
+    );
+    return rows.map(PredictionSchedule.fromMap).toList();
+  }
+
+  Future<void> insertSchedule(PredictionSchedule schedule) async {
+    final db = await database;
+    await db.insert(
+      'prediction_schedules',
+      schedule.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> updateSchedule(PredictionSchedule schedule) async {
+    final db = await database;
+    await db.update(
+      'prediction_schedules',
+      schedule.toMap(),
+      where: 'id = ?',
+      whereArgs: [schedule.id],
+    );
+  }
+
+  Future<void> deleteSchedule(String id) async {
+    final db = await database;
+    await db.delete(
+      'prediction_schedules',
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
   // ── Housekeeping ───────────────────────────────────────────
   Future<void> purgeSyncedLogs({int olderThanDays = 30}) async {
-    final db      = await database;
-    final cutoff  = DateTime.now()
+    final db     = await database;
+    final cutoff = DateTime.now()
         .subtract(Duration(days: olderThanDays))
         .millisecondsSinceEpoch;
     await db.delete(

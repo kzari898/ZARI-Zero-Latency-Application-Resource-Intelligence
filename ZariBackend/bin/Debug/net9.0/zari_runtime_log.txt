@@ -1,0 +1,91 @@
+--- ZARI Started at 26/04/2026 12:11:17 am ---
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+Error: An error occurred while saving the entity changes. See the inner exception for details.
+--- ZARI Started at 26/04/2026 12:14:28 am ---
+[26/04/2026 12:14:28 am] Context: Wi-Fi | Apps: TextInputHost, ApplicationFrameHost, SystemSettings, msedge, WindowsTerminal, Code, devenv
+[26/04/2026 12:16:29 am] Context: vEthernet (WSL (Hyper-V firewall)) | Apps: TextInputHost, ApplicationFrameHost, SystemSettings, msedge, WindowsTerminal, Code, devenv, Notepad
+[26/04/2026 12:17:20 am] Context: Wi-Fi | Apps: TextInputHost, ApplicationFrameHost, SystemSettings, msedge, WindowsTerminal, Code, devenv
+--- ZARI Started at 26/04/2026 12:23:59 am ---
+[26/04/2026 12:23:59 am] Context: Wi-Fi | Apps: TextInputHost, ApplicationFrameHost, SystemSettings, msedge, WindowsTerminal, Code, devenv
+[26/04/2026 12:24:39 am] Context: vEthernet (WSL (Hyper-V firewall)) | Apps: TextInputHost, ApplicationFrameHost, SystemSettings, msedge, WindowsTerminal, Code, devenv, chrome
+[26/04/2026 12:25:00 am] Context: Wi-Fi | Apps: TextInputHost, ApplicationFrameHost, SystemSettings, msedge, WindowsTerminal, Code, devenv
+--- ZARI Engine Active: 26/04/2026 3:41:40 am ---
+[03:41:40] WiFi: Wi-Fi | Active Apps: TextInputHost, ApplicationFrameHost, SystemSettings, msedge, mmc, devenv, WindowsTerminal
+[03:41:51] WiFi: Wi-Fi | Active Apps: TextInputHost, ApplicationFrameHost, SystemSettings, msedge, mmc, devenv, WindowsTerminal, chrome
+[03:42:01] WiFi: Wi-Fi | Active Apps: TextInputHost, ApplicationFrameHost, SystemSettings, msedge, mmc, devenv, WindowsTerminal, chrome
+[03:42:11] WiFi: Wi-Fi | Active Apps: TextInputHost, ApplicationFrameHost, SystemSettings, msedge, mmc, devenv, WindowsTerminal, chrome
+[03:42:21] WiFi: Wi-Fi | Active Apps: TextInputHost, ApplicationFrameHost, SystemSettings, msedge, mmc, devenv, WindowsTerminal, chrome
+[03:42:31] WiFi: Wi-Fi | Active Apps: TextInputHost, ApplicationFrameHost, SystemSettings, msedge, mmc, devenv, WindowsTerminal, chrome
+[03:42:41] WiFi: Wi-Fi | Active Apps: TextInputHost, ApplicationFrameHost, SystemSettings, msedge, mmc, devenv, WindowsTerminal, chrome
+[03:42:51] WiFi: Wi-Fi | Active Apps: TextInputHost, ApplicationFrameHost, SystemSettings, msedge, mmc, devenv, WindowsTerminal, chrome
+[03:43:01] WiFi: Wi-Fi | Active Apps: TextInputHost, ApplicationFrameHost, SystemSettings, msedge, mmc, WindowsTerminal, chrome
+[03:43:11] WiFi: Wi-Fi | Active Apps: TextInputHost, ApplicationFrameHost, SystemSettings, msedge, mmc, WindowsTerminal, chrome
+[03:43:22] WiFi: Wi-Fi | Active Apps: TextInputHost, ApplicationFrameHost, SystemSettings, WindowsTerminal, chrome
+
+--- SESSION STARTED: 26/04/2026 3:50:39 am ---
+[03:50:39] WiFi: Wi-Fi | Apps: TextInputHost, WhatsApp.Root, msedgewebview2, msedge, chrome, devenv, WindowsTerminal
+[03:50:50] WiFi: Wi-Fi | Apps: TextInputHost, WhatsApp.Root, msedgewebview2, msedge, chrome, devenv, WindowsTerminal
+[03:51:00] WiFi: Wi-Fi | Apps: TextInputHost, WhatsApp.Root, msedgewebview2, msedge, chrome, devenv, WindowsTerminal
+[03:51:10] WiFi: Wi-Fi | Apps: TextInputHost, WhatsApp.Root, msedgewebview2, msedge, chrome, devenv, WindowsTerminal
+[03:51:20] WiFi: Wi-Fi | Apps: TextInputHost, msedge, chrome, devenv, WindowsTerminal
+[03:51:30] WiFi: Wi-Fi | Apps: TextInputHost, msedge, chrome, devenv, WindowsTerminal
+[03:51:40] WiFi: Wi-Fi | Apps: TextInputHost, msedge, WindowsTerminal
+[03:51:50] WiFi: Wi-Fi | Apps: TextInputHost, msedge, WindowsTerminal
+[03:52:00] WiFi: Wi-Fi | Apps: TextInputHost, msedge, WindowsTerminal
+[03:52:10] WiFi: Wi-Fi | Apps: TextInputHost, msedge, WindowsTerminal
+[03:52:21] WiFi: Wi-Fi | Apps: TextInputHost, msedge, WindowsTerminal, mmc
+[03:52:31] WiFi: Wi-Fi | Apps: TextInputHost, msedge, WindowsTerminal, mmc
+[03:52:41] WiFi: Wi-Fi | Apps: TextInputHost, msedge, WindowsTerminal, mmc
+[03:52:51] WiFi: Wi-Fi | Apps: TextInputHost, msedge, WindowsTerminal, mmc
+[03:53:01] WiFi: Wi-Fi | Apps: TextInputHost, msedge, WindowsTerminal, mmc
+[03:53:11] WiFi: Wi-Fi | Apps: TextInputHost, WhatsApp.Root, msedgewebview2, msedge, WindowsTerminal, mmc, chrome, olk, ms-teams
+[03:53:21] WiFi: Wi-Fi | Apps: TextInputHost, WhatsApp.Root, msedgewebview2, msedge, WindowsTerminal, mmc, chrome, olk, ms-teams
+[03:53:32] WiFi: Wi-Fi | Apps: TextInputHost, WhatsApp.Root, msedgewebview2, msedge, WindowsTerminal, mmc, chrome, olk, ms-teams, Taskmgr
+[03:53:42] WiFi: Wi-Fi | Apps: TextInputHost, WhatsApp.Root, msedgewebview2, msedge, WindowsTerminal, mmc, chrome, olk, ms-teams, Taskmgr
+[03:53:52] WiFi: Wi-Fi | Apps: TextInputHost, WhatsApp.Root, msedgewebview2, msedge, WindowsTerminal, mmc, chrome, olk, ms-teams, Taskmgr
+[03:54:02] WiFi: Wi-Fi | Apps: TextInputHost, WhatsApp.Root, msedgewebview2, msedge, WindowsTerminal, mmc, chrome, olk, ms-teams, Taskmgr
+[03:54:12] WiFi: Wi-Fi | Apps: TextInputHost, WhatsApp.Root, msedgewebview2, msedge, WindowsTerminal, mmc, chrome, olk, ms-teams, Taskmgr
+[03:54:22] WiFi: Wi-Fi | Apps: TextInputHost, WhatsApp.Root, msedgewebview2, msedge, WindowsTerminal, mmc, chrome, olk, ms-teams, Taskmgr, Notepad
+[03:54:32] WiFi: Wi-Fi | Apps: TextInputHost, msedge, WhatsApp.Root, msedgewebview2, WindowsTerminal, mmc, Taskmgr
+[03:54:43] WiFi: Wi-Fi | Apps: TextInputHost, msedge, WhatsApp.Root, msedgewebview2, WindowsTerminal, mmc, Taskmgr
+[03:54:53] WiFi: Wi-Fi | Apps: TextInputHost, msedge, WindowsTerminal, mmc, Taskmgr
+[03:55:03] WiFi: Wi-Fi | Apps: TextInputHost, msedge, WindowsTerminal
+[03:55:13] WiFi: Wi-Fi | Apps: TextInputHost, msedge, WindowsTerminal
+[03:55:23] WiFi: Wi-Fi | Apps: TextInputHost, WindowsTerminal
+
+--- SESSION STARTED: 27/04/2026 8:23:19 pm ---
+[20:23:19] WiFi: Wi-Fi | Apps: TextInputHost, msedge, ApplicationFrameHost, SystemSettings, Antigravity, WhatsApp.Root, devenv, WindowsTerminal
+[20:23:29] WiFi: Wi-Fi | Apps: TextInputHost, msedge, ApplicationFrameHost, SystemSettings, Antigravity, WhatsApp.Root, devenv, WindowsTerminal
+[20:23:40] WiFi: Wi-Fi | Apps: TextInputHost, msedge, ApplicationFrameHost, SystemSettings, Antigravity, devenv, WindowsTerminal
+[20:23:50] WiFi: Local Area Connection* 8-WFP Native MAC Layer LightWeight Filter-0000 | Apps: TextInputHost, msedge, ApplicationFrameHost, SystemSettings, Antigravity, devenv, WindowsTerminal
+[20:24:00] WiFi: Local Area Connection* 8-WFP Native MAC Layer LightWeight Filter-0000 | Apps: TextInputHost, msedge, ApplicationFrameHost, SystemSettings, Antigravity, devenv, WindowsTerminal
+[20:24:10] WiFi: Local Area Connection* 8-WFP Native MAC Layer LightWeight Filter-0000 | Apps: TextInputHost, msedge, ApplicationFrameHost, SystemSettings, Antigravity, devenv, WindowsTerminal
+[20:24:20] WiFi: Local Area Connection* 8-WFP Native MAC Layer LightWeight Filter-0000 | Apps: TextInputHost, msedge, ApplicationFrameHost, SystemSettings, devenv, WindowsTerminal
+[20:24:30] WiFi: Wi-Fi | Apps: TextInputHost, msedge, ApplicationFrameHost, SystemSettings, devenv, WindowsTerminal
+[20:24:40] WiFi: Wi-Fi | Apps: TextInputHost, msedge, ApplicationFrameHost, SystemSettings, devenv, WindowsTerminal
+[20:24:50] WiFi: Wi-Fi | Apps: TextInputHost, msedge, ApplicationFrameHost, SystemSettings, devenv, WindowsTerminal
+[20:25:00] WiFi: Wi-Fi | Apps: TextInputHost, msedge, ApplicationFrameHost, SystemSettings, devenv, WindowsTerminal
+[20:25:10] WiFi: Wi-Fi | Apps: TextInputHost, ApplicationFrameHost, SystemSettings, devenv, WindowsTerminal
+[20:25:21] WiFi: Wi-Fi | Apps: TextInputHost, ApplicationFrameHost, SystemSettings, devenv, WindowsTerminal
+[20:25:31] WiFi: Wi-Fi | Apps: TextInputHost, ApplicationFrameHost, SystemSettings, devenv, WindowsTerminal
+[20:25:41] WiFi: Wi-Fi | Apps: TextInputHost, ApplicationFrameHost, SystemSettings, devenv, WindowsTerminal, Taskmgr
+[20:25:51] WiFi: Wi-Fi | Apps: TextInputHost, ApplicationFrameHost, SystemSettings, devenv, WindowsTerminal
+[20:26:01] WiFi: Wi-Fi | Apps: TextInputHost, ApplicationFrameHost, SystemSettings, devenv, WindowsTerminal, mmc
+[20:26:11] WiFi: Wi-Fi | Apps: TextInputHost, ApplicationFrameHost, SystemSettings, devenv, WindowsTerminal, mmc, Taskmgr
+[20:26:21] WiFi: Wi-Fi | Apps: TextInputHost, ApplicationFrameHost, SystemSettings, devenv, WindowsTerminal, mmc, Taskmgr

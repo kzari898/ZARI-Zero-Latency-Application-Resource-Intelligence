@@ -5,7 +5,6 @@
 // ============================================================
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/glass_constants.dart';
@@ -87,7 +86,7 @@ class _RamManagerScreenState extends ConsumerState<RamManagerScreen>
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('MODULE 5', style: theme.textTheme.labelSmall),
+                    // Removed Module Label
                     const SizedBox(height: 4),
                     Text(
                       'RAM MANAGER',
@@ -248,7 +247,7 @@ class _RamSegment extends StatelessWidget {
           style: const TextStyle(
             fontFamily: 'JetBrainsMono',
             fontSize: 11,
-            color: Color(0xFFB0B3CC),
+            color: GlassConstants.textMuted,
           ),
         ),
       ],
@@ -269,12 +268,14 @@ class _ClearRamButtonState extends ConsumerState<_ClearRamButton> {
 
   Future<void> _onClear() async {
     setState(() => _loading = true);
-    // Calls backend clear via method channel
-    try {
-      const channel = MethodChannel('com.zari.app/system_monitor');
-      await channel.invokeMethod('clearStandbyRam');
-    } catch (_) {}
-    await Future.delayed(const Duration(milliseconds: 800));
+    final notifier = ref.read(systemMonitorProvider.notifier);
+    final ok = await notifier.clearStandbyRam();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ok ? 'Standby RAM cleared!' : 'Clear RAM failed – run as admin?'),
+        backgroundColor: ok ? GlassConstants.neonGreen : GlassConstants.neonRed,
+      ));
+    }
     setState(() => _loading = false);
   }
 
@@ -284,18 +285,16 @@ class _ClearRamButtonState extends ConsumerState<_ClearRamButton> {
       onPressed: _loading ? null : _onClear,
       icon: _loading
           ? const SizedBox(
-        width: 16,
-        height: 16,
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          color: Colors.black,
-        ),
-      )
+              width: 16, height: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2, color: Colors.white,
+              ),
+            )
           : const Icon(Icons.cleaning_services_rounded, size: 18),
       label: Text(_loading ? 'CLEARING...' : 'CLEAR STANDBY RAM'),
       style: ElevatedButton.styleFrom(
-        backgroundColor: GlassConstants.neonCyan,
-        foregroundColor: const Color(0xFF06070F),
+        backgroundColor: GlassConstants.neonViolet,
+        foregroundColor: Colors.white,
       ),
     );
   }
@@ -344,21 +343,26 @@ class _ProcessToolbar extends StatelessWidget {
         const SizedBox(width: 12),
 
         // Sort dropdown
-        Container(
+        Builder(
+          builder: (context) {
+            final isDark = Theme.of(context).brightness == Brightness.dark;
+            return Container(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: GlassConstants.cardBackground,
+            color: isDark ? const Color(0xFF1C1F3A) : GlassConstants.cardBackground,
             borderRadius: GlassConstants.smallRadius,
-            border: Border.all(color: GlassConstants.borderMedium),
+            border: Border.all(
+              color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderMedium,
+            ),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
               value: sortBy,
-              dropdownColor: const Color(0xFF0D0E1A),
-              style: const TextStyle(
+              dropdownColor: isDark ? const Color(0xFF1C1F3A) : Colors.white,
+              style: TextStyle(
                 fontFamily: 'JetBrainsMono',
                 fontSize: 12,
-                color: Color(0xFFE8EAFF),
+                color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
               ),
               items: const [
                 DropdownMenuItem(value: 'memory', child: Text('Sort: Memory')),
@@ -368,6 +372,8 @@ class _ProcessToolbar extends StatelessWidget {
               onChanged: (v) => onSortChanged(v!),
             ),
           ),
+        );
+          },
         ),
         const SizedBox(width: 12),
 
@@ -395,7 +401,7 @@ class _ProcessToolbar extends StatelessWidget {
                   size: 16,
                   color: showZombiesOnly
                       ? GlassConstants.neonRed
-                      : const Color(0xFF6B6F9A),
+                      : GlassConstants.textMuted,
                 ),
                 const SizedBox(width: 6),
                 Text(
@@ -462,9 +468,10 @@ class _ProcessRowState extends State<_ProcessRow> {
 
   @override
   Widget build(BuildContext context) {
-    final p      = widget.process;
-    final isZomb = p.isZombie;
-    final theme  = Theme.of(context);
+    final p       = widget.process;
+    final isZomb  = p.isZombie;
+    final theme   = Theme.of(context);
+    final isDark  = theme.brightness == Brightness.dark;
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -476,7 +483,9 @@ class _ProcessRowState extends State<_ProcessRow> {
           color: isZomb
               ? GlassConstants.neonRed.withValues(alpha: _hovered ? 0.12 : 0.06)
               : _hovered
-              ? GlassConstants.cardBackground
+              ? (isDark
+                  ? Colors.white.withValues(alpha: 0.06)
+                  : const Color(0xFF6C47FF).withValues(alpha: 0.05))
               : Colors.transparent,
           border: isZomb
               ? const Border(
@@ -513,18 +522,23 @@ class _ProcessRowState extends State<_ProcessRow> {
             // Name
             Expanded(
               flex: 3,
-              child: Text(
-                p.name,
-                style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
-                  fontSize: 13,
-                  fontWeight:
-                  isZomb ? FontWeight.w700 : FontWeight.w400,
-                  color: isZomb
-                      ? GlassConstants.neonRed
-                      : const Color(0xFFE8EAFF),
+              child: Tooltip(
+                message: p.name,
+                waitDuration: const Duration(milliseconds: 400),
+                child: Text(
+                  p.name,
+                  style: TextStyle(
+                    fontFamily: 'JetBrainsMono',
+                    fontSize: 13,
+                    fontWeight: isZomb ? FontWeight.w700 : FontWeight.w400,
+                    color: isZomb
+                        ? GlassConstants.neonRed
+                        : (isDark
+                            ? const Color(0xFFE8EAFF)
+                            : GlassConstants.textPrimary),
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
-                overflow: TextOverflow.ellipsis,
               ),
             ),
 
@@ -564,7 +578,7 @@ class _ProcessRowState extends State<_ProcessRow> {
                   fontSize: 13,
                   color: p.cpuPercent > 15
                       ? GlassConstants.neonAmber
-                      : const Color(0xFFB0B3CC),
+                      : GlassConstants.textMuted,
                 ),
                 textAlign: TextAlign.right,
               ),
@@ -582,7 +596,7 @@ class _ProcessRowState extends State<_ProcessRow> {
                   letterSpacing: 1,
                   color: isZomb
                       ? GlassConstants.neonRed
-                      : const Color(0xFF6B6F9A),
+                      : GlassConstants.textMuted,
                 ),
                 textAlign: TextAlign.right,
               ),

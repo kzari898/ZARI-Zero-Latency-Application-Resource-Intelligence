@@ -7,9 +7,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'firebase_service.dart';
 
-/// Exposes the [FirebaseService] under the name the router expects.
-/// The router only needs `currentUser` – everything else is on
-/// [FirebaseService] directly.
+/// Exposes the Firebase auth service for routing.
 final authServiceProvider = Provider<FirebaseService>((ref) {
   return ref.watch(firebaseServiceProvider);
 });

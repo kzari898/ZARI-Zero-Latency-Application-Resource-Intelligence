@@ -1,20 +1,21 @@
 // ============================================================
-//  widgets/metric_tile.dart
-//  Compact stat tile: label + large value + optional trend.
+//  widgets/metric_tile.dart  –  v2  (Light vibrant)
+//  Premium stat card: coloured icon background, value,
+//  unit, optional trend badge, and hover lift.
 // ============================================================
 
 import 'package:flutter/material.dart';
 import '../core/constants/glass_constants.dart';
-import 'glass_card.dart';
 
-class MetricTile extends StatelessWidget {
-  final String label;
-  final String value;
-  final String? unit;
-  final Color? valueColor;
+class MetricTile extends StatefulWidget {
+  final String   label;
+  final String   value;
+  final String?  unit;
+  final Color?   valueColor;
   final IconData? icon;
-  final double? trendPercent;  // null = no trend
-  final bool isHighlighted;
+  final double?  trendPercent;
+  final bool     isHighlighted;
+  final VoidCallback? onTap;
 
   const MetricTile({
     super.key,
@@ -25,100 +26,161 @@ class MetricTile extends StatelessWidget {
     this.icon,
     this.trendPercent,
     this.isHighlighted = false,
+    this.onTap,
   });
 
   @override
+  State<MetricTile> createState() => _MetricTileState();
+}
+
+class _MetricTileState extends State<MetricTile>
+    with SingleTickerProviderStateMixin {
+  bool _hovered = false;
+  late AnimationController _ctrl;
+  late Animation<double> _lift;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 180));
+    _lift = Tween<double>(begin: 0, end: 1)
+        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOut));
+  }
+
+  @override
+  void dispose() { _ctrl.dispose(); super.dispose(); }
+
+  @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final accent = valueColor ?? GlassConstants.neonCyan;
+    final theme  = Theme.of(context);
+    final accent = widget.valueColor ?? GlassConstants.neonViolet;
 
-    return GlassCard(
-      borderColor: isHighlighted ? accent.withValues(alpha: 0.5) : null,
-      backgroundColor: isHighlighted
-          ? accent.withValues(alpha: 0.08)
-          : GlassConstants.cardBackground,
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Label row
-          Row(
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 14, color: accent),
-                const SizedBox(width: 6),
-              ],
-              Text(
-                label.toUpperCase(),
-                style: theme.textTheme.labelSmall,
+    return MouseRegion(
+      cursor: widget.onTap != null ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: (_) { setState(() => _hovered = true);  _ctrl.forward(); },
+      onExit:  (_) { setState(() => _hovered = false); _ctrl.reverse(); },
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedBuilder(
+          animation: _lift,
+          builder: (_, __) => AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            transform: Matrix4.translationValues(0, -_lift.value * 4, 0),
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: widget.isHighlighted
+                  ? accent.withValues(alpha: 0.08)
+                  : (_hovered ? accent.withValues(alpha: 0.04) : Colors.white),
+              borderRadius: GlassConstants.defaultRadius,
+              border: Border.all(
+                color: _hovered || widget.isHighlighted
+                    ? accent.withValues(alpha: 0.35)
+                    : GlassConstants.borderWeak,
+                width: 1.5,
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
+              boxShadow: _hovered
+                  ? [BoxShadow(color: accent.withValues(alpha: 0.18), blurRadius: 20, offset: const Offset(0,6))]
+                  : GlassConstants.cardShadow,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Icon + Label
+                Row(
+                  children: [
+                    Container(
+                      width: 32, height: 32,
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(widget.icon ?? Icons.bar_chart_rounded,
+                          size: 16, color: accent),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        widget.label.toUpperCase(),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: GlassConstants.textMuted,
+                          letterSpacing: 1.2,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
 
-          // Value
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                value,
-                style: theme.textTheme.headlineLarge?.copyWith(
-                  color: accent,
-                  fontFamily: 'JetBrainsMono',
-                  fontSize: 28,
-                  height: 1,
+                // Value + Unit
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      widget.value,
+                      style: TextStyle(
+                        fontFamily: 'JetBrainsMono',
+                        fontSize: 30,
+                        fontWeight: FontWeight.w700,
+                        color: accent,
+                        height: 1.0,
+                      ),
+                    ),
+                    if (widget.unit != null) ...[
+                      const SizedBox(width: 4),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          widget.unit!,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: GlassConstants.textMuted,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-              ),
-              if (unit != null) ...[
-                const SizedBox(width: 4),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text(
-                    unit!,
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                ),
+
+                if (widget.trendPercent != null) ...[
+                  const SizedBox(height: 8),
+                  _TrendBadge(pct: widget.trendPercent!),
+                ],
               ],
-            ],
+            ),
           ),
-
-          // Trend
-          if (trendPercent != null) ...[
-            const SizedBox(height: 6),
-            _TrendBadge(trendPercent: trendPercent!),
-          ],
-        ],
+        ),
       ),
     );
   }
 }
 
 class _TrendBadge extends StatelessWidget {
-  final double trendPercent;
-  const _TrendBadge({required this.trendPercent});
-
+  final double pct;
+  const _TrendBadge({required this.pct});
   @override
   Widget build(BuildContext context) {
-    final isUp    = trendPercent >= 0;
-    final color   = isUp ? GlassConstants.neonGreen : GlassConstants.neonRed;
-    final icon    = isUp ? Icons.trending_up_rounded
-        : Icons.trending_down_rounded;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 12, color: color),
-        const SizedBox(width: 4),
-        Text(
-          '${trendPercent.abs().toStringAsFixed(1)}%',
-          style: TextStyle(
-            fontFamily: 'JetBrainsMono',
-            fontSize: 11,
-            color: color,
-          ),
-        ),
-      ],
+    final up    = pct >= 0;
+    final color = up ? GlassConstants.neonGreen : GlassConstants.neonRed;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: GlassConstants.pillRadius,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(up ? Icons.trending_up_rounded : Icons.trending_down_rounded,
+              size: 12, color: color),
+          const SizedBox(width: 4),
+          Text('${pct.abs().toStringAsFixed(1)}%',
+              style: TextStyle(fontFamily: 'JetBrainsMono',
+                  fontSize: 10, color: color, fontWeight: FontWeight.w700)),
+        ],
+      ),
     );
   }
 }

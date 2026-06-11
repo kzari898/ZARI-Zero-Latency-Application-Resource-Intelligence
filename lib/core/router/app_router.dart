@@ -1,13 +1,20 @@
 // ============================================================
 //  core/router/app_router.dart
-//  GoRouter config – all 9 module routes + transitions
+//  GoRouter config – all 11 module routes + transitions
 // ============================================================
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'dart:async';
 
+import '../../screens/welcome/welcome_screen.dart';
 import '../../screens/onboarding/onboarding_screen.dart';
+import '../../screens/auth/create_account_screen.dart';
+import '../../screens/auth/permissions_wizard_screen.dart';
+import '../../screens/auth/permissions_explanation_screen.dart';
+import '../../screens/auth/forgot_password_screen.dart';
+import '../../screens/profile/profile_onboarding.dart';
 import '../../screens/dashboard/dashboard_screen.dart';
 import '../../screens/ram_manager/ram_manager_screen.dart';
 import '../../screens/inference/feature_inference_screen.dart';
@@ -16,49 +23,136 @@ import '../../screens/safety_monitor/safety_monitor_screen.dart';
 import '../../screens/profile/profile_screen.dart';
 import '../../screens/logs/logs_screen.dart';
 import '../../screens/settings/settings_screen.dart';
+import '../../screens/green_mode/green_mode_screen.dart';
+import '../../screens/scheduler/scheduler_screen.dart';
 import '../../screens/not_found/not_found_screen.dart';
 import '../../screens/shell/app_shell.dart';
+import '../../screens/chatbot/chatbot_screen.dart';
 import '../../services/auth_service.dart';
+
+class _GoRouterRefreshStream extends ChangeNotifier {
+  _GoRouterRefreshStream(Stream<dynamic> stream) {
+    _sub = stream.asBroadcastStream().listen((_) => notifyListeners());
+  }
+
+  late final StreamSubscription<dynamic> _sub;
+
+  @override
+  void dispose() {
+    _sub.cancel();
+    super.dispose();
+  }
+}
 
 // ── Route name constants ──────────────────────────────────────
 abstract final class AppRoutes {
-  static const String onboarding  = '/onboarding';
-  static const String dashboard   = '/dashboard';
-  static const String ramManager  = '/ram-manager';
-  static const String inference   = '/inference';
-  static const String zombie      = '/zombie-detector';
-  static const String safety      = '/safety-monitor';
-  static const String profile     = '/profile';
-  static const String logs        = '/logs';
-  static const String settings    = '/settings';
+  static const String welcome        = '/welcome';
+  static const String signIn         = '/sign-in';
+  static const String createAccount  = '/create-account';
+  static const String forgotPassword = '/forgot-password';
+  static const String permissions    = '/permissions';
+  static const String permissionsExplanation = '/permissions-explanation';
+  static const String profileSetup   = '/profile-setup';
+  static const String dashboard      = '/dashboard';
+  static const String ramManager     = '/ram-manager';
+  static const String inference      = '/inference';
+  static const String zombie         = '/zombie-detector';
+  static const String safety         = '/safety-monitor';
+  static const String logs           = '/logs';
+  static const String greenMode      = '/green-mode';
+  static const String scheduler      = '/scheduler';
+  static const String profile        = '/profile';
+  static const String settings       = '/settings';
+  static const String chatbot        = '/chatbot';
 }
 
 // ── Provider ─────────────────────────────────────────────────
 final appRouterProvider = Provider<GoRouter>((ref) {
   final authService = ref.watch(authServiceProvider);
+  final refresh = _GoRouterRefreshStream(authService.authStateChanges);
+  ref.onDispose(refresh.dispose);
 
   return GoRouter(
-    initialLocation: AppRoutes.onboarding,
+    initialLocation: AppRoutes.welcome,
     debugLogDiagnostics: false,
     errorBuilder: (context, state) => const NotFoundScreen(),
+    refreshListenable: refresh,
 
     // ── Auth redirect guard ───────────────────────────────
     redirect: (context, state) {
-      final isLoggedIn = authService.currentUser != null;
-      final isOnboarding = state.matchedLocation == AppRoutes.onboarding;
+      final isLoggedIn  = authService.currentUser != null;
+      final authAllowed = state.matchedLocation == AppRoutes.welcome ||
+          state.matchedLocation == AppRoutes.signIn ||
+          state.matchedLocation == AppRoutes.createAccount ||
+          state.matchedLocation == AppRoutes.forgotPassword ||
+          state.matchedLocation == AppRoutes.permissions ||
+          state.matchedLocation == AppRoutes.permissionsExplanation ||
+          state.matchedLocation == AppRoutes.profileSetup;
 
-      if (!isLoggedIn && !isOnboarding) return AppRoutes.onboarding;
-      if (isLoggedIn  &&  isOnboarding) return AppRoutes.dashboard;
+      if (!isLoggedIn && !authAllowed) return AppRoutes.welcome;
+      if (isLoggedIn && (state.matchedLocation == AppRoutes.welcome ||
+          state.matchedLocation == AppRoutes.signIn ||
+          state.matchedLocation == AppRoutes.createAccount)) {
+        return AppRoutes.dashboard;
+      }
       return null;
     },
 
     routes: [
-      // ── Onboarding (outside shell) ───────────────────────
+      // ── Welcome/Auth (outside shell) ─────────────────────
       GoRoute(
-        path: AppRoutes.onboarding,
+        path: AppRoutes.welcome,
+        pageBuilder: (context, state) => _fadeScalePage(
+          key: state.pageKey,
+          child: const WelcomeScreen(),
+        ),
+      ),
+
+      GoRoute(
+        path: AppRoutes.signIn,
         pageBuilder: (context, state) => _fadeScalePage(
           key: state.pageKey,
           child: const OnboardingScreen(),
+        ),
+      ),
+
+      GoRoute(
+        path: AppRoutes.createAccount,
+        pageBuilder: (context, state) => _fadeScalePage(
+          key: state.pageKey,
+          child: const CreateAccountScreen(),
+        ),
+      ),
+
+      GoRoute(
+        path: AppRoutes.forgotPassword,
+        pageBuilder: (context, state) => _fadeScalePage(
+          key: state.pageKey,
+          child: const ForgotPasswordScreen(),
+        ),
+      ),
+
+      GoRoute(
+        path: AppRoutes.profileSetup,
+        pageBuilder: (context, state) => _fadeScalePage(
+          key: state.pageKey,
+          child: const ProfileOnboardingScreen(),
+        ),
+      ),
+
+      GoRoute(
+        path: AppRoutes.permissions,
+        pageBuilder: (context, state) => _fadeScalePage(
+          key: state.pageKey,
+          child: const PermissionsWizardScreen(),
+        ),
+      ),
+
+      GoRoute(
+        path: AppRoutes.permissionsExplanation,
+        pageBuilder: (context, state) => _fadeScalePage(
+          key: state.pageKey,
+          child: const PermissionsExplanationScreen(),
         ),
       ),
 
@@ -102,13 +196,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ),
           ),
           GoRoute(
-            path: AppRoutes.profile,
-            pageBuilder: (context, state) => _fadeScalePage(
-              key: state.pageKey,
-              child: const ProfileScreen(),
-            ),
-          ),
-          GoRoute(
             path: AppRoutes.logs,
             pageBuilder: (context, state) => _fadeScalePage(
               key: state.pageKey,
@@ -116,10 +203,38 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ),
           ),
           GoRoute(
+            path: AppRoutes.greenMode,
+            pageBuilder: (context, state) => _fadeScalePage(
+              key: state.pageKey,
+              child: const GreenModeScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.scheduler,
+            pageBuilder: (context, state) => _fadeScalePage(
+              key: state.pageKey,
+              child: const SchedulerScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.profile,
+            pageBuilder: (context, state) => _fadeScalePage(
+              key: state.pageKey,
+              child: const ProfileScreen(),
+            ),
+          ),
+          GoRoute(
             path: AppRoutes.settings,
             pageBuilder: (context, state) => _fadeScalePage(
               key: state.pageKey,
               child: const SettingsScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.chatbot,
+            pageBuilder: (context, state) => _fadeScalePage(
+              key: state.pageKey,
+              child: const ChatbotScreen(),
             ),
           ),
         ],

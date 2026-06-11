@@ -61,6 +61,10 @@ dependencies:
   window_manager: ^0.5.1
   bitsdojo_window: ^0.1.6
   screen_retriever: ^0.2.0
+  file_picker: ^11.0.2
+  shared_preferences: ^2.5.5
+  cloud_functions: ^6.3.1
+  google_fonts: ^8.1.0
 
 dev_dependencies:
   flutter_test:
@@ -81,18 +85,18 @@ flutter:
     - assets/images/
     - assets/fonts/
 
-  fonts:
-    - family: Rajdhani
-      fonts:
-        - asset: assets/fonts/Rajdhani-Regular.ttf
-        - asset: assets/fonts/Rajdhani-Medium.ttf
-          weight: 500
-        - asset: assets/fonts/Rajdhani-SemiBold.ttf
-          weight: 600
-        - asset: assets/fonts/Rajdhani-Bold.ttf
-          weight: 700
-    - family: JetBrainsMono
-      fonts:
-        - asset: assets/fonts/JetBrainsMono-Regular.ttf
-        - asset: assets/fonts/JetBrainsMono-Bold.ttf
-          weight: 700
+#  fonts:
+#    - family: Rajdhani
+#      fonts:
+#        - asset: assets/fonts/Rajdhani-Regular.ttf
+#        - asset: assets/fonts/Rajdhani-Medium.ttf
+#          weight: 500
+#        - asset: assets/fonts/Rajdhani-SemiBold.ttf
+#          weight: 600
+#        - asset: assets/fonts/Rajdhani-Bold.ttf
+#          weight: 700
+#    - family: JetBrainsMono
+#      fonts:
+#        - asset: assets/fonts/JetBrainsMono-Regular.ttf
+#        - asset: assets/fonts/JetBrainsMono-Bold.ttf
+#          weight: 700

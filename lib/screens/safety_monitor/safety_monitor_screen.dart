@@ -1,12 +1,14 @@
 // ============================================================
 //  screens/safety_monitor/safety_monitor_screen.dart
 //  Module 7 – Safety Monitor
+//  v2: configurable temperature threshold with slider UI
 // ============================================================
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/glass_constants.dart';
+import '../../services/safety_settings_service.dart';
 import '../../services/system_monitor.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/status_indicator.dart';
@@ -16,152 +18,447 @@ class SafetyMonitorScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final monitor = ref.watch(systemMonitorProvider);
-    final safety  = monitor.safetyState;
-    final theme   = Theme.of(context);
+    final monitor  = ref.watch(systemMonitorProvider);
+    final safety   = monitor.safetyState;
+    final settings = ref.watch(safetySettingsProvider);
+    final theme    = Theme.of(context);
 
     final isBlocked = safety.isBlocked;
     final accent    = isBlocked ? GlassConstants.neonRed : GlassConstants.neonGreen;
 
     return Padding(
       padding: const EdgeInsets.all(32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // ── Header ───────────────────────────────────────
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 4),
+                    Text(
+                      'SAFETY MONITOR',
+                      style: theme.textTheme.headlineLarge
+                          ?.copyWith(letterSpacing: 5),
+                    ),
+                    Text('Real-time system health & AI safety guards',
+                        style: theme.textTheme.bodyMedium),
+                  ],
+                ),
+                StatusIndicator(
+                  status: isBlocked
+                      ? SystemStatus.blocked
+                      : SystemStatus.running,
+                  label: isBlocked ? 'PRE-LOAD BLOCKED' : 'ALL CLEAR',
+                ),
+              ],
+            ),
+            const SizedBox(height: 32),
+
+            // ── Safety status card ────────────────────────────
+            GlassCard(
+              borderColor: isBlocked
+                  ? GlassConstants.borderDanger
+                  : GlassConstants.borderSuccess,
+              backgroundColor: isBlocked
+                  ? GlassConstants.redFill
+                  : GlassConstants.greenFill,
+              padding: const EdgeInsets.all(28),
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('MODULE 7', style: theme.textTheme.labelSmall),
-                  const SizedBox(height: 4),
-                  Text(
-                    'SAFETY MONITOR',
-                    style: theme.textTheme.headlineLarge
-                        ?.copyWith(letterSpacing: 5),
-                  ),
-                ],
-              ),
-              StatusIndicator(
-                status: isBlocked
-                    ? SystemStatus.blocked
-                    : SystemStatus.running,
-                label: isBlocked ? 'PRE-LOAD BLOCKED' : 'ALL CLEAR',
-              ),
-            ],
-          ),
-          const SizedBox(height: 32),
-
-          // Safety card
-          GlassCard(
-            borderColor: isBlocked
-                ? GlassConstants.borderDanger
-                : GlassConstants.borderSuccess,
-            backgroundColor: isBlocked
-                ? GlassConstants.redFill
-                : GlassConstants.greenFill,
-            padding: const EdgeInsets.all(28),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      isBlocked
-                          ? Icons.shield_outlined
-                          : Icons.shield_rounded,
-                      color: accent,
-                      size: 32,
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Text(
+                  Row(
+                    children: [
+                      Icon(
                         isBlocked
-                            ? 'SAFETY PROTOCOL ACTIVE'
-                            : 'SYSTEM WITHIN SAFE PARAMETERS',
-                        style: theme.textTheme.headlineMedium
-                            ?.copyWith(color: accent, letterSpacing: 2),
+                            ? Icons.shield_outlined
+                            : Icons.shield_rounded,
+                        color: accent,
+                        size: 32,
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Text(
+                          isBlocked
+                              ? 'SAFETY PROTOCOL ACTIVE'
+                              : 'SYSTEM WITHIN SAFE PARAMETERS',
+                          style: theme.textTheme.headlineMedium
+                              ?.copyWith(color: accent, letterSpacing: 2),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (isBlocked && safety.message.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      safety.message,
+                      style: const TextStyle(
+                        fontFamily: 'JetBrainsMono',
+                        fontSize: 13,
+                        color: GlassConstants.neonRed,
                       ),
                     ),
                   ],
-                ),
-                if (isBlocked && safety.message.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Text(
-                    safety.message,
-                    style: const TextStyle(
-                      fontFamily: 'JetBrainsMono',
-                      fontSize: 13,
-                      color: GlassConstants.neonRed,
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+
+            // ── Readings row ──────────────────────────────────
+            Row(
+              children: [
+                Expanded(
+                  child: GlassCard(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.thermostat_rounded,
+                                size: 16, color: GlassConstants.neonCyan),
+                            const SizedBox(width: 8),
+                            Text('TEMPERATURE', style: theme.textTheme.labelSmall),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          safety.currentTemp != null
+                              ? '${safety.currentTemp!.toStringAsFixed(1)} °C'
+                              : 'N/A',
+                          style: TextStyle(
+                            fontFamily: 'JetBrainsMono',
+                            fontSize: 32,
+                            fontWeight: FontWeight.w700,
+                            color: (safety.currentTemp ?? 0) >
+                                    safety.tempThreshold
+                                ? GlassConstants.neonRed
+                                : GlassConstants.neonCyan,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Threshold: ${safety.tempThreshold.toStringAsFixed(0)} °C',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                        // Mini progress bar
+                        if (safety.currentTemp != null) ...[
+                          const SizedBox(height: 8),
+                          ClipRRect(
+                            borderRadius: GlassConstants.pillRadius,
+                            child: LinearProgressIndicator(
+                              value: (safety.currentTemp! /
+                                      (safety.tempThreshold * 1.5))
+                                  .clamp(0.0, 1.0),
+                              minHeight: 4,
+                              backgroundColor: GlassConstants.borderWeak,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                (safety.currentTemp ?? 0) > safety.tempThreshold
+                                    ? GlassConstants.neonRed
+                                    : GlassConstants.neonCyan,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Readings
-          Row(
-            children: [
-              Expanded(
-                child: GlassCard(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('TEMPERATURE', style: theme.textTheme.labelSmall),
-                      const SizedBox(height: 8),
-                      Text(
-                        safety.currentTemp != null
-                            ? '${safety.currentTemp!.toStringAsFixed(1)} °C'
-                            : 'N/A',
-                        style: TextStyle(
-                          fontFamily: 'JetBrainsMono',
-                          fontSize: 28,
-                          fontWeight: FontWeight.w700,
-                          color: (safety.currentTemp ?? 0) > 40
-                              ? GlassConstants.neonRed
-                              : GlassConstants.neonCyan,
+                ),
+                const SizedBox(width: 20),
+                Expanded(
+                  child: GlassCard(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.battery_full_rounded,
+                                size: 16, color: GlassConstants.neonGreen),
+                            const SizedBox(width: 8),
+                            Text('BATTERY', style: theme.textTheme.labelSmall),
+                          ],
                         ),
-                      ),
-                      Text('Threshold: 40 °C',
-                          style: theme.textTheme.bodyMedium),
-                    ],
+                        const SizedBox(height: 8),
+                        Text(
+                          safety.currentBattery != null
+                              ? '${safety.currentBattery!.toStringAsFixed(0)} %'
+                              : 'N/A',
+                          style: TextStyle(
+                            fontFamily: 'JetBrainsMono',
+                            fontSize: 32,
+                            fontWeight: FontWeight.w700,
+                            color: (safety.currentBattery ?? 100) <
+                                    safety.batteryThreshold
+                                ? GlassConstants.neonRed
+                                : GlassConstants.neonGreen,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('Threshold: ${safety.batteryThreshold.toStringAsFixed(0)} %',
+                                style: theme.textTheme.bodyMedium),
+                            if (safety.isPluggedIn != null)
+                              Row(
+                                children: [
+                                  Icon(
+                                    safety.isPluggedIn!
+                                        ? Icons.power_rounded
+                                        : Icons.power_off_rounded,
+                                    size: 14,
+                                    color: safety.isPluggedIn!
+                                        ? GlassConstants.neonGreen
+                                        : GlassConstants.textMuted,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    safety.isPluggedIn!
+                                        ? 'Plugged in'
+                                        : 'Unplugged',
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: safety.isPluggedIn!
+                                          ? GlassConstants.neonGreen
+                                          : GlassConstants.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                          ],
+                        ),
+                        // Mini battery bar
+                        if (safety.currentBattery != null) ...[
+                          const SizedBox(height: 8),
+                          ClipRRect(
+                            borderRadius: GlassConstants.pillRadius,
+                            child: LinearProgressIndicator(
+                              value: (safety.currentBattery! / 100).clamp(0.0, 1.0),
+                              minHeight: 4,
+                              backgroundColor: GlassConstants.borderWeak,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                (safety.currentBattery ?? 100) < safety.batteryThreshold
+                                    ? GlassConstants.neonRed
+                                    : GlassConstants.neonGreen,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 24),
+
+            // ── Threshold Settings ────────────────────────────
+            settings.when(
+              loading: () => const SizedBox.shrink(),
+              error: (_, __) => const SizedBox.shrink(),
+              data: (cfg) => _ThresholdSettingsCard(
+                settings: cfg,
+                onTempChanged: (v) => ref
+                    .read(safetySettingsProvider.notifier)
+                    .setTempThreshold(v),
+                onReset: () =>
+                    ref.read(safetySettingsProvider.notifier).resetToDefaults(),
               ),
-              const SizedBox(width: 20),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Threshold settings card ───────────────────────────────────
+class _ThresholdSettingsCard extends StatefulWidget {
+  final SafetySettings settings;
+  final ValueChanged<double> onTempChanged;
+  final VoidCallback onReset;
+
+  const _ThresholdSettingsCard({
+    required this.settings,
+    required this.onTempChanged,
+    required this.onReset,
+  });
+
+  @override
+  State<_ThresholdSettingsCard> createState() =>
+      _ThresholdSettingsCardState();
+}
+
+class _ThresholdSettingsCardState extends State<_ThresholdSettingsCard> {
+  late double _tempValue;
+
+  @override
+  void initState() {
+    super.initState();
+    _tempValue = widget.settings.tempThresholdC;
+  }
+
+  @override
+  void didUpdateWidget(_ThresholdSettingsCard old) {
+    super.didUpdateWidget(old);
+    if (old.settings.tempThresholdC != widget.settings.tempThresholdC) {
+      _tempValue = widget.settings.tempThresholdC;
+    }
+  }
+
+  Color get _sliderColor {
+    if (_tempValue <= 50) return GlassConstants.neonGreen;
+    if (_tempValue <= 60) return GlassConstants.neonAmber;
+    return GlassConstants.neonRed;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return GlassCard(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: GlassConstants.cyanFill,
+                  borderRadius: GlassConstants.smallRadius,
+                ),
+                child: const Icon(Icons.tune_rounded,
+                    size: 16, color: GlassConstants.neonCyan),
+              ),
+              const SizedBox(width: 12),
+              Text('SAFETY THRESHOLDS',
+                  style: theme.textTheme.labelSmall),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () {
+                  setState(() => _tempValue = 50.0);
+                  widget.onReset();
+                },
+                icon: const Icon(Icons.restart_alt_rounded, size: 14),
+                label: const Text('RESET TO DEFAULT',
+                    style: TextStyle(
+                        fontFamily: 'JetBrainsMono', fontSize: 10)),
+                style: TextButton.styleFrom(
+                    foregroundColor: GlassConstants.textMuted),
+              ),
+            ],
+          ),
+          const Divider(height: 24),
+
+          // Temperature slider
+          Row(
+            children: [
+              const Icon(Icons.thermostat_rounded,
+                  size: 18, color: GlassConstants.neonCyan),
+              const SizedBox(width: 10),
               Expanded(
-                child: GlassCard(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('BATTERY', style: theme.textTheme.labelSmall),
-                      const SizedBox(height: 8),
-                      Text(
-                        safety.currentBattery != null
-                            ? '${safety.currentBattery!.toStringAsFixed(0)} %'
-                            : 'N/A',
-                        style: TextStyle(
-                          fontFamily: 'JetBrainsMono',
-                          fontSize: 28,
-                          fontWeight: FontWeight.w700,
-                          color: (safety.currentBattery ?? 100) < 20
-                              ? GlassConstants.neonRed
-                              : GlassConstants.neonGreen,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('CPU TEMPERATURE THRESHOLD',
+                            style: theme.textTheme.bodyMedium),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: _sliderColor.withValues(alpha: 0.12),
+                            borderRadius: GlassConstants.pillRadius,
+                            border: Border.all(
+                                color: _sliderColor.withValues(alpha: 0.35)),
+                          ),
+                          child: Text(
+                            '${_tempValue.round()} °C',
+                            style: TextStyle(
+                              fontFamily: 'JetBrainsMono',
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: _sliderColor,
+                            ),
+                          ),
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    SliderTheme(
+                      data: SliderTheme.of(context).copyWith(
+                        activeTrackColor: _sliderColor,
+                        thumbColor: _sliderColor,
+                        overlayColor: _sliderColor.withValues(alpha: 0.15),
+                        inactiveTrackColor: GlassConstants.borderWeak,
+                        trackHeight: 4,
                       ),
-                      Text('Threshold: 20 %',
-                          style: theme.textTheme.bodyMedium),
-                    ],
-                  ),
+                      child: Slider(
+                        value: _tempValue,
+                        min: 30,
+                        max: 80,
+                        divisions: 50,
+                        onChanged: (v) => setState(() => _tempValue = v),
+                        onChangeEnd: widget.onTempChanged,
+                      ),
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('30°C',
+                            style: TextStyle(
+                                fontFamily: 'JetBrainsMono',
+                                fontSize: 9,
+                                color: GlassConstants.neonGreen)),
+                        Text('SAFE: ≤ 45°C  |  WARN: 45–60°C  |  HOT: > 60°C',
+                            style: TextStyle(
+                                fontFamily: 'JetBrainsMono',
+                                fontSize: 9,
+                                color: GlassConstants.textMuted)),
+                        Text('80°C',
+                            style: TextStyle(
+                                fontFamily: 'JetBrainsMono',
+                                fontSize: 9,
+                                color: GlassConstants.neonRed)),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 16),
+
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: GlassConstants.violetFill,
+              borderRadius: GlassConstants.smallRadius,
+              border: Border.all(color: GlassConstants.borderPrimary),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.info_outline_rounded,
+                    size: 14, color: GlassConstants.neonViolet),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'When CPU temperature exceeds the threshold, AI pre-loading is paused to protect your hardware. Default is 40°C.',
+                    style: TextStyle(
+                        fontFamily: 'JetBrainsMono',
+                        fontSize: 10,
+                        color: GlassConstants.neonViolet),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

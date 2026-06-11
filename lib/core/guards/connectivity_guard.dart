@@ -114,7 +114,7 @@ class _GlassmorphicOfflineModal extends StatelessWidget {
 
           // Body
           Text(
-            'Z.A.R.I. requires a network connection for cloud synchronisation. '
+            'ZARI requires a network connection for cloud synchronisation. '
                 'Please reconnect to resume operations.',
             style: theme.textTheme.bodyLarge?.copyWith(
               color: const Color(0xFFB0B3CC),

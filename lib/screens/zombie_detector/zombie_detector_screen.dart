@@ -1,12 +1,14 @@
 // ============================================================
 //  screens/zombie_detector/zombie_detector_screen.dart
 //  Module 6 – Zombie Process Detector
+//  Real process termination + SnackBar feedback + improved UI
 // ============================================================
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/glass_constants.dart';
+import '../../models/ram_metrics.dart';
 import '../../services/system_monitor.dart';
 import '../../widgets/glass_card.dart';
 
@@ -25,8 +27,8 @@ class ZombieDetectorScreen extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header
-          Text('MODULE 6', style: theme.textTheme.labelSmall),
+          // ── Header ───────────────────────────────────────
+          // Removed Module Label
           const SizedBox(height: 4),
           Row(
             children: [
@@ -55,23 +57,113 @@ class ZombieDetectorScreen extends ConsumerWidget {
                   ),
                 ),
               ],
+              const Spacer(),
+              // Kill-all button
+              if (zombies.isNotEmpty)
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    int killed = 0;
+                    for (final z in zombies) {
+                      final ok = await notifier.terminateProcess(z.pid);
+                      if (ok) killed++;
+                    }
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(killed == zombies.length
+                              ? '✅ All $killed zombie(s) terminated.'
+                              : '⚠️ Terminated $killed / ${zombies.length} zombies.'),
+                          backgroundColor: killed > 0
+                              ? GlassConstants.neonGreen.withValues(alpha: 0.9)
+                              : GlassConstants.neonAmber.withValues(alpha: 0.9),
+                        ),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.clear_all_rounded, size: 16),
+                  label: const Text('KILL ALL'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: GlassConstants.neonRed,
+                    foregroundColor: Colors.white,
+                  ),
+                ),
             ],
           ),
-          const SizedBox(height: 32),
+          const SizedBox(height: 8),
+          Text(
+            zombies.isEmpty
+                ? 'No zombie processes detected on this scan.'
+                : 'These processes are consuming resources without responding.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 12),
+          // ── Info banner ──────────────────────────────────
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: GlassConstants.cyanFill,
+              borderRadius: GlassConstants.smallRadius,
+              border: Border.all(color: GlassConstants.borderPrimary),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(Icons.info_outline_rounded,
+                    size: 15, color: GlassConstants.neonCyan),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: RichText(
+                    text: const TextSpan(
+                      style: TextStyle(
+                          fontFamily: 'JetBrainsMono',
+                          fontSize: 10,
+                          color: GlassConstants.neonCyan,
+                          height: 1.6),
+                      children: [
+                        TextSpan(
+                            text: 'Zombie processes',
+                            style: TextStyle(fontWeight: FontWeight.w700)),
+                        TextSpan(
+                            text: ' are apps with 0% CPU that have stopped responding (not just idle). '
+                                'Normal running apps like Chrome or WhatsApp appear in the '),
+                        TextSpan(
+                            text: 'RAM Manager',
+                            style: TextStyle(fontWeight: FontWeight.w700)),
+                        TextSpan(text: ' screen, not here.'),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
 
-          // Content
+          // ── Content ──────────────────────────────────────
           Expanded(
             child: zombies.isEmpty
                 ? _NoZombiesState()
                 : ListView.separated(
                     itemCount: zombies.length,
-                    separatorBuilder: (_, __) =>
-                        const SizedBox(height: 12),
-                    itemBuilder: (_, i) =>
-                        _ZombieCard(
-                          process: zombies[i],
-                          onKill: () => notifier.terminateProcess(zombies[i].pid),
-                        ),
+                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    itemBuilder: (_, i) => _ZombieCard(
+                      process: zombies[i],
+                      onKill: () async {
+                        final ok = await notifier.terminateProcess(zombies[i].pid);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(ok
+                                  ? '✅ Terminated: ${zombies[i].name} (PID ${zombies[i].pid})'
+                                  : '❌ Failed to terminate PID ${zombies[i].pid}. Try running as Administrator.'),
+                              backgroundColor: ok
+                                  ? GlassConstants.neonGreen.withValues(alpha: 0.9)
+                                  : GlassConstants.neonRed.withValues(alpha: 0.9),
+                            ),
+                          );
+                        }
+                      },
+                    ),
                   ),
           ),
         ],
@@ -80,6 +172,7 @@ class ZombieDetectorScreen extends ConsumerWidget {
   }
 }
 
+// ── No zombies state ──────────────────────────────────────────
 class _NoZombiesState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -87,75 +180,153 @@ class _NoZombiesState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
-            Icons.verified_rounded,
-            size: 72,
-            color: GlassConstants.neonGreen,
+          Container(
+            width: 96, height: 96,
+            decoration: BoxDecoration(
+              color: GlassConstants.neonGreen.withValues(alpha: 0.10),
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.verified_rounded, size: 52, color: GlassConstants.neonGreen),
           ),
           const SizedBox(height: 24),
-          Text(
-            'ALL CLEAR',
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  color: GlassConstants.neonGreen,
-                  letterSpacing: 4,
-                ),
-          ),
+          Text('ALL CLEAR',
+              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                    color: GlassConstants.neonGreen, letterSpacing: 4,
+                  )),
           const SizedBox(height: 8),
-          Text(
-            'No zombie processes detected.',
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
+          Text('No zombie processes detected.',
+              style: Theme.of(context).textTheme.bodyMedium),
+          const SizedBox(height: 6),
+          Text('System is running cleanly.',
+              style: Theme.of(context).textTheme.bodyMedium),
         ],
       ),
     );
   }
 }
 
-class _ZombieCard extends StatelessWidget {
+// ── Zombie card ───────────────────────────────────────────────
+class _ZombieCard extends StatefulWidget {
   final ProcessInfo process;
-  final VoidCallback onKill;
+  final Future<void> Function() onKill;
   const _ZombieCard({required this.process, required this.onKill});
+  @override
+  State<_ZombieCard> createState() => _ZombieCardState();
+}
+
+class _ZombieCardState extends State<_ZombieCard> {
+  bool _killing = false;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final name  = widget.process.name.trim().isNotEmpty
+        ? widget.process.name.trim()
+        : 'Unknown Process';
+
     return GlassCard(
       borderColor: GlassConstants.borderDanger,
       backgroundColor: GlassConstants.redFill,
       padding: const EdgeInsets.all(20),
       child: Row(
         children: [
-          const Icon(Icons.bug_report_rounded,
-              color: GlassConstants.neonRed, size: 28),
+          // Bug icon
+          Container(
+            width: 44, height: 44,
+            decoration: BoxDecoration(
+              color: GlassConstants.neonRed.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.bug_report_rounded,
+                color: GlassConstants.neonRed, size: 24),
+          ),
           const SizedBox(width: 16),
+
+          // Process info
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(process.name,
-                    style: const TextStyle(
-                      fontFamily: 'JetBrainsMono',
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: GlassConstants.neonRed,
-                    )),
-                const SizedBox(height: 4),
                 Text(
-                  'PID ${process.pid}  •  ${process.memoryMb.toStringAsFixed(0)} MB',
-                  style: theme.textTheme.bodyMedium,
+                  name,
+                  style: const TextStyle(
+                    fontFamily: 'JetBrainsMono',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF8B0000), // dark red — clearly readable
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    _InfoChip(label: 'PID', value: '${widget.process.pid}'),
+                    const SizedBox(width: 8),
+                    _InfoChip(
+                      label: 'MEM',
+                      value: '${widget.process.memoryMb.toStringAsFixed(0)} MB',
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-          ElevatedButton(
-            onPressed: onKill,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: GlassConstants.neonRed,
-              foregroundColor: Colors.black,
-            ),
-            child: const Text('KILL'),
-          ),
+
+          // Kill button
+          _killing
+              ? const SizedBox(
+                  width: 24, height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5, color: GlassConstants.neonRed,
+                  ),
+                )
+              : ElevatedButton(
+                  onPressed: () async {
+                    setState(() => _killing = true);
+                    await widget.onKill();
+                    if (mounted) setState(() => _killing = false);
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: GlassConstants.neonRed,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: const Text('KILL',
+                      style: TextStyle(
+                          fontFamily: 'JetBrainsMono',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.5)),
+                ),
         ],
+      ),
+    );
+  }
+}
+
+class _InfoChip extends StatelessWidget {
+  final String label, value;
+  const _InfoChip({required this.label, required this.value});
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFF4567).withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: const Color(0xFFFF4567).withValues(alpha: 0.25)),
+      ),
+      child: Text(
+        '$label: $value',
+        style: const TextStyle(
+          fontFamily: 'JetBrainsMono',
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+          color: Color(0xFF8B0000),
+        ),
       ),
     );
   }
