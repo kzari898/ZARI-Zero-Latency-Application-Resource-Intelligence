@@ -12,6 +12,10 @@
 .swiftpm/
 migrate_working_dir/
 
+backend/serviceAccountKey.json
+.agents/
+*.json
+
 # IntelliJ related
 *.iml
 *.ipr
@@ -32,6 +36,15 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+
+# Sensitive or local-only files
+backend/serviceAccountKey.json
+.agents/
+.env
+*.env
+**/*.key
+**/*.pem
+**/*.p12
 
 # Symbolication related
 app.*.symbols
