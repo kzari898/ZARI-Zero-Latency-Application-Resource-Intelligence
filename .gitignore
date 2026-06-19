@@ -12,7 +12,7 @@
 .swiftpm/
 migrate_working_dir/
 
-backend/serviceAccountKey.json
+# backend/serviceAccountKey.json
 .agents/
 *.json
 
