@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("ZariBackend")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+46b7b7cf20939634964dfcdca02aebec8822297a")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+ea29c8a7d744f2651467fda9adb5a660da493325")]
 [assembly: System.Reflection.AssemblyProductAttribute("ZariBackend")]
 [assembly: System.Reflection.AssemblyTitleAttribute("ZariBackend")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

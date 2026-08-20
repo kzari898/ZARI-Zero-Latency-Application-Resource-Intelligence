@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/constants/glass_constants.dart';
 import '../../core/router/app_router.dart';
 import '../../services/firebase_service.dart';
+import '../../services/profile_service.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -24,7 +25,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _emailCtrl    = TextEditingController();
   final _passwordCtrl = TextEditingController();
   bool _isLoading = false;
+  bool _isResending = false;
+  bool _showResend = false;
   String? _error;
+  String? _successMessage;
 
   @override
   void dispose() {
@@ -53,11 +57,38 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       setState(() => _error = 'Please enter your email and password.');
       return;
     }
-    setState(() { _isLoading = true; _error = null; });
+    setState(() {
+      _isLoading = true;
+      _error = null;
+      _successMessage = null;
+      _showResend = false;
+    });
+
     try {
       final svc = ref.read(firebaseServiceProvider);
+      // 1. Authenticate credentials with Firebase Auth
       await svc.signInWithEmail(email, password);
-      // Navigation is handled automatically by the GoRouter auth redirect guard.
+
+      // 2. Check if email is activated/verified
+      final isVerified = await svc.isCurrentEmailVerified();
+
+      if (!isVerified) {
+        // Block unactivated user and sign out immediately
+        await svc.signOut();
+        if (mounted) {
+          setState(() {
+            _showResend = true;
+            _error = 'Account is not activated yet. Please click the "ACTIVATE ACCOUNT" button sent to your email.';
+          });
+        }
+        return;
+      }
+
+      // 3. Invalidate profile state and navigate to Dashboard upon verified sign-in
+      ref.invalidate(profileServiceProvider);
+      if (mounted) {
+        context.go(AppRoutes.dashboard);
+      }
     } on FirebaseAuthException catch (e) {
       if (mounted) setState(() => _error = _friendlyAuthError(e));
     } catch (e) {
@@ -67,11 +98,39 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
   }
 
+  Future<void> _resendActivation() async {
+    final email = _emailCtrl.text.trim();
+    if (email.isEmpty) return;
+
+    setState(() {
+      _isResending = true;
+      _error = null;
+    });
+
+    try {
+      final svc = ref.read(firebaseServiceProvider);
+      await svc.resendActivationEmail(email);
+      if (mounted) {
+        setState(() {
+          _successMessage = 'A fresh activation email has been sent to $email!';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = 'Could not resend email. Please wait 60 seconds before trying again.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _isResending = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      backgroundColor: const Color(0xFF06070F),
+      backgroundColor: theme.scaffoldBackgroundColor,
       body: Center(
         child: SizedBox(
           width: 440,
@@ -114,7 +173,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 'Zero-latency Application Resource Intelligence',
                 style: theme.textTheme.bodyMedium,
               ),
-              const SizedBox(height: 48),
+              const SizedBox(height: 40),
 
               // Email
               TextField(
@@ -139,18 +198,98 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               ),
               const SizedBox(height: 8),
 
-              if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _error!,
-                  style: const TextStyle(
-                    color: GlassConstants.neonRed,
-                    fontSize: 12,
-                    fontFamily: 'JetBrainsMono',
+              // Success Message
+              if (_successMessage != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: GlassConstants.greenFill,
+                    borderRadius: GlassConstants.smallRadius,
+                    border: Border.all(
+                      color: GlassConstants.borderSuccess.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.check_circle_outline_rounded,
+                          size: 16, color: GlassConstants.neonGreen),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _successMessage!,
+                          style: const TextStyle(
+                            color: GlassConstants.neonGreen,
+                            fontSize: 12,
+                            fontFamily: 'JetBrainsMono',
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
-              const SizedBox(height: 24),
+
+              // Error Message
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: GlassConstants.redFill,
+                    borderRadius: GlassConstants.smallRadius,
+                    border: Border.all(
+                      color: GlassConstants.borderDanger.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.error_outline_rounded,
+                              size: 16, color: GlassConstants.neonRed),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _error!,
+                              style: const TextStyle(
+                                color: GlassConstants.neonRed,
+                                fontSize: 12,
+                                fontFamily: 'JetBrainsMono',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_showResend) ...[
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: _isResending ? null : _resendActivation,
+                            icon: _isResending
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: GlassConstants.neonCyan,
+                                    ),
+                                  )
+                                : const Icon(Icons.forward_to_inbox_rounded, size: 14),
+                            label: Text(
+                              _isResending ? 'SENDING...' : 'RESEND ACTIVATION EMAIL',
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 20),
 
               // Sign in button
               SizedBox(

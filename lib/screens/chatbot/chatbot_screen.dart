@@ -216,7 +216,7 @@ class _SuggestionChipState extends State<_SuggestionChip> {
           decoration: BoxDecoration(
             color: _hovered ? GlassConstants.neonViolet.withValues(alpha: 0.12) : (widget.isDark ? const Color(0xFF1C1F3A) : GlassConstants.violetFill),
             borderRadius: GlassConstants.pillRadius,
-            border: Border.all(color: _hovered ? GlassConstants.neonViolet : GlassConstants.borderMedium),
+            border: Border.all(color: _hovered ? GlassConstants.neonViolet : (widget.isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderMedium)),
           ),
           child: Text(widget.label, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11, color: _hovered ? GlassConstants.neonViolet : (widget.isDark ? const Color(0xFF9B9FCC) : GlassConstants.textMuted))),
         ),
@@ -355,8 +355,8 @@ class _TableBlock extends StatelessWidget {
     final header = _cells(rows.first);
     final body   = rows.skip(1).map(_cells).toList();
     final accent = isUser ? Colors.white : GlassConstants.neonCyan;
-    final borderC = isUser ? Colors.white.withValues(alpha: 0.3) : GlassConstants.borderMedium;
-    final evenBg  = isUser ? Colors.white.withValues(alpha: 0.08) : GlassConstants.violetFill.withValues(alpha: 0.4);
+    final borderC = isUser ? Colors.white.withValues(alpha: 0.3) : (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderMedium);
+    final evenBg  = isUser ? Colors.white.withValues(alpha: 0.08) : (isDark ? const Color(0xFF14162A) : GlassConstants.violetFill.withValues(alpha: 0.4));
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
@@ -366,7 +366,7 @@ class _TableBlock extends StatelessWidget {
         children: [
           // Header row
           TableRow(
-            decoration: BoxDecoration(color: isUser ? Colors.white.withValues(alpha: 0.15) : GlassConstants.cyanFill),
+            decoration: BoxDecoration(color: isUser ? Colors.white.withValues(alpha: 0.15) : (isDark ? GlassConstants.neonCyan.withValues(alpha: 0.15) : GlassConstants.cyanFill)),
             children: header.map((h) => Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               child: Text(h, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11, fontWeight: FontWeight.w700, color: accent)),

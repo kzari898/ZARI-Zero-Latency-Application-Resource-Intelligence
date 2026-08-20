@@ -93,17 +93,17 @@ class GreenStats {
   final int todayMinutes;
   const GreenStats({required this.totalMinutes, required this.todayMinutes});
 
-  List<_Badge> get unlockedBadges {
-    final badges = <_Badge>[];
-    if (totalMinutes >= 1)   badges.add(_Badge('🌱', 'Eco Starter',     'First green session'));
-    if (totalMinutes >= 60)  badges.add(_Badge('⚡', 'Power Saver',     '1 hour total'));
-    if (totalMinutes >= 300) badges.add(_Badge('🌿', 'Green Advocate',  '5 hours total'));
-    if (totalMinutes >= 600) badges.add(_Badge('🌍', 'Green Champion',  '10 hours total'));
+  List<GreenBadge> get unlockedBadges {
+    final badges = <GreenBadge>[];
+    if (totalMinutes >= 1)   badges.add(const GreenBadge('🌱', 'Eco Starter',     'First green session'));
+    if (totalMinutes >= 60)  badges.add(const GreenBadge('⚡', 'Power Saver',     '1 hour total'));
+    if (totalMinutes >= 300) badges.add(const GreenBadge('🌿', 'Green Advocate',  '5 hours total'));
+    if (totalMinutes >= 600) badges.add(const GreenBadge('🌍', 'Green Champion',  '10 hours total'));
     return badges;
   }
 }
 
-class _Badge {
+class GreenBadge {
   final String emoji, name, desc;
-  const _Badge(this.emoji, this.name, this.desc);
+  const GreenBadge(this.emoji, this.name, this.desc);
 }

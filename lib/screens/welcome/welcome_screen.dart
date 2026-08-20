@@ -17,10 +17,11 @@ class WelcomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final size  = MediaQuery.sizeOf(context);
 
     return Scaffold(
-      backgroundColor: GlassConstants.scaffoldBg,
+      backgroundColor: theme.scaffoldBackgroundColor,
       body: Stack(
         children: [
           // ── Gradient backdrop ────────────────────────────
@@ -30,7 +31,7 @@ class WelcomeScreen extends ConsumerWidget {
               width: 500, height: 500,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: GlassConstants.neonViolet.withValues(alpha: 0.12),
+                color: GlassConstants.neonViolet.withValues(alpha: isDark ? 0.18 : 0.12),
               ),
             ),
           ),
@@ -40,7 +41,7 @@ class WelcomeScreen extends ConsumerWidget {
               width: 400, height: 400,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: GlassConstants.neonCyan.withValues(alpha: 0.10),
+                color: GlassConstants.neonCyan.withValues(alpha: isDark ? 0.15 : 0.10),
               ),
             ),
           ),
@@ -50,7 +51,7 @@ class WelcomeScreen extends ConsumerWidget {
               width: 250, height: 250,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: GlassConstants.neonPink.withValues(alpha: 0.07),
+                color: GlassConstants.neonPink.withValues(alpha: isDark ? 0.10 : 0.07),
               ),
             ),
           ),
@@ -97,7 +98,7 @@ class WelcomeScreen extends ConsumerWidget {
                           Text(
                             'Zero-latency Application Resource Intelligence',
                             style: theme.textTheme.titleLarge?.copyWith(
-                              color: GlassConstants.textPrimary,
+                              color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -106,7 +107,7 @@ class WelcomeScreen extends ConsumerWidget {
                             'A premium desktop intelligence platform for system insight, '
                             'ML-powered prediction and resource safety.',
                             style: theme.textTheme.bodyLarge?.copyWith(
-                              color: GlassConstants.textMuted,
+                              color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
                             ),
                           ),
                           const SizedBox(height: 28),
@@ -141,7 +142,7 @@ class WelcomeScreen extends ConsumerWidget {
                             Text(
                               'GET STARTED',
                               style: theme.textTheme.headlineMedium?.copyWith(
-                                color: GlassConstants.textPrimary,
+                                color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
                               ),
                             ),
                             const SizedBox(height: 6),
@@ -172,9 +173,9 @@ class WelcomeScreen extends ConsumerWidget {
                             Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: GlassConstants.violetFill,
+                                color: isDark ? const Color(0xFF1C1F3A) : GlassConstants.violetFill,
                                 borderRadius: GlassConstants.smallRadius,
-                                border: Border.all(color: GlassConstants.borderPrimary.withValues(alpha: 0.3)),
+                                border: Border.all(color: (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderPrimary).withValues(alpha: 0.3)),
                               ),
                               child: Row(
                                 children: [

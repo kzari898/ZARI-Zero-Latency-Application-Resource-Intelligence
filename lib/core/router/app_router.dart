@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'dart:async';
 
+import '../../screens/opening/video_opening_screen.dart';
 import '../../screens/welcome/welcome_screen.dart';
 import '../../screens/onboarding/onboarding_screen.dart';
 import '../../screens/auth/create_account_screen.dart';
@@ -44,8 +45,9 @@ class _GoRouterRefreshStream extends ChangeNotifier {
   }
 }
 
-// ── Route name constants ──────────────────────────────────────
+// ── Route name constants ─────────────────────────────────────────────
 abstract final class AppRoutes {
+  static const String opening        = '/opening';
   static const String welcome        = '/welcome';
   static const String signIn         = '/sign-in';
   static const String createAccount  = '/create-account';
@@ -73,32 +75,49 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   ref.onDispose(refresh.dispose);
 
   return GoRouter(
-    initialLocation: AppRoutes.welcome,
+    initialLocation: AppRoutes.opening,
     debugLogDiagnostics: false,
     errorBuilder: (context, state) => const NotFoundScreen(),
     refreshListenable: refresh,
 
-    // ── Auth redirect guard ───────────────────────────────
+    // ── Auth redirect guard ──────────────────────────────────────────
     redirect: (context, state) {
-      final isLoggedIn  = authService.currentUser != null;
-      final authAllowed = state.matchedLocation == AppRoutes.welcome ||
-          state.matchedLocation == AppRoutes.signIn ||
-          state.matchedLocation == AppRoutes.createAccount ||
-          state.matchedLocation == AppRoutes.forgotPassword ||
-          state.matchedLocation == AppRoutes.permissions ||
-          state.matchedLocation == AppRoutes.permissionsExplanation ||
-          state.matchedLocation == AppRoutes.profileSetup;
+      final user        = authService.currentUser;
+      final isLoggedIn  = user != null;
+      final loc         = state.matchedLocation;
 
+      // Routes accessible without authentication or during the onboarding flow
+      final authAllowed = loc == AppRoutes.opening ||
+          loc == AppRoutes.welcome ||
+          loc == AppRoutes.signIn ||
+          loc == AppRoutes.createAccount ||
+          loc == AppRoutes.forgotPassword ||
+          loc == AppRoutes.permissions ||
+          loc == AppRoutes.permissionsExplanation ||
+          loc == AppRoutes.profileSetup;
+
+      // 1. Unauthenticated guest user trying to hit a protected dashboard route → redirect to welcome
       if (!isLoggedIn && !authAllowed) return AppRoutes.welcome;
-      if (isLoggedIn && (state.matchedLocation == AppRoutes.welcome ||
-          state.matchedLocation == AppRoutes.signIn ||
-          state.matchedLocation == AppRoutes.createAccount)) {
+
+      // 2. Authenticated user sitting on opening, welcome, or sign-in → redirect to dashboard
+      if (isLoggedIn && (loc == AppRoutes.opening || loc == AppRoutes.signIn || loc == AppRoutes.welcome)) {
         return AppRoutes.dashboard;
       }
+
+      // Never prematurely hijack active onboarding or account creation
       return null;
     },
 
     routes: [
+      // ── Opening Video Screen (outside shell) ─────────────
+      GoRoute(
+        path: AppRoutes.opening,
+        pageBuilder: (context, state) => _fadeScalePage(
+          key: state.pageKey,
+          child: const VideoOpeningScreen(),
+        ),
+      ),
+
       // ── Welcome/Auth (outside shell) ─────────────────────
       GoRoute(
         path: AppRoutes.welcome,

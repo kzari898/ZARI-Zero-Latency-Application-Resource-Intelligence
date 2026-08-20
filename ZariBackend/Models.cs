@@ -1,7 +1,6 @@
 // ============================================================
 //  Models.cs  –  EF Core entity definitions + ZariContext
-//  v2: adds AppSetting, PredictionSchedule, InferenceRecord,
-//      extended ContextLog, and AppSnapshot (ML training data).
+//  v3: adds ContextSnapshot entity for background ML data collection.
 // ============================================================
 
 using Microsoft.EntityFrameworkCore;
@@ -21,15 +20,22 @@ namespace ZariBackend
         public DbSet<AppSetting>          AppSettings          { get; set; }
         public DbSet<PredictionSchedule>  PredictionSchedules  { get; set; }
         public DbSet<InferenceRecord>     InferenceHistory     { get; set; }
+        public DbSet<ContextSnapshot>     ContextSnapshots     { get; set; }
 
         public ZariContext()
         {
             Database.EnsureCreated();
+            try
+            {
+                Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;");
+            }
+            catch { }
         }
 
         protected override void OnConfiguring(DbContextOptionsBuilder options)
         {
-            string dbPath = Path.Combine(AppContext.BaseDirectory, "zari.db");
+            string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            string dbPath = Path.Combine(docs, "ZARI_Data", "zari.db");
             options.UseSqlite($"Data Source={dbPath}");
         }
 
@@ -46,6 +52,10 @@ namespace ZariBackend
             // InferenceRecord: string GUID PK
             modelBuilder.Entity<InferenceRecord>()
                 .HasKey(r => r.Id);
+
+            // ContextSnapshot: string GUID PK
+            modelBuilder.Entity<ContextSnapshot>()
+                .HasKey(s => s.Id);
         }
     }
 
@@ -111,5 +121,37 @@ namespace ZariBackend
         public double   Confidence   { get; set; }
         public int      WasCorrect   { get; set; } = -1; // -1=unknown, 0=wrong, 1=correct
         public DateTime PredictedAt  { get; set; }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //  NEW v3: Context snapshot for ML training data
+    //  Columns mirror Flutter's context_snapshots SQLite table.
+    //  UserId = "background" when Flutter app is not running.
+    // ══════════════════════════════════════════════════════════
+    /// <summary>Full context snapshot recorded every N minutes by BackgroundDataCollector.</summary>
+    public class ContextSnapshot
+    {
+        public string   Id                   { get; set; } = Guid.NewGuid().ToString();
+        public string   UserId               { get; set; } = "background";
+        public string   LoginSessionId       { get; set; } = string.Empty;
+        public DateTime CapturedAt           { get; set; }
+        public int      HourOfDay            { get; set; }
+        public int      DayOfWeek            { get; set; }  // 1=Mon … 7=Sun (Dart convention)
+        public int      IsWeekend            { get; set; }  // 0 or 1
+        public int      WifiConnected        { get; set; }  // 0 or 1
+        public string?  WifiSsid             { get; set; }
+        public int?     WifiSignalDbm        { get; set; }  // approx dBm
+        public int      IsOfficeNetwork      { get; set; }  // 0 or 1
+        public int      BluetoothEnabled     { get; set; }  // 0 or 1
+        public int      BluetoothDeviceCount { get; set; }
+        public double   BatteryPercent       { get; set; }  // 0–100
+        public int      IsCharging           { get; set; }  // 0 or 1
+        public double?  CpuTemperature       { get; set; }  // Celsius, null if unavailable
+        public double   RamUsagePercent      { get; set; }
+        public double   RamUsedGb            { get; set; }
+        public double   RamTotalGb           { get; set; }
+        public string   ForegroundApps       { get; set; } = "[]";  // JSON array
+        public int      ForegroundAppCount   { get; set; }
+        public int      SyncedToCloud        { get; set; } = 0;
     }
 }

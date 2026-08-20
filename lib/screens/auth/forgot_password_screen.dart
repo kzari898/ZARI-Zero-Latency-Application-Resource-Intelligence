@@ -1,21 +1,23 @@
+// ============================================================
+//  screens/auth/forgot_password_screen.dart
+//  Z.A.R.I. Instant OTP -> In-App Master Reset & Web Gate Option
+// ============================================================
+
+import 'dart:async';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:cloud_functions/cloud_functions.dart';
-import 'dart:async';
-import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:http/http.dart' as http;
-import 'dart:convert';
 
 import '../../core/constants/glass_constants.dart';
 import '../../core/router/app_router.dart';
+import '../../services/email_otp_service.dart';
 import '../../widgets/glass_card.dart';
 
-enum ForgotPasswordState {
-  email,
-  otp,
-  success
+enum ForgotPasswordStep {
+  requestOtp,
+  enterOtp,
+  setNewPassword,
 }
 
 class ForgotPasswordScreen extends ConsumerStatefulWidget {
@@ -26,24 +28,26 @@ class ForgotPasswordScreen extends ConsumerStatefulWidget {
 }
 
 class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
-  final _identifierCtrl = TextEditingController();
+  ForgotPasswordStep _currentStep = ForgotPasswordStep.requestOtp;
+
+  final _emailCtrl = TextEditingController();
   final _otpCtrl = TextEditingController();
   final _newPasswordCtrl = TextEditingController();
   final _confirmPasswordCtrl = TextEditingController();
 
-  ForgotPasswordState _currentState = ForgotPasswordState.email;
+  bool _obscureNewPassword = true;
+  bool _obscureConfirmPassword = true;
   bool _isLoading = false;
   String? _error;
-  bool _obscurePw = true;
-  bool _obscureConfirm = true;
+  String? _successMessage;
+  String? _oobCode;
 
-  // Timer state for OTP expiration and resend
-  Timer? _cooldownTimer;
   int _cooldownSeconds = 0;
+  Timer? _cooldownTimer;
 
   @override
   void dispose() {
-    _identifierCtrl.dispose();
+    _emailCtrl.dispose();
     _otpCtrl.dispose();
     _newPasswordCtrl.dispose();
     _confirmPasswordCtrl.dispose();
@@ -56,33 +60,55 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     _cooldownTimer?.cancel();
     _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (_cooldownSeconds > 0) {
-        setState(() => _cooldownSeconds--);
+        if (mounted) setState(() => _cooldownSeconds--);
       } else {
         timer.cancel();
       }
     });
   }
 
+  /// Step 1: Send OTP & Firebase Reset Email
   Future<void> _sendOtp() async {
-    final identifier = _identifierCtrl.text.trim();
-    if (identifier.isEmpty) {
-      setState(() => _error = 'Please enter a valid email or phone number.');
+    final email = _emailCtrl.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() => _error = 'Please enter a valid email address.');
       return;
     }
-    
-    final isEmail = identifier.contains('@');
-    if (isEmail) {
-      if (!identifier.endsWith('@gmail.com')) {
-        setState(() => _error = 'Email must end with @gmail.com.');
-        return;
+
+    setState(() {
+      _isLoading = true;
+      _error = null;
+      _successMessage = null;
+    });
+
+    try {
+      final otpService = ref.read(emailOtpServiceProvider);
+      await otpService.sendPasswordResetOtp(email);
+
+      if (mounted) {
+        setState(() {
+          _currentStep = ForgotPasswordStep.enterOtp;
+          _isLoading = false;
+        });
+        _startCooldown();
       }
-      if (identifier.split('@').first.length < 4) {
-        setState(() => _error = 'Email prefix must be at least 4 characters.');
-        return;
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString().replaceAll('Exception: ', '');
+          _isLoading = false;
+        });
       }
     }
-    if (!isEmail && !RegExp(r'^\+?[0-9]{10,15}$').hasMatch(identifier)) {
-      setState(() => _error = 'Please enter a valid phone number.');
+  }
+
+  /// Step 2: Verify OTP & Prepare Reset Handshake
+  Future<void> _verifyOtp() async {
+    final email = _emailCtrl.text.trim();
+    final otp = _otpCtrl.text.trim();
+
+    if (otp.length != 6) {
+      setState(() => _error = 'Please enter the complete 6-digit verification code.');
       return;
     }
 
@@ -92,52 +118,39 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     });
 
     try {
-      // Use Local Express Server instead of Firebase Functions
-      final isAndroid = !kIsWeb && Platform.isAndroid;
-      final baseUrl = isAndroid ? 'http://10.0.2.2:3000' : 'http://localhost:3000';
-      final url = Uri.parse('$baseUrl/sendOtp');
-
-      final response = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'identifier': identifier}),
+      final otpService = ref.read(emailOtpServiceProvider);
+      final result = await otpService.verifyOtpAndGetResetToken(
+        email: email,
+        otp: otp,
       );
-      
-      if (response.statusCode != 200) {
-        final body = jsonDecode(response.body);
-        throw Exception(body['error'] ?? 'Failed to send OTP.');
+
+      if (mounted) {
+        setState(() {
+          _oobCode = result.oobCode;
+          _currentStep = ForgotPasswordStep.setNewPassword;
+          _isLoading = false;
+        });
       }
-      
-      setState(() {
-        _currentState = ForgotPasswordState.otp;
-        _isLoading = false;
-      });
-      _startCooldown();
     } catch (e) {
-      setState(() {
-        _error = e.toString().contains('Exception:') ? e.toString().replaceAll('Exception: ', '') : 'An unexpected error occurred.';
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _error = e.toString().replaceAll('Exception: ', '');
+          _isLoading = false;
+        });
+      }
     }
   }
 
-  Future<void> _verifyOtpAndReset() async {
-    final identifier = _identifierCtrl.text.trim();
-    final otp = _otpCtrl.text.trim();
+  /// Step 3: Complete Password Reset in Firebase Auth & Auto Sign In
+  Future<void> _completeResetInApp() async {
+    final email = _emailCtrl.text.trim();
     final newPassword = _newPasswordCtrl.text;
     final confirmPassword = _confirmPasswordCtrl.text;
 
-    if (otp.isEmpty || newPassword.isEmpty) {
-      setState(() => _error = 'Please fill all fields.');
+    if (newPassword.length < 6) {
+      setState(() => _error = 'Password must be at least 6 characters.');
       return;
     }
-    
-    final passwordRegExp = RegExp(r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[a-zA-Z\d\w\W]{8,}$');
-    if (!passwordRegExp.hasMatch(newPassword)) {
-      setState(() => _error = 'Password must be at least 8 chars, 1 uppercase, 1 lowercase, 1 number.');
-      return;
-    }
-
     if (newPassword != confirmPassword) {
       setState(() => _error = 'Passwords do not match.');
       return;
@@ -149,52 +162,79 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     });
 
     try {
-      // Use Local Express Server
-      final isAndroid = !kIsWeb && Platform.isAndroid;
-      final baseUrl = isAndroid ? 'http://10.0.2.2:3000' : 'http://localhost:3000';
-      final url = Uri.parse('$baseUrl/verifyOtpAndResetPassword');
-
-      final response = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'identifier': identifier,
-          'otp': otp,
-          'newPassword': newPassword
-        }),
+      final otpService = ref.read(emailOtpServiceProvider);
+      await otpService.completePasswordResetDirectly(
+        email: email,
+        oobCode: _oobCode,
+        newPassword: newPassword,
       );
 
-      if (response.statusCode != 200) {
-         final body = jsonDecode(response.body);
-         throw Exception(body['error'] ?? 'Invalid OTP or expired.');
+      // Successfully updated on Google servers! Attempt instant sign in
+      try {
+        await FirebaseAuth.instance.signInWithEmailAndPassword(
+          email: email,
+          password: newPassword,
+        );
+        if (mounted) {
+          context.go(AppRoutes.dashboard);
+          return;
+        }
+      } catch (signInErr) {
+        debugPrint('Auto sign-in notice: $signInErr');
       }
 
-      setState(() {
-        _currentState = ForgotPasswordState.success;
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _successMessage = 'Password updated successfully! You can now sign in.';
+        });
+        Future.delayed(const Duration(seconds: 2), () {
+          if (mounted) context.go(AppRoutes.signIn);
+        });
+      }
     } catch (e) {
-      setState(() {
-        _error = e.toString().contains('Exception:') ? e.toString().replaceAll('Exception: ', '') : 'An unexpected error occurred.';
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _error = e.toString().replaceAll('Exception: ', '');
+          _isLoading = false;
+        });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: GlassConstants.scaffoldBg,
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 450),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: GlassCard(
-              padding: const EdgeInsets.all(32),
-              child: _buildContent(theme),
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: isDark
+                ? [
+                    const Color(0xFF04060A),
+                    const Color(0xFF080C14),
+                    const Color(0xFF0D121F),
+                  ]
+                : [
+                    const Color(0xFFE2E8F0),
+                    const Color(0xFFCBD5E1),
+                    const Color(0xFFF1F5F9),
+                  ],
+          ),
+        ),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: GlassCard(
+                padding: const EdgeInsets.all(32),
+                child: _buildCurrentStepView(theme, isDark),
+              ),
             ),
           ),
         ),
@@ -202,140 +242,485 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     );
   }
 
-  Widget _buildContent(ThemeData theme) {
-    if (_currentState == ForgotPasswordState.success) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.check_circle_outline_rounded, size: 64, color: GlassConstants.neonGreen),
-          const SizedBox(height: 24),
-          Text('PASSWORD RESET', style: theme.textTheme.headlineSmall?.copyWith(color: GlassConstants.textPrimary)),
-          const SizedBox(height: 16),
-          const Text(
-            'Your password has been successfully updated. You can now sign in with your new password.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: GlassConstants.textMuted),
-          ),
-          const SizedBox(height: 32),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () => context.go(AppRoutes.signIn),
-              child: const Text('BACK TO SIGN IN'),
-            ),
-          ),
-        ],
-      );
+  Widget _buildCurrentStepView(ThemeData theme, bool isDark) {
+    switch (_currentStep) {
+      case ForgotPasswordStep.requestOtp:
+        return _buildRequestStep(theme, isDark);
+      case ForgotPasswordStep.enterOtp:
+        return _buildOtpStep(theme, isDark);
+      case ForgotPasswordStep.setNewPassword:
+        return _buildSetNewPasswordStep(theme, isDark);
     }
+  }
 
+  // ════════════════════════════════════════════════════════════
+  //  STEP 1: Request 6-Digit Verification Code
+  // ════════════════════════════════════════════════════════════
+  Widget _buildRequestStep(ThemeData theme, bool isDark) {
     return Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Row(
-          children: [
-            IconButton(
-              icon: const Icon(Icons.arrow_back_rounded),
-              onPressed: _isLoading ? null : () {
-                if (_currentState == ForgotPasswordState.otp) {
-                  setState(() {
-                    _currentState = ForgotPasswordState.email;
-                    _error = null;
-                  });
-                } else {
-                  context.go(AppRoutes.signIn);
-                }
-              },
-            ),
-            const SizedBox(width: 8),
-            Text('RECOVER PASSWORD', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
-          ],
+        // Brand Header
+        Container(
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: GlassConstants.cyanGradient,
+            boxShadow: [
+              BoxShadow(
+                color: GlassConstants.neonCyan.withValues(alpha: 0.3),
+                blurRadius: 16,
+              ),
+            ],
+          ),
+          child: const Icon(
+            Icons.lock_reset_rounded,
+            color: Color(0xFF06070F),
+            size: 28,
+          ),
+        ),
+        const SizedBox(height: 20),
+
+        Text(
+          'RECOVER ACCESS',
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.bold,
+            letterSpacing: 2,
+            fontFamily: 'Rajdhani',
+          ),
+        ),
+        const SizedBox(height: 8),
+
+        Text(
+          'Enter your registered email address to receive a secure 6-digit verification code.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: isDark ? const Color(0xFF94A3B8) : GlassConstants.textMuted,
+            fontSize: 13,
+            height: 1.5,
+          ),
         ),
         const SizedBox(height: 24),
-        
-        if (_currentState == ForgotPasswordState.email) ...[
-          const Text('Enter your registered email address or phone number to receive a 6-digit OTP.', style: TextStyle(color: GlassConstants.textMuted)),
-          const SizedBox(height: 24),
-          TextField(
-            controller: _identifierCtrl,
-            enabled: !_isLoading,
-            decoration: const InputDecoration(
-              labelText: 'Email or Phone Number',
-              prefixIcon: Icon(Icons.person_outline, size: 18),
-            ),
-            keyboardType: TextInputType.emailAddress,
-          ),
-        ],
-
-        if (_currentState == ForgotPasswordState.otp) ...[
-          Text('An OTP has been sent to ${_identifierCtrl.text}. It expires in 10 minutes.', style: const TextStyle(color: GlassConstants.textMuted)),
-          const SizedBox(height: 24),
-          TextField(
-            controller: _otpCtrl,
-            enabled: !_isLoading,
-            decoration: const InputDecoration(
-              labelText: '6-Digit OTP',
-              prefixIcon: Icon(Icons.pin_outlined, size: 18),
-            ),
-            keyboardType: TextInputType.number,
-            maxLength: 6,
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _newPasswordCtrl,
-            enabled: !_isLoading,
-            obscureText: _obscurePw,
-            decoration: InputDecoration(
-              labelText: 'New Password',
-              prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
-              suffixIcon: IconButton(
-                icon: Icon(_obscurePw ? Icons.visibility_rounded : Icons.visibility_off_rounded, size: 18),
-                onPressed: () => setState(() => _obscurePw = !_obscurePw),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _confirmPasswordCtrl,
-            enabled: !_isLoading,
-            obscureText: _obscureConfirm,
-            decoration: InputDecoration(
-              labelText: 'Confirm Password',
-              prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
-              suffixIcon: IconButton(
-                icon: Icon(_obscureConfirm ? Icons.visibility_rounded : Icons.visibility_off_rounded, size: 18),
-                onPressed: () => setState(() => _obscureConfirm = !_obscureConfirm),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              onPressed: (_isLoading || _cooldownSeconds > 0) ? null : _sendOtp,
-              child: Text(_cooldownSeconds > 0 ? 'RESEND OTP IN ${_cooldownSeconds}S' : 'RESEND OTP'),
-            ),
-          ),
-        ],
 
         if (_error != null) ...[
+          _buildErrorBanner(),
           const SizedBox(height: 16),
-          Text(_error!, style: const TextStyle(color: GlassConstants.neonRed, fontSize: 13)),
         ],
 
-        const SizedBox(height: 32),
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton(
-            onPressed: _isLoading
-                ? null
-                : (_currentState == ForgotPasswordState.email ? _sendOtp : _verifyOtpAndReset),
-            child: _isLoading
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
-                : Text(_currentState == ForgotPasswordState.email ? 'SEND OTP' : 'RESET PASSWORD'),
+        // Email Input
+        TextField(
+          controller: _emailCtrl,
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _sendOtp(),
+          style: const TextStyle(fontSize: 14),
+          decoration: InputDecoration(
+            labelText: 'Registered Email Address',
+            hintText: 'user@example.com',
+            prefixIcon: const Icon(Icons.email_outlined, size: 20),
+            filled: true,
+            fillColor: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.03),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: isDark ? Colors.white12 : Colors.black12),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: GlassConstants.neonCyan, width: 1.5),
+            ),
           ),
         ),
+        const SizedBox(height: 24),
+
+        // Submit Button
+        SizedBox(
+          width: double.infinity,
+          height: 48,
+          child: ElevatedButton(
+            onPressed: _isLoading ? null : _sendOtp,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: GlassConstants.neonCyan,
+              foregroundColor: const Color(0xFF06070F),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: _isLoading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF06070F)),
+                  )
+                : const Text(
+                    'SEND VERIFICATION CODE',
+                    style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.5),
+                  ),
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        TextButton.icon(
+          onPressed: () => context.go(AppRoutes.signIn),
+          icon: const Icon(Icons.arrow_back_rounded, size: 16),
+          label: const Text('Back to Sign In'),
+        ),
       ],
+    );
+  }
+
+  // ════════════════════════════════════════════════════════════
+  //  STEP 2: Enter 6-Digit OTP
+  // ════════════════════════════════════════════════════════════
+  Widget _buildOtpStep(ThemeData theme, bool isDark) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Container(
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: LinearGradient(
+              colors: [GlassConstants.neonCyan, GlassConstants.neonViolet],
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: GlassConstants.neonCyan.withValues(alpha: 0.3),
+                blurRadius: 16,
+              ),
+            ],
+          ),
+          child: const Icon(
+            Icons.mark_email_read_rounded,
+            color: Color(0xFF06070F),
+            size: 28,
+          ),
+        ),
+        const SizedBox(height: 20),
+
+        Text(
+          'ENTER VERIFICATION CODE',
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.bold,
+            letterSpacing: 2,
+            fontFamily: 'Rajdhani',
+          ),
+        ),
+        const SizedBox(height: 8),
+
+        RichText(
+          textAlign: TextAlign.center,
+          text: TextSpan(
+            style: TextStyle(
+              color: isDark ? const Color(0xFF94A3B8) : GlassConstants.textMuted,
+              fontSize: 13,
+              height: 1.5,
+            ),
+            children: [
+              const TextSpan(text: 'We sent a 6-digit code to '),
+              TextSpan(
+                text: _emailCtrl.text.trim(),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: GlassConstants.neonCyan,
+                  fontFamily: 'JetBrainsMono',
+                ),
+              ),
+              const TextSpan(text: '.\nCheck your inbox or spam folder.'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
+
+        if (_error != null) ...[
+          _buildErrorBanner(),
+          const SizedBox(height: 16),
+        ],
+
+        // 6-digit OTP Input
+        TextField(
+          controller: _otpCtrl,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontFamily: 'JetBrainsMono',
+            fontSize: 28,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 10,
+            color: GlassConstants.neonCyan,
+          ),
+          decoration: InputDecoration(
+            counterText: '',
+            hintText: '000000',
+            hintStyle: TextStyle(
+              color: isDark ? Colors.white24 : Colors.black26,
+              letterSpacing: 10,
+            ),
+            filled: true,
+            fillColor: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.03),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(color: isDark ? Colors.white12 : Colors.black12),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: GlassConstants.neonCyan, width: 2),
+            ),
+          ),
+          onChanged: (val) {
+            if (val.trim().length == 6) {
+              _verifyOtp();
+            }
+          },
+        ),
+        const SizedBox(height: 20),
+
+        // Verify Button
+        SizedBox(
+          width: double.infinity,
+          height: 48,
+          child: ElevatedButton(
+            onPressed: _isLoading ? null : _verifyOtp,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: GlassConstants.neonCyan,
+              foregroundColor: const Color(0xFF06070F),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: _isLoading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF06070F)),
+                  )
+                : const Text(
+                    'VERIFY CODE',
+                    style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.5),
+                  ),
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            TextButton(
+              onPressed: () {
+                setState(() {
+                  _currentStep = ForgotPasswordStep.requestOtp;
+                  _otpCtrl.clear();
+                  _error = null;
+                });
+              },
+              child: const Text('Change Email'),
+            ),
+            TextButton(
+              onPressed: _cooldownSeconds > 0 ? null : _sendOtp,
+              child: Text(
+                _cooldownSeconds > 0 ? 'Resend in ${_cooldownSeconds}s' : 'Resend Code',
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // ════════════════════════════════════════════════════════════
+  //  STEP 3: Set New Master Password (In-App + Web Gate)
+  // ════════════════════════════════════════════════════════════
+  Widget _buildSetNewPasswordStep(ThemeData theme, bool isDark) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        // Security Verified Badge
+        Container(
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: const Color(0xFF00FF88).withValues(alpha: 0.12),
+            border: Border.all(color: const Color(0xFF00FF88), width: 1.5),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF00FF88).withValues(alpha: 0.25),
+                blurRadius: 18,
+              ),
+            ],
+          ),
+          child: const Icon(
+            Icons.verified_user_rounded,
+            color: Color(0xFF00FF88),
+            size: 30,
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        Text(
+          'SET NEW MASTER PASSWORD',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+            letterSpacing: 2,
+            fontFamily: 'Rajdhani',
+            color: const Color(0xFF00FF88),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          _emailCtrl.text.trim(),
+          style: const TextStyle(
+            fontFamily: 'JetBrainsMono',
+            color: GlassConstants.neonCyan,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        if (_error != null) ...[
+          _buildErrorBanner(),
+          const SizedBox(height: 14),
+        ],
+
+        if (_successMessage != null) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFF00FF88).withValues(alpha: 0.1),
+              borderRadius: GlassConstants.smallRadius,
+              border: Border.all(color: const Color(0xFF00FF88).withValues(alpha: 0.3)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.check_circle_outline_rounded, color: Color(0xFF00FF88), size: 18),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _successMessage!,
+                    style: const TextStyle(
+                      color: Color(0xFF00FF88),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+
+        // New Password Field
+        TextField(
+          controller: _newPasswordCtrl,
+          obscureText: _obscureNewPassword,
+          style: const TextStyle(fontSize: 14),
+          decoration: InputDecoration(
+            labelText: 'New Master Password',
+            hintText: 'At least 6 characters',
+            prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
+            suffixIcon: IconButton(
+              icon: Icon(_obscureNewPassword ? Icons.visibility_off : Icons.visibility, size: 18),
+              onPressed: () => setState(() => _obscureNewPassword = !_obscureNewPassword),
+            ),
+            filled: true,
+            fillColor: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.03),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: GlassConstants.neonCyan, width: 1.5),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // Confirm Password Field
+        TextField(
+          controller: _confirmPasswordCtrl,
+          obscureText: _obscureConfirmPassword,
+          style: const TextStyle(fontSize: 14),
+          decoration: InputDecoration(
+            labelText: 'Confirm Master Password',
+            hintText: 'Re-enter your new password',
+            prefixIcon: const Icon(Icons.lock_reset_rounded, size: 20),
+            suffixIcon: IconButton(
+              icon: Icon(_obscureConfirmPassword ? Icons.visibility_off : Icons.visibility, size: 18),
+              onPressed: () => setState(() => _obscureConfirmPassword = !_obscureConfirmPassword),
+            ),
+            filled: true,
+            fillColor: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.03),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: GlassConstants.neonCyan, width: 1.5),
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+
+        // PRIMARY BUTTON: Update Master Password & Auto Sign In
+        SizedBox(
+          width: double.infinity,
+          height: 48,
+          child: ElevatedButton(
+            onPressed: _isLoading ? null : _completeResetInApp,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF00FF88),
+              foregroundColor: const Color(0xFF06070F),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shadowColor: const Color(0xFF00FF88).withValues(alpha: 0.4),
+              elevation: 4,
+            ),
+            child: _isLoading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF06070F)),
+                  )
+                : const Text(
+                    'UPDATE PASSWORD & SIGN IN',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.5,
+                      fontSize: 13,
+                    ),
+                  ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        TextButton(
+          onPressed: () => context.go(AppRoutes.signIn),
+          child: const Text('Back to Sign In'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildErrorBanner() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: GlassConstants.neonRed.withValues(alpha: 0.1),
+        borderRadius: GlassConstants.smallRadius,
+        border: Border.all(color: GlassConstants.neonRed.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline_rounded, color: GlassConstants.neonRed, size: 18),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _error!,
+              style: const TextStyle(
+                color: GlassConstants.neonRed,
+                fontSize: 12,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -15,6 +15,9 @@ import '../../core/constants/glass_constants.dart';
 import '../../models/context_vector.dart';
 import '../../services/system_monitor.dart';
 import '../../services/tflite_inference.dart';
+import '../../services/sqlite_service.dart';
+import '../../services/firebase_service.dart';
+import '../../services/app_prefs_service.dart';
 import '../../widgets/glass_card.dart';
 
 /// ── Prediction state provider ─────────────────────────────────
@@ -27,11 +30,13 @@ class PredictionState {
   final bool isRunning;
   final InferencePrediction? prediction;
   final String? error;
+  final String? savedId;   // SQLite row id for feedback
 
   const PredictionState({
     this.isRunning = false,
     this.prediction,
     this.error,
+    this.savedId,
   });
 }
 
@@ -51,17 +56,66 @@ class PredictionNotifier extends Notifier<PredictionState> {
       if (!_service.isLoaded) {
         await _service.loadModel();
       }
-      final result = _service.predict(snapshot);
-      if (result == null) {
-        state = PredictionState(prediction: _mockPrediction(snapshot));
-        return;
+      InferencePrediction? result = _service.predict(snapshot);
+      result ??= _mockPrediction(snapshot);
+
+      // ── Apply blacklist / pinned rules ────────────────────────
+      final prefs = ref.read(appPrefsProvider).value;
+      final blacklist = prefs?.blacklistedApps ?? [];
+      final pinned    = prefs?.pinnedApps ?? [];
+
+      // If top-1 is blacklisted, slide to first non-blacklisted
+      if (blacklist.contains(result.predictedAppName)) {
+        final fallback = result.topK.firstWhere(
+          (p) => !blacklist.contains(p.appName),
+          orElse: () => result!.topK.first,
+        );
+        result = InferencePrediction(
+          predictedAppName: fallback.appName,
+          confidenceScore:  fallback.probability,
+          shouldPreload:    pinned.contains(fallback.appName) || fallback.probability >= 0.85,
+          topK: result.topK,
+          predictedAt: DateTime.now(),
+        );
       }
-      state = PredictionState(prediction: result);
+
+      // If top-1 is pinned, force preload
+      if (pinned.contains(result.predictedAppName)) {
+        result = InferencePrediction(
+          predictedAppName: result.predictedAppName,
+          confidenceScore:  result.confidenceScore,
+          shouldPreload:    true,
+          topK: result.topK,
+          predictedAt: result.predictedAt,
+        );
+      }
+
+      // ── Persist to SQLite ───────────────────────────────
+      final firebaseService = ref.read(firebaseServiceProvider);
+      final uid = firebaseService.currentUser?.uid ?? 'local';
+      final rowId = const String.fromEnvironment('') != ''
+          ? '' : DateTime.now().millisecondsSinceEpoch.toString();
+      await DatabaseHelper.instance.insertInferenceRecord(
+        userId: uid,
+        predictedApp: result.predictedAppName,
+        confidence: result.confidenceScore,
+      );
+      // Invalidate history provider so dashboard chart updates
+      ref.invalidate(inferenceHistoryProvider);
+
+      state = PredictionState(prediction: result, savedId: rowId);
     } catch (e) {
-      // TFLite DLL not available — use deterministic mock prediction
-      debugPrint('[PredictionNotifier] TFLite unavailable, using mock: $e');
-      state = PredictionState(prediction: _mockPrediction(snapshot));
+      debugPrint('[PredictionNotifier] error, using mock: $e');
+      final mock = _mockPrediction(snapshot);
+      state = PredictionState(prediction: mock);
     }
+  }
+
+  Future<void> markCorrect(bool correct) async {
+    final sid = state.savedId;
+    if (sid == null) return;
+    await DatabaseHelper.instance.markInferenceCorrect(sid, correct);
+    ref.invalidate(inferenceHistoryProvider);
   }
 
   /// Deterministic mock based on hour-of-day context
@@ -149,6 +203,7 @@ class _FeatureInferenceScreenState
     final theme     = Theme.of(context);
 
     final shouldPreload = predState.prediction?.shouldPreload ?? false;
+    final liveSnap = _buildSnapshot();
 
     return ConnectivityGuard(
       child: FadeTransition(
@@ -172,7 +227,6 @@ class _FeatureInferenceScreenState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // ── Header ─────────────────────────────────
                 _InferenceHeader(
                   theme: theme,
                   shouldPreload: shouldPreload,
@@ -180,31 +234,24 @@ class _FeatureInferenceScreenState
                       ? null
                       : () => ref
                       .read(predictionProvider.notifier)
-                      .runInference(_buildSnapshot()),
+                      .runInference(liveSnap),
                 ),
                 const SizedBox(height: 32),
-
-                // ── Content ────────────────────────────────
                 Expanded(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Left – feature vector + radar
                       Expanded(
                         flex: 2,
                         child: Column(
                           children: [
-                            _ContextSnapshotCard(
-                              snapshot: _buildSnapshot(),
-                            ),
+                            _ContextSnapshotCard(snapshot: liveSnap),
                             const SizedBox(height: 16),
-                            const _FeatureVectorCard(),
+                            _FeatureVectorCard(snapshot: liveSnap),
                           ],
                         ),
                       ),
                       const SizedBox(width: 20),
-
-                      // Right – prediction result
                       Expanded(
                         flex: 3,
                         child: predState.isRunning
@@ -213,8 +260,8 @@ class _FeatureInferenceScreenState
                             ? _ErrorCard(message: predState.error!)
                             : predState.prediction != null
                             ? _PredictionResultCard(
-                          prediction: predState.prediction!,
-                        )
+                                prediction: predState.prediction!,
+                              )
                             : const _IdlePromptCard(),
                       ),
                     ],
@@ -408,9 +455,10 @@ class _ContextSnapshotCard extends StatelessWidget {
   ][wd];
 }
 
-// ── Feature vector card ───────────────────────────────────────
+// ── Feature vector card (live values) ────────────────────────
 class _FeatureVectorCard extends StatelessWidget {
-  const _FeatureVectorCard();
+  final RawContextSnapshot snapshot;
+  const _FeatureVectorCard({required this.snapshot});
 
   static const _labels = [
     'Hour Norm', 'Day Norm', 'Is Weekend', 'WiFi',
@@ -421,55 +469,48 @@ class _FeatureVectorCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // Mock feature values for display
-    final values = [0.62, 0.33, 0.0, 1.0, 0.54, 1.0,
-      0.2,  0.85, 0.0, 0.32, 0.58, 0.24];
+    final isDark = theme.brightness == Brightness.dark;
+    final vec = FeatureEngineeringEngine().engineer(snapshot);
+    final values = vec.features;
 
     return GlassCard(
       padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('FEATURE VECTOR [12]', style: theme.textTheme.labelSmall),
+          Text('FEATURE VECTOR [12] – LIVE', style: theme.textTheme.labelSmall),
           const SizedBox(height: 14),
           ...List.generate(_labels.length, (i) {
+            final v = values[i];
             return Padding(
               padding: const EdgeInsets.symmetric(vertical: 3),
               child: Row(
                 children: [
                   SizedBox(
                     width: 90,
-                    child: Text(
-                      _labels[i],
-                      style: const TextStyle(
-                        fontFamily: 'JetBrainsMono',
-                        fontSize: 10,
-                        color: Color(0xFF6B6F9A),
-                      ),
+                    child: Text(_labels[i],
+                      style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted),
                     ),
                   ),
                   Expanded(
-                    child: ClipRRect(
-                      borderRadius: GlassConstants.pillRadius,
-                      child: LinearProgressIndicator(
-                        value: values[i],
-                        minHeight: 4,
-                        backgroundColor: GlassConstants.borderWeak,
-                        valueColor: const AlwaysStoppedAnimation<Color>(
-                          GlassConstants.neonViolet,
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: v.clamp(0.0, 1.0)),
+                      duration: const Duration(milliseconds: 800),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, anim, __) => ClipRRect(
+                        borderRadius: GlassConstants.pillRadius,
+                        child: LinearProgressIndicator(
+                          value: anim,
+                          minHeight: 4,
+                          backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+                          valueColor: const AlwaysStoppedAnimation<Color>(GlassConstants.neonViolet),
                         ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    values[i].toStringAsFixed(2),
-                    style: const TextStyle(
-                      fontFamily: 'JetBrainsMono',
-                      fontSize: 10,
-                      color: GlassConstants.neonViolet,
-                    ),
-                  ),
+                  Text(v.toStringAsFixed(2),
+                    style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: GlassConstants.neonViolet)),
                 ],
               ),
             );
@@ -516,13 +557,15 @@ class _PredictionResultCardState extends State<_PredictionResultCard>
 
   @override
   Widget build(BuildContext context) {
-    final p           = widget.prediction;
     final theme       = Theme.of(context);
+    final isDark      = theme.brightness == Brightness.dark;
+    final p           = widget.prediction;
     final preload     = p.shouldPreload;
     final accent      = preload ? GlassConstants.neonGreen
         : GlassConstants.neonCyan;
-    final bgColor     = preload ? GlassConstants.greenFill
-        : GlassConstants.cyanFill;
+    final bgColor     = preload
+        ? (isDark ? const Color(0xFF132A24) : GlassConstants.greenFill)
+        : (isDark ? const Color(0xFF14162A) : GlassConstants.cyanFill);
     final borderColor = preload ? GlassConstants.borderSuccess
         : GlassConstants.borderPrimary;
 
@@ -551,7 +594,7 @@ class _PredictionResultCardState extends State<_PredictionResultCard>
                           padding: const EdgeInsets.symmetric(
                               horizontal: 12, vertical: 4),
                           decoration: BoxDecoration(
-                            color: GlassConstants.greenFill,
+                            color: isDark ? const Color(0xFF132A24) : GlassConstants.greenFill,
                             borderRadius: GlassConstants.pillRadius,
                             border: Border.all(
                                 color: GlassConstants.borderSuccess),
@@ -616,7 +659,7 @@ class _PredictionResultCardState extends State<_PredictionResultCard>
                         ],
                       ),
                       progressColor: accent,
-                      backgroundColor: GlassConstants.borderWeak,
+                      backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
                       circularStrokeCap: CircularStrokeCap.round,
                       animation: true,
                       animationDuration: 800,
@@ -635,7 +678,7 @@ class _PredictionResultCardState extends State<_PredictionResultCard>
                               LinearProgressIndicator(
                                 value: p.confidenceScore,
                                 minHeight: 8,
-                                backgroundColor: GlassConstants.borderWeak,
+                                backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
                                 valueColor: AlwaysStoppedAnimation<Color>(accent),
                               ),
                               // 85% threshold marker
@@ -679,6 +722,11 @@ class _PredictionResultCardState extends State<_PredictionResultCard>
 
             const SizedBox(height: 16),
 
+            // ── Was this correct? ──────────────────────────
+            _FeedbackRow(),
+
+            const SizedBox(height: 16),
+
             // ── Top-K ranking ─────────────────────────────
             GlassCard(
               padding: const EdgeInsets.all(20),
@@ -713,7 +761,7 @@ class _PredictionResultCardState extends State<_PredictionResultCard>
                               style: TextStyle(
                                 fontFamily: 'JetBrainsMono',
                                 fontSize: 12,
-                                color: idx == 0 ? accent : const Color(0xFFE8EAFF),
+                                color: idx == 0 ? accent : (isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary),
                               ),
                             ),
                           ),
@@ -723,7 +771,7 @@ class _PredictionResultCardState extends State<_PredictionResultCard>
                               child: LinearProgressIndicator(
                                 value: item.probability,
                                 minHeight: 4,
-                                backgroundColor: GlassConstants.borderWeak,
+                                backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
                                 valueColor: AlwaysStoppedAnimation<Color>(
                                   barColor.withValues(alpha: 0.7),
                                 ),
@@ -751,6 +799,93 @@ class _PredictionResultCardState extends State<_PredictionResultCard>
       ),
     );
   }
+}
+
+// ── Feedback row (was this correct?) ─────────────────────────
+class _FeedbackRow extends ConsumerStatefulWidget {
+  const _FeedbackRow();
+  @override
+  ConsumerState<_FeedbackRow> createState() => _FeedbackRowState();
+}
+
+class _FeedbackRowState extends ConsumerState<_FeedbackRow> {
+  bool? _rated;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme  = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    if (_rated != null) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: (_rated! ? GlassConstants.neonGreen : GlassConstants.neonRed).withValues(alpha: 0.08),
+          borderRadius: GlassConstants.pillRadius,
+          border: Border.all(color: (_rated! ? GlassConstants.neonGreen : GlassConstants.neonRed).withValues(alpha: 0.3)),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(_rated! ? Icons.thumb_up_rounded : Icons.thumb_down_rounded,
+            size: 14,
+            color: _rated! ? GlassConstants.neonGreen : GlassConstants.neonRed),
+          const SizedBox(width: 8),
+          Text(_rated! ? 'Marked as correct – thanks!' : 'Marked as wrong – model will improve',
+            style: TextStyle(
+              fontFamily: 'JetBrainsMono', fontSize: 10,
+              color: _rated! ? GlassConstants.neonGreen : GlassConstants.neonRed)),
+        ]),
+      );
+    }
+
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Text('Was this prediction correct?',
+        style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11, color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted)),
+      const SizedBox(width: 12),
+      _FeedbackBtn(
+        icon: Icons.thumb_up_rounded,
+        color: GlassConstants.neonGreen,
+        label: 'Yes',
+        onTap: () {
+          ref.read(predictionProvider.notifier).markCorrect(true);
+          setState(() => _rated = true);
+        },
+      ),
+      const SizedBox(width: 8),
+      _FeedbackBtn(
+        icon: Icons.thumb_down_rounded,
+        color: GlassConstants.neonRed,
+        label: 'No',
+        onTap: () {
+          ref.read(predictionProvider.notifier).markCorrect(false);
+          setState(() => _rated = false);
+        },
+      ),
+    ]);
+  }
+}
+
+class _FeedbackBtn extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String label;
+  final VoidCallback onTap;
+  const _FeedbackBtn({required this.icon, required this.color, required this.label, required this.onTap});
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: onTap,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: GlassConstants.pillRadius,
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 13, color: color),
+        const SizedBox(width: 5),
+        Text(label, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11, color: color, fontWeight: FontWeight.w700)),
+      ]),
+    ),
+  );
 }
 
 // ── Loading card ──────────────────────────────────────────────
@@ -824,9 +959,10 @@ class _ErrorCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return GlassCard(
       borderColor: GlassConstants.borderDanger,
-      backgroundColor: GlassConstants.redFill,
+      backgroundColor: isDark ? const Color(0xFF28141D) : GlassConstants.redFill,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [

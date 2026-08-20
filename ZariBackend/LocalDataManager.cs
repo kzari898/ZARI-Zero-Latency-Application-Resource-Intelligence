@@ -83,6 +83,36 @@ namespace ZariBackend
                 : $"[LocalData] ⚠️  Model file not found at {fullPath} – path saved for future use.");
         }
 
+        /// <summary>Persists full model versioning metadata into app_settings.</summary>
+        public async Task SaveModelMetadata(string version, double accuracy, int datasetRows, string? modelHash = null)
+        {
+            await UpsertSetting("model_version", version);
+            await UpsertSetting("model_accuracy", accuracy.ToString("F4"));
+            await UpsertSetting("model_dataset_rows", datasetRows.ToString());
+            await UpsertSetting("model_trained_at", DateTime.UtcNow.ToString("o"));
+            if (!string.IsNullOrEmpty(modelHash))
+            {
+                await UpsertSetting("model_hash", modelHash);
+            }
+            Console.WriteLine($"[LocalData] 🔖 Saved model metadata: v{version}, Acc={accuracy:P1}, Rows={datasetRows}");
+        }
+
+        /// <summary>Retrieves current model metadata from app_settings.</summary>
+        public async Task<(string version, double accuracy, int datasetRows, DateTime? trainedAt)> GetModelMetadata()
+        {
+            var verSetting = await _db.AppSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "model_version");
+            var accSetting = await _db.AppSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "model_accuracy");
+            var rowSetting = await _db.AppSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "model_dataset_rows");
+            var dateSetting = await _db.AppSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "model_trained_at");
+
+            string version = verSetting?.Value ?? "1.0.0";
+            double accuracy = double.TryParse(accSetting?.Value, out var acc) ? acc : 0.945;
+            int datasetRows = int.TryParse(rowSetting?.Value, out var rows) ? rows : 5000;
+            DateTime? trainedAt = DateTime.TryParse(dateSetting?.Value, out var dt) ? dt : null;
+
+            return (version, accuracy, datasetRows, trainedAt);
+        }
+
         /// <summary>Return the currently active model path from settings.</summary>
         public async Task<string?> GetActiveModelPath()
         {

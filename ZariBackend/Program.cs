@@ -16,17 +16,53 @@ using System.Threading;
 using System.Threading.Tasks;
 using ZariBackend;
 
-// ─────────────────────────────────────────────────────────────
-//  Banner
-// ─────────────────────────────────────────────────────────────
-Console.Clear();
-Console.ForegroundColor = ConsoleColor.Cyan;
+try
+{
+// ── Single-instance guard (prevents duplicate processes) ─────
+using var mutex = new Mutex(true, "Global\\ZARI_BackgroundCollector", out bool isNew);
+if (!isNew)
+{
+    // Another instance is already running — exit silently
+    Environment.Exit(0);
+}
+
+// ── CLI Command Handling ─────────────────────────────────────
+if (args.Length > 0)
+{
+    if (args[0] == "--upload-model" && args.Length > 1)
+    {
+        string userId = args[1];
+        using var dbContext = new ZariContext();
+        var cliLocalData = new LocalDataManager(dbContext);
+        var cliCloud = new CloudSyncManager(dbContext, cliLocalData);
+        var status = await cliCloud.UploadModel(userId);
+        Environment.Exit(status.Success ? 0 : 1);
+    }
+    else if (args[0] == "--download-model" && args.Length > 1)
+    {
+        string userId = args[1];
+        using var dbContext = new ZariContext();
+        var cliLocalData = new LocalDataManager(dbContext);
+        var cliCloud = new CloudSyncManager(dbContext, cliLocalData);
+        var status = await cliCloud.DownloadModel(userId);
+        Environment.Exit(status.Success ? 0 : 1);
+    }
+}
+
+// ── Safe Console Wrappers ──────────────────────────────────────
+void SafeClear() { try { Console.Clear(); } catch { } }
+void SafeColor(ConsoleColor c) { try { Console.ForegroundColor = c; } catch { } }
+void SafeReset() { try { Console.ResetColor(); } catch { } }
+
+// ── Banner ────────────────────────────────────────────────────
+SafeClear();
+SafeColor(ConsoleColor.Cyan);
 Console.WriteLine("╔══════════════════════════════════════════════════════════╗");
 Console.WriteLine("║          Z . A . R . I .  –  Intelligence Engine        ║");
 Console.WriteLine("║       Zero-latency Application Resource Intelligence     ║");
 Console.WriteLine("║                     v2.0  |  All Modules Active          ║");
 Console.WriteLine("╚══════════════════════════════════════════════════════════╝");
-Console.ResetColor();
+SafeReset();
 Console.WriteLine();
 
 // ─────────────────────────────────────────────────────────────
@@ -77,6 +113,21 @@ Console.WriteLine($"[ZARI] Log : {logPath}");
 Console.WriteLine();
 
 // ─────────────────────────────────────────────────────────────
+//  Background Data Collector – runs in parallel, no Flutter needed
+// ─────────────────────────────────────────────────────────────
+var cts       = new CancellationTokenSource();
+// IMPORTANT: DbContext is NOT thread-safe — the collector runs on a
+// separate thread (Task.Run), so it MUST have its own ZariContext.
+var collectorDb = new ZariContext();
+var collector   = new BackgroundDataCollector(collectorDb);
+var collectorTask = Task.Run(() => collector.RunAsync(cts.Token));
+
+// Graceful shutdown on Ctrl+C or process exit
+Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+AppDomain.CurrentDomain.ProcessExit += (_, _) => cts.Cancel();
+
+
+// ─────────────────────────────────────────────────────────────
 //  Demo: add a test schedule (8 PM – 11 PM every Sunday)
 // ─────────────────────────────────────────────────────────────
 try
@@ -118,9 +169,9 @@ while (true)
         bool     isGreen  = await greenMode.IsGreenModeActive();
 
         Console.WriteLine();
-        Console.ForegroundColor = ConsoleColor.DarkGray;
+        SafeColor(ConsoleColor.DarkGray);
         Console.WriteLine($"[{now:HH:mm:ss}] ── Tick #{tick} ──────────────────────────────────────");
-        Console.ResetColor();
+        SafeReset();
 
         // ── Module 3: Capture context ─────────────────────────
         var ctx = await context.CaptureUserActivity();
@@ -152,9 +203,9 @@ while (true)
         // ── Guard 1: Green Mode ───────────────────────────────
         if (isGreen)
         {
-            Console.ForegroundColor = ConsoleColor.Green;
+            SafeColor(ConsoleColor.Green);
             Console.WriteLine("[GreenMode] 🌿 Active – prediction frequency reduced.");
-            Console.ResetColor();
+            SafeReset();
             // Still allow prediction but at the slower interval (already set above)
             // For very strict green mode, uncomment the line below to skip entirely:
             // await Task.Delay(interval); continue;
@@ -164,9 +215,9 @@ while (true)
         bool allowed = await scheduler.IsPredictionAllowed(now);
         if (!allowed)
         {
-            Console.ForegroundColor = ConsoleColor.Yellow;
+            SafeColor(ConsoleColor.Yellow);
             Console.WriteLine("[Scheduler] 🚫 Prediction blocked by schedule – skipping.");
-            Console.ResetColor();
+            SafeReset();
 
             // Energy saving while blocked
             if (isGreen) energy.CalculateEnergySavings(interval.TotalHours);
@@ -179,9 +230,9 @@ while (true)
         // ── Guard 3: Resource Safety ──────────────────────────
         if (!safety.IsSafeToExecute())
         {
-            Console.ForegroundColor = ConsoleColor.Red;
+            SafeColor(ConsoleColor.Red);
             Console.WriteLine("[Safety] 🛡️  System load too high – skipping prediction.");
-            Console.ResetColor();
+            SafeReset();
             LogLine($"[{now:HH:mm:ss}] BLOCKED by safety guard.");
 
             await Task.Delay(interval);
@@ -226,9 +277,9 @@ while (true)
     }
     catch (Exception ex)
     {
-        Console.ForegroundColor = ConsoleColor.Red;
+        SafeColor(ConsoleColor.Red);
         Console.WriteLine($"[ERROR] {ex.Message}");
-        Console.ResetColor();
+        SafeReset();
         LogLine($"[ERROR] {ex.Message}");
     }
 
@@ -242,4 +293,10 @@ void LogLine(string line)
 {
     try { File.AppendAllText(logPath, line + Environment.NewLine); }
     catch { /* silent */ }
+}
+}
+catch (Exception ex)
+{
+    string crashLog = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ZARI_Data", "zari_startup_crash.log");
+    File.WriteAllText(crashLog, $"[{DateTime.Now}] CRASH:\n{ex}\n");
 }

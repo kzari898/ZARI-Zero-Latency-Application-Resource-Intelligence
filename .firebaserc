@@ -1,5 +1,7 @@
 {
   "projects": {
     "default": "zari-9f575"
-  }
+  },
+  "targets": {},
+  "etags": {}
 }

@@ -48,7 +48,7 @@ class _RamManagerScreenState extends ConsumerState<RamManagerScreen>
 
     if (_filter.isNotEmpty) {
       list = list.where(
-            (p) => p.name.toLowerCase().contains(_filter.toLowerCase()),
+            (p) => p.displayName.toLowerCase().contains(_filter.toLowerCase()),
       ).toList();
     }
 
@@ -56,7 +56,7 @@ class _RamManagerScreenState extends ConsumerState<RamManagerScreen>
       case 'cpu':
         list.sort((a, b) => b.cpuPercent.compareTo(a.cpuPercent));
       case 'name':
-        list.sort((a, b) => a.name.compareTo(b.name));
+        list.sort((a, b) => a.displayName.compareTo(b.displayName));
       default:
         list.sort((a, b) => b.memoryMb.compareTo(a.memoryMb));
     }
@@ -169,6 +169,7 @@ class _RamUsageBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme   = Theme.of(context);
+    final isDark  = theme.brightness == Brightness.dark;
     final pct     = ram.usagePercent / 100;
     final color   = ram.usagePercent > 85
         ? GlassConstants.neonRed
@@ -205,7 +206,7 @@ class _RamUsageBar extends StatelessWidget {
               builder: (_, v, __) => LinearProgressIndicator(
                 value: v,
                 minHeight: 10,
-                backgroundColor: GlassConstants.borderWeak,
+                backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
                 valueColor: AlwaysStoppedAnimation<Color>(color),
               ),
             ),
@@ -233,6 +234,7 @@ class _RamSegment extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -244,10 +246,10 @@ class _RamSegment extends StatelessWidget {
         const SizedBox(width: 6),
         Text(
           '$label: ${value.toStringAsFixed(1)} GB',
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: 'JetBrainsMono',
             fontSize: 11,
-            color: GlassConstants.textMuted,
+            color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
           ),
         ),
       ],
@@ -322,6 +324,8 @@ class _ProcessToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme  = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     return Row(
       children: [
         // Search
@@ -329,10 +333,10 @@ class _ProcessToolbar extends StatelessWidget {
           child: TextField(
             controller: searchCtrl,
             onChanged: onFilterChanged,
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: 'JetBrainsMono',
               fontSize: 13,
-              color: Color(0xFFE8EAFF),
+              color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
             ),
             decoration: const InputDecoration(
               hintText: 'Filter processes...',
@@ -343,10 +347,7 @@ class _ProcessToolbar extends StatelessWidget {
         const SizedBox(width: 12),
 
         // Sort dropdown
-        Builder(
-          builder: (context) {
-            final isDark = Theme.of(context).brightness == Brightness.dark;
-            return Container(
+        Container(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: isDark ? const Color(0xFF1C1F3A) : GlassConstants.cardBackground,
@@ -372,8 +373,6 @@ class _ProcessToolbar extends StatelessWidget {
               onChanged: (v) => onSortChanged(v!),
             ),
           ),
-        );
-          },
         ),
         const SizedBox(width: 12),
 
@@ -385,13 +384,13 @@ class _ProcessToolbar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               color: showZombiesOnly
-                  ? GlassConstants.redFill
-                  : GlassConstants.cardBackground,
+                  ? (isDark ? const Color(0xFF28141D) : GlassConstants.redFill)
+                  : (isDark ? const Color(0xFF1C1F3A) : GlassConstants.cardBackground),
               borderRadius: GlassConstants.smallRadius,
               border: Border.all(
                 color: showZombiesOnly
-                    ? GlassConstants.borderDanger
-                    : GlassConstants.borderMedium,
+                    ? (isDark ? GlassConstants.borderDanger.withValues(alpha: 0.5) : GlassConstants.borderDanger)
+                    : (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderMedium),
               ),
             ),
             child: Row(
@@ -401,7 +400,7 @@ class _ProcessToolbar extends StatelessWidget {
                   size: 16,
                   color: showZombiesOnly
                       ? GlassConstants.neonRed
-                      : GlassConstants.textMuted,
+                      : (isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted),
                 ),
                 const SizedBox(width: 6),
                 Text(
@@ -413,7 +412,7 @@ class _ProcessToolbar extends StatelessWidget {
                     letterSpacing: 1,
                     color: showZombiesOnly
                         ? GlassConstants.neonRed
-                        : const Color(0xFF6B6F9A),
+                        : (isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted),
                   ),
                 ),
               ],
@@ -429,12 +428,13 @@ class _ProcessToolbar extends StatelessWidget {
 class _ProcessTableHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final style = const TextStyle(
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final style = TextStyle(
       fontFamily: 'JetBrainsMono',
       fontSize: 10,
       fontWeight: FontWeight.w700,
       letterSpacing: 1.5,
-      color: Color(0xFF6B6F9A),
+      color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
     );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -519,25 +519,43 @@ class _ProcessRowState extends State<_ProcessRow> {
             ),
             const SizedBox(width: 16),
 
-            // Name
+            // Name + window title
             Expanded(
               flex: 3,
               child: Tooltip(
                 message: p.name,
                 waitDuration: const Duration(milliseconds: 400),
-                child: Text(
-                  p.name,
-                  style: TextStyle(
-                    fontFamily: 'JetBrainsMono',
-                    fontSize: 13,
-                    fontWeight: isZomb ? FontWeight.w700 : FontWeight.w400,
-                    color: isZomb
-                        ? GlassConstants.neonRed
-                        : (isDark
-                            ? const Color(0xFFE8EAFF)
-                            : GlassConstants.textPrimary),
-                  ),
-                  overflow: TextOverflow.ellipsis,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      p.displayName,
+                      style: TextStyle(
+                        fontFamily: 'JetBrainsMono',
+                        fontSize: 13,
+                        fontWeight: isZomb ? FontWeight.w700 : FontWeight.w500,
+                        color: isZomb
+                            ? GlassConstants.neonRed
+                            : (isDark
+                                ? const Color(0xFFE8EAFF)
+                                : GlassConstants.textPrimary),
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    // Show exe name as subtitle when displayName differs from exe
+                    if (p.name.toLowerCase().replaceAll('.exe', '') !=
+                        p.displayName.toLowerCase())
+                      Text(
+                        p.name,
+                        style: TextStyle(
+                          fontFamily: 'JetBrainsMono',
+                          fontSize: 10,
+                          color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -578,7 +596,7 @@ class _ProcessRowState extends State<_ProcessRow> {
                   fontSize: 13,
                   color: p.cpuPercent > 15
                       ? GlassConstants.neonAmber
-                      : GlassConstants.textMuted,
+                      : (isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted),
                 ),
                 textAlign: TextAlign.right,
               ),
@@ -596,7 +614,7 @@ class _ProcessRowState extends State<_ProcessRow> {
                   letterSpacing: 1,
                   color: isZomb
                       ? GlassConstants.neonRed
-                      : GlassConstants.textMuted,
+                      : (isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted),
                 ),
                 textAlign: TextAlign.right,
               ),
@@ -617,7 +635,7 @@ class _ProcessRowState extends State<_ProcessRow> {
                   onPressed: widget.onTerminate,
                   tooltip: 'Terminate process',
                   style: IconButton.styleFrom(
-                    backgroundColor: GlassConstants.redFill,
+                    backgroundColor: isDark ? const Color(0xFF28141D) : GlassConstants.redFill,
                     padding: const EdgeInsets.all(4),
                   ),
                 ),

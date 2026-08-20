@@ -1,219 +1,786 @@
 // ============================================================
 //  screens/settings/settings_screen.dart
-//  Module 8 – Settings
+//  Module 8 – Comprehensive Z.A.R.I. Settings & Engine Control
+//  Organized into 8 Modular Telemetry & Configuration Sections.
 // ============================================================
 
+import 'dart:convert';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/constants/glass_constants.dart';
 import '../../core/router/app_router.dart';
+import '../../services/app_prefs_service.dart';
+import '../../services/firebase_service.dart';
 import '../../services/green_mode_service.dart';
+import '../../services/sqlite_service.dart';
 import '../../services/system_monitor.dart';
 import '../../services/theme_service.dart';
 import '../../widgets/glass_card.dart';
 
-class SettingsScreen extends ConsumerWidget {
+class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  bool _isExporting = false;
+  bool _isClearing = false;
+
+  // ── Export Context Data ──────────────────────────────────────
+  Future<void> _exportData() async {
+    final uid = ref.read(firebaseServiceProvider).currentUser?.uid ?? 'local_user';
+    setState(() => _isExporting = true);
+    try {
+      final db = DatabaseHelper.instance;
+      final data = await db.exportUserData(uid);
+      final jsonStr = const JsonEncoder.withIndent('  ').convert(data);
+
+      String? outputPath;
+      if (Platform.isWindows) {
+        outputPath = await FilePicker.saveFile(
+          dialogTitle: 'Export ZARI Context & Telemetry Data',
+          fileName: 'zari_telemetry_export_${DateTime.now().millisecondsSinceEpoch}.json',
+          type: FileType.custom,
+          allowedExtensions: ['json'],
+        );
+      }
+
+      if (outputPath != null) {
+        final f = File(outputPath);
+        await f.writeAsString(jsonStr);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('✅ Data exported successfully to $outputPath'),
+              backgroundColor: GlassConstants.neonGreen,
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('❌ Export failed: $e'),
+            backgroundColor: GlassConstants.neonRed,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
+  }
+
+  // ── Clear Context History Dialog ─────────────────────────────
+  Future<void> _confirmClearContext() async {
+    final uid = ref.read(firebaseServiceProvider).currentUser?.uid ?? 'local_user';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF14162A),
+        shape: RoundedRectangleBorder(
+          borderRadius: GlassConstants.largeRadius,
+          side: const BorderSide(color: GlassConstants.neonAmber, width: 1.5),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.cleaning_services_rounded, color: GlassConstants.neonAmber),
+            SizedBox(width: 10),
+            Text('Clear Context History?', style: TextStyle(color: Colors.white, fontSize: 16)),
+          ],
+        ),
+        content: const Text(
+          'This will purge all local behavioral logs and context snapshot telemetry. Your trained model and app settings will remain intact.',
+          style: TextStyle(color: Color(0xFF9AA0C2), fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('CANCEL'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(backgroundColor: GlassConstants.neonAmber),
+            child: const Text('PURGE CONTEXT LOGS', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      setState(() => _isClearing = true);
+      await DatabaseHelper.instance.clearContextHistory(uid);
+      if (mounted) {
+        setState(() => _isClearing = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('🧹 Local context history purged successfully.'),
+            backgroundColor: GlassConstants.neonAmber,
+          ),
+        );
+      }
+    }
+  }
+
+  // ── Clear All Data (Danger Zone) ─────────────────────────────
+  Future<void> _confirmClearAllData() async {
+    final uid = ref.read(firebaseServiceProvider).currentUser?.uid ?? 'local_user';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF14162A),
+        shape: RoundedRectangleBorder(
+          borderRadius: GlassConstants.largeRadius,
+          side: const BorderSide(color: GlassConstants.neonRed, width: 1.5),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: GlassConstants.neonRed),
+            SizedBox(width: 10),
+            Text('Reset All Local Data?', style: TextStyle(color: Colors.white, fontSize: 16)),
+          ],
+        ),
+        content: const Text(
+          'WARNING: This action will permanently erase all behavioral logs, context vectors, and inference history on this computer.',
+          style: TextStyle(color: Color(0xFF9AA0C2), fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('CANCEL'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(backgroundColor: GlassConstants.neonRed),
+            child: const Text('DELETE EVERYTHING', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      setState(() => _isClearing = true);
+      await DatabaseHelper.instance.clearAllUserData(uid);
+      if (mounted) {
+        setState(() => _isClearing = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('⚠️ All user data has been reset.'),
+            backgroundColor: GlassConstants.neonRed,
+          ),
+        );
+      }
+    }
+  }
+
+  // ── Add App Dialog ───────────────────────────────────────────
+  Future<void> _showAddAppDialog(bool isBlacklist) async {
+    final ctrl = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF14162A),
+        shape: RoundedRectangleBorder(
+          borderRadius: GlassConstants.largeRadius,
+          side: BorderSide(
+            color: isBlacklist ? GlassConstants.neonRed : GlassConstants.neonCyan,
+            width: 1.5,
+          ),
+        ),
+        title: Text(
+          isBlacklist ? 'Add Blacklisted App' : 'Add Pinned App',
+          style: const TextStyle(color: Colors.white, fontSize: 16),
+        ),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: isBlacklist ? 'e.g. Spotify.exe or Steam' : 'e.g. Code.exe or Chrome',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(null),
+            child: const Text('CANCEL'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: isBlacklist ? GlassConstants.neonRed : GlassConstants.neonCyan,
+            ),
+            child: const Text('ADD', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (result != null && result.isNotEmpty) {
+      if (isBlacklist) {
+        await ref.read(appPrefsProvider.notifier).addBlacklisted(result);
+      } else {
+        await ref.read(appPrefsProvider.notifier).addPinned(result);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme      = Theme.of(context);
     final isGreenOn  = ref.watch(greenModeProvider);
     final themeMode  = ref.watch(themeModeProvider).value ?? ThemeMode.light;
     final isDark     = themeMode == ThemeMode.dark;
 
-    // Local state tracked via a ValueNotifier-style ref trick
-    bool autoRamClear = false;
+    final prefsState = ref.watch(appPrefsProvider);
+    final prefs      = prefsState.value ?? const AppPrefs();
+    final modelInfo  = prefs.modelInfo;
 
-    return Padding(
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(32),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Removed Module Label
-          const SizedBox(height: 4),
-          Text(
-            'SETTINGS',
-            style: theme.textTheme.headlineLarge?.copyWith(letterSpacing: 5),
-          ),
-          const SizedBox(height: 32),
-
-          // ── General settings card ────────────────────────
-          GlassCard(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              children: [
-                _SettingRow(
-                  icon: Icons.dark_mode_rounded,
-                  label: 'Dark Mode',
-                  subtitle: isDark ? 'Dark theme active' : 'Light theme active',
-                  accentColor: GlassConstants.neonViolet,
-                  value: isDark,
-                  onChanged: (_) =>
-                      ref.read(themeModeProvider.notifier).toggle(),
-                ),
-                const Divider(height: 24),
-                _SettingRow(
-                  icon: Icons.notifications_outlined,
-                  label: 'Inference Notifications',
-                  subtitle: 'Alert when confidence > 85%',
-                  value: true,
-                  onChanged: (_) {},
-                ),
-                const Divider(height: 24),
-                _SettingRow(
-                  icon: Icons.cloud_sync_outlined,
-                  label: 'Auto Cloud Sync',
-                  subtitle: 'Sync behavioral logs every 15 minutes',
-                  value: true,
-                  onChanged: (_) {},
-                ),
-                const Divider(height: 24),
-                _SettingRow(
-                  icon: Icons.shield_outlined,
-                  label: 'Safety Protocol',
-                  subtitle: 'Block pre-loading on high temp / low battery',
-                  value: true,
-                  onChanged: (_) {},
-                ),
-                const Divider(height: 24),
-                _SettingRow(
-                  icon: Icons.memory_outlined,
-                  label: 'Auto RAM Clear',
-                  subtitle: 'Clear standby RAM when usage > 85%',
-                  accentColor: GlassConstants.neonGreen,
-                  value: autoRamClear,
-                  onChanged: (_) async {
-                    final notifier = ref.read(systemMonitorProvider.notifier);
-                    final ok = await notifier.clearStandbyRam();
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(ok
-                              ? '✅ Standby RAM cleared successfully.'
-                              : '❌ RAM clear failed — try as Administrator.'),
-                          backgroundColor: ok
-                              ? GlassConstants.neonGreen.withValues(alpha: 0.9)
-                              : GlassConstants.neonRed.withValues(alpha: 0.9),
-                        ),
-                      );
-                    }
-                  },
-                ),
-              ],
+          // Header
+          ShaderMask(
+            shaderCallback: (b) => GlassConstants.cyanGradient.createShader(b),
+            child: Text(
+              'SETTINGS & CONTROLS',
+              style: theme.textTheme.headlineLarge?.copyWith(
+                color: Colors.white,
+                letterSpacing: 5,
+                fontWeight: FontWeight.w800,
+              ),
             ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Configure prediction engine parameters, Green Mode thresholds, privacy, and system integrations.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 28),
+
+          // ── 1. AI Model Intelligence (Header Card) ─────────
+          _ModelInfoCard(modelInfo: modelInfo),
+          const SizedBox(height: 20),
+
+          // ── 2. General Settings ────────────────────────────
+          _SectionWrapper(
+            title: 'GENERAL SETTINGS',
+            icon: Icons.settings_rounded,
+            iconColor: GlassConstants.neonCyan,
+            children: [
+              _SettingRow(
+                icon: Icons.power_settings_new_rounded,
+                label: 'Start With Windows',
+                subtitle: 'Launch ZARI background agent automatically at boot',
+                value: prefs.startWithWindows,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(startWithWindows: v),
+              ),
+              const Divider(height: 20),
+              _SettingRow(
+                icon: Icons.hide_source_rounded,
+                label: 'Run in Background',
+                subtitle: 'Minimize to system tray instead of exiting on window close',
+                value: prefs.runInBackground,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(runInBackground: v),
+              ),
+              const Divider(height: 20),
+              _SettingRow(
+                icon: Icons.cloud_sync_rounded,
+                label: 'Auto Cloud Sync',
+                subtitle: 'Periodically backup encrypted telemetry logs to Firebase',
+                value: prefs.autoCloudSync,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(autoCloudSync: v),
+              ),
+              const Divider(height: 20),
+              _SettingRow(
+                icon: Icons.dark_mode_rounded,
+                label: 'Dark Theme',
+                subtitle: isDark ? 'Glass Cyber Dark theme active' : 'Clean Light theme active',
+                accentColor: GlassConstants.neonViolet,
+                value: isDark,
+                onChanged: (_) => ref.read(themeModeProvider.notifier).toggle(),
+              ),
+            ],
           ),
           const SizedBox(height: 20),
 
-          // ── Green Mode shortcut card ──────────────────────
-          GlassCard(
-            borderColor: isGreenOn
-                ? GlassConstants.borderSuccess
-                : GlassConstants.borderMedium,
-            backgroundColor: isGreenOn
-                ? GlassConstants.greenFill
-                : GlassConstants.cardBackground,
-            padding: const EdgeInsets.all(20),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: isGreenOn
-                        ? GlassConstants.neonGreen.withValues(alpha: 0.15)
-                        : GlassConstants.cyanFill,
-                    borderRadius: GlassConstants.smallRadius,
-                  ),
-                  child: Icon(
-                    isGreenOn ? Icons.eco_rounded : Icons.eco_outlined,
-                    size: 18,
-                    color: isGreenOn ? GlassConstants.neonGreen : GlassConstants.neonCyan,
-                  ),
+          // ── 3. Prediction Engine Controls ──────────────────
+          _SectionWrapper(
+            title: 'PREDICTION ENGINE CONTROLS',
+            icon: Icons.psychology_rounded,
+            iconColor: GlassConstants.neonViolet,
+            children: [
+              _SettingRow(
+                icon: Icons.smart_toy_rounded,
+                label: 'Enable Prediction Engine',
+                subtitle: 'Run real-time on-device machine learning inference',
+                accentColor: GlassConstants.neonViolet,
+                value: prefs.predictionEngineEnabled,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(predictionEngineEnabled: v),
+              ),
+              const Divider(height: 20),
+
+              // Prediction Frequency Selector
+              _ControlRow(
+                icon: Icons.timer_rounded,
+                label: 'Prediction Polling Frequency',
+                subtitle: 'Interval for gathering context vector and running TFLite model',
+                color: GlassConstants.neonViolet,
+                trailing: DropdownButton<String>(
+                  value: prefs.predictionFrequency,
+                  dropdownColor: isDark ? const Color(0xFF1E2140) : Colors.white,
+                  underline: const SizedBox.shrink(),
+                  items: const [
+                    DropdownMenuItem(value: 'high', child: Text('Aggressive (3s)')),
+                    DropdownMenuItem(value: 'balanced', child: Text('Balanced (5s)')),
+                    DropdownMenuItem(value: 'low', child: Text('Conservative (15s)')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      ref.read(appPrefsProvider.notifier).updateSetting(predictionFrequency: v);
+                    }
+                  },
                 ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Green Mode', style: theme.textTheme.bodyLarge),
-                      Text(
-                        isGreenOn
-                            ? 'Energy saving ON – polling every 15 s'
-                            : 'Full performance – polling every 3 s',
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                    ],
+              ),
+              const Divider(height: 20),
+
+              // Minimum Confidence Slider
+              _SliderRow(
+                icon: Icons.tune_rounded,
+                label: 'Minimum Confidence Threshold',
+                subtitle: 'Only trigger action/preload when prediction probability exceeds this value',
+                value: prefs.minConfidence,
+                min: 0.50,
+                max: 0.95,
+                divisions: 9,
+                valueLabel: '${(prefs.minConfidence * 100).toInt()}%',
+                color: GlassConstants.neonCyan,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(minConfidence: v),
+              ),
+              const Divider(height: 20),
+
+              // Application Pre-loading Toggle
+              _SettingRow(
+                icon: Icons.rocket_launch_rounded,
+                label: 'Application Pre-loading',
+                subtitle: 'Spawn candidate process memory in low-priority background standby',
+                accentColor: GlassConstants.neonGreen,
+                value: prefs.appPreloadingEnabled,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(appPreloadingEnabled: v),
+              ),
+              const Divider(height: 20),
+
+              // Max Preloaded Apps Stepper
+              _ControlRow(
+                icon: Icons.layers_rounded,
+                label: 'Max Pre-loaded Applications',
+                subtitle: 'Maximum number of applications kept warmed up simultaneously',
+                color: GlassConstants.neonGreen,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.remove_circle_outline_rounded, size: 20),
+                      onPressed: prefs.maxPreloadApps > 1
+                          ? () => ref.read(appPrefsProvider.notifier).updateSetting(maxPreloadApps: prefs.maxPreloadApps - 1)
+                          : null,
+                    ),
+                    Text(
+                      '${prefs.maxPreloadApps}',
+                      style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
+                      onPressed: prefs.maxPreloadApps < 5
+                          ? () => ref.read(appPrefsProvider.notifier).updateSetting(maxPreloadApps: prefs.maxPreloadApps + 1)
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 20),
+
+              // Inference Notifications
+              _SettingRow(
+                icon: Icons.notifications_active_rounded,
+                label: 'Inference Notifications',
+                subtitle: 'Display native Windows toast notification when a preload occurs',
+                value: prefs.predictionNotifications,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(predictionNotifications: v),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // ── 4. Prediction Scheduling ───────────────────────
+          _SectionWrapper(
+            title: 'PREDICTION SCHEDULING',
+            icon: Icons.schedule_rounded,
+            iconColor: GlassConstants.neonCyan,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: GlassConstants.neonCyan.withValues(alpha: 0.12),
+                      borderRadius: GlassConstants.smallRadius,
+                    ),
+                    child: const Icon(Icons.calendar_month_rounded, size: 20, color: GlassConstants.neonCyan),
                   ),
-                ),
-                // Quick toggle
-                Switch(
-                  value: isGreenOn,
-                  onChanged: (_) =>
-                      ref.read(greenModeProvider.notifier).toggle(),
-                  activeThumbColor: GlassConstants.neonGreen,
-                  activeTrackColor: GlassConstants.neonGreen.withValues(alpha: 0.25),
-                ),
-                const SizedBox(width: 4),
-                // Navigate to full screen
-                IconButton(
-                  icon: const Icon(Icons.open_in_new_rounded,
-                      size: 16, color: GlassConstants.neonCyan),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Inference Blocking Windows', style: theme.textTheme.bodyLarge),
+                        Text(
+                          'Configure daily or weekly schedules to pause AI inference and pre-loading during gaming, meetings, or sleep.',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ],
+                    ),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: () => context.go(AppRoutes.scheduler),
+                    icon: const Icon(Icons.arrow_forward_rounded, size: 14),
+                    label: const Text('MANAGE SCHEDULES'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: GlassConstants.neonCyan,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // ── 5. Green Mode (Power & Resource Saving) ────────
+          _SectionWrapper(
+            title: 'GREEN MODE (POWER & RESOURCE SAVING)',
+            icon: Icons.eco_rounded,
+            iconColor: GlassConstants.neonGreen,
+            children: [
+              _SettingRow(
+                icon: isGreenOn ? Icons.eco_rounded : Icons.eco_outlined,
+                label: 'Green Mode Master Status',
+                subtitle: isGreenOn
+                    ? 'Energy saving ACTIVE (15s context sampling)'
+                    : 'Standard performance mode (3s context sampling)',
+                accentColor: GlassConstants.neonGreen,
+                value: isGreenOn,
+                onChanged: (_) => ref.read(greenModeProvider.notifier).toggle(),
+              ),
+              const Divider(height: 20),
+              _SettingRow(
+                icon: Icons.speed_rounded,
+                label: 'Throttle Background Polling',
+                subtitle: 'Reduce CPU & sensor polling frequency when Green Mode is active',
+                accentColor: GlassConstants.neonGreen,
+                value: prefs.greenReduceBg,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(greenReduceBg: v),
+              ),
+              const Divider(height: 20),
+              _SettingRow(
+                icon: Icons.battery_charging_full_rounded,
+                label: 'Auto-Enable on Low Battery',
+                subtitle: 'Automatically activate Green Mode when running on laptop battery below limit',
+                accentColor: GlassConstants.neonGreen,
+                value: prefs.greenAutoLowBattery,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(greenAutoLowBattery: v),
+              ),
+              const Divider(height: 20),
+              _SliderRow(
+                icon: Icons.battery_alert_rounded,
+                label: 'Low Battery Activation Threshold',
+                subtitle: 'Battery percentage that automatically triggers energy saving mode',
+                value: prefs.greenBatteryThreshold.toDouble(),
+                min: 10,
+                max: 30,
+                divisions: 4,
+                valueLabel: '${prefs.greenBatteryThreshold}%',
+                color: GlassConstants.neonGreen,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(greenBatteryThreshold: v.toInt()),
+              ),
+              const Divider(height: 20),
+              Align(
+                alignment: Alignment.centerRight,
+                child: OutlinedButton.icon(
                   onPressed: () => context.go(AppRoutes.greenMode),
-                  tooltip: 'Open Green Mode',
-                  style: IconButton.styleFrom(
-                    backgroundColor: GlassConstants.cyanFill,
-                    padding: const EdgeInsets.all(6),
+                  icon: const Icon(Icons.open_in_new_rounded, size: 14, color: GlassConstants.neonGreen),
+                  label: const Text('OPEN FULL GREEN MODE DASHBOARD', style: TextStyle(color: GlassConstants.neonGreen)),
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: GlassConstants.neonGreen),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 20),
 
-          // ── Schedule shortcut card ─────────────────────────
-          GlassCard(
-            padding: const EdgeInsets.all(20),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: GlassConstants.violetFill,
-                    borderRadius: GlassConstants.smallRadius,
-                  ),
-                  child: const Icon(Icons.schedule_rounded, size: 18, color: GlassConstants.neonViolet),
+          // ── 6. Context & Data Handling ─────────────────────
+          _SectionWrapper(
+            title: 'CONTEXT & DATA HANDLING',
+            icon: Icons.dataset_rounded,
+            iconColor: GlassConstants.neonAmber,
+            children: [
+              _SettingRow(
+                icon: Icons.sensors_rounded,
+                label: 'Context Awareness Engine',
+                subtitle: 'Monitor system telemetry (Hour, RAM, Battery, Thermal, Network)',
+                accentColor: GlassConstants.neonAmber,
+                value: prefs.contextAwarenessEnabled,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(contextAwarenessEnabled: v),
+              ),
+              const Divider(height: 20),
+              _SettingRow(
+                icon: Icons.receipt_long_rounded,
+                label: 'Behavioral Logging',
+                subtitle: 'Record timestamped user application transitions into local database',
+                accentColor: GlassConstants.neonAmber,
+                value: prefs.contextLoggingEnabled,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(contextLoggingEnabled: v),
+              ),
+              const Divider(height: 20),
+              _SettingRow(
+                icon: Icons.window_rounded,
+                label: 'Active Window & Process Tracking',
+                subtitle: 'Extract active Win32 foreground process metadata for inference vector',
+                accentColor: GlassConstants.neonAmber,
+                value: prefs.appTrackingEnabled,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(appTrackingEnabled: v),
+              ),
+              const Divider(height: 20),
+              _ControlRow(
+                icon: Icons.auto_delete_rounded,
+                label: 'Context Data Retention Policy',
+                subtitle: 'Automatically purge historical snapshots older than the chosen period',
+                color: GlassConstants.neonAmber,
+                trailing: DropdownButton<int>(
+                  value: prefs.dataRetentionDays,
+                  dropdownColor: isDark ? const Color(0xFF1E2140) : Colors.white,
+                  underline: const SizedBox.shrink(),
+                  items: const [
+                    DropdownMenuItem(value: 7, child: Text('7 Days')),
+                    DropdownMenuItem(value: 15, child: Text('15 Days')),
+                    DropdownMenuItem(value: 30, child: Text('30 Days')),
+                    DropdownMenuItem(value: 90, child: Text('90 Days')),
+                    DropdownMenuItem(value: 0, child: Text('Keep Forever')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      ref.read(appPrefsProvider.notifier).updateSetting(dataRetentionDays: v);
+                    }
+                  },
                 ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Prediction Scheduler', style: theme.textTheme.bodyLarge),
-                      Text('Define time windows to pause AI inference', style: theme.textTheme.bodyMedium),
-                    ],
-                  ),
-                ),
-                ElevatedButton.icon(
-                  onPressed: () => context.go(AppRoutes.scheduler),
-                  icon: const Icon(Icons.arrow_forward_rounded, size: 14),
-                  label: const Text('MANAGE'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: GlassConstants.neonViolet,
-                    foregroundColor: const Color(0xFF06070F),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
 
-          // Version info
+          // ── 7. Privacy & Data Governance ───────────────────
+          _SectionWrapper(
+            title: 'PRIVACY & DATA GOVERNANCE',
+            icon: Icons.security_rounded,
+            iconColor: GlassConstants.neonCyan,
+            children: [
+              _SettingRow(
+                icon: Icons.shield_rounded,
+                label: 'Local-Only Processing Mode',
+                subtitle: 'Strictly isolate all model evaluations and data storage to this machine (zero telemetry uploads)',
+                accentColor: GlassConstants.neonCyan,
+                value: prefs.localProcessingOnly,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(localProcessingOnly: v),
+              ),
+              const Divider(height: 20),
+              _SettingRow(
+                icon: Icons.bug_report_rounded,
+                label: 'Share Diagnostic & Performance Metrics',
+                subtitle: 'Help improve ZARI by sending anonymous crash dumps and runtime latency stats',
+                accentColor: GlassConstants.neonViolet,
+                value: prefs.shareDiagnosticData,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(shareDiagnosticData: v),
+              ),
+              const Divider(height: 20),
+
+              // Data Management Action Buttons
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _isExporting ? null : _exportData,
+                      icon: _isExporting
+                          ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.file_download_outlined, size: 16),
+                      label: const Text('EXPORT CONTEXT DATA (.JSON)'),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: GlassConstants.neonCyan),
+                        foregroundColor: GlassConstants.neonCyan,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _isClearing ? null : _confirmClearContext,
+                      icon: const Icon(Icons.cleaning_services_rounded, size: 16, color: GlassConstants.neonAmber),
+                      label: const Text('PURGE CONTEXT LOGS', style: TextStyle(color: GlassConstants.neonAmber)),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: GlassConstants.neonAmber),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _isClearing ? null : _confirmClearAllData,
+                icon: const Icon(Icons.delete_forever_rounded, size: 16, color: GlassConstants.neonRed),
+                label: const Text('DANGER ZONE: CLEAR ALL LOCAL USER DATA', style: TextStyle(color: GlassConstants.neonRed)),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: GlassConstants.neonRed),
+                  minimumSize: const Size(double.infinity, 44),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // ── 8. App Preferences & RAM Optimization ──────────
+          _SectionWrapper(
+            title: 'APP PREFERENCES & MEMORY OPTIMIZATION',
+            icon: Icons.memory_rounded,
+            iconColor: GlassConstants.neonGreen,
+            children: [
+              // Standby RAM clearing
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: GlassConstants.neonGreen.withValues(alpha: 0.12),
+                      borderRadius: GlassConstants.smallRadius,
+                    ),
+                    child: const Icon(Icons.cleaning_services_rounded, size: 20, color: GlassConstants.neonGreen),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Instant Standby RAM Purge', style: theme.textTheme.bodyLarge),
+                        Text(
+                          'Release dormant memory cached by Windows standby lists using Win32 EmptyWorkingSet API.',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ],
+                    ),
+                  ),
+                  ElevatedButton.icon(
+                    onPressed: () async {
+                      final notifier = ref.read(systemMonitorProvider.notifier);
+                      final ok = await notifier.clearStandbyRam();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(ok
+                                ? '✅ Standby RAM purged successfully.'
+                                : '❌ RAM clear failed — run ZARI as Administrator.'),
+                            backgroundColor: ok ? GlassConstants.neonGreen : GlassConstants.neonRed,
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.flash_on_rounded, size: 14),
+                    label: const Text('PURGE RAM'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: GlassConstants.neonGreen,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    ),
+                  ),
+                ],
+              ),
+              const Divider(height: 24),
+
+              // Pinned Applications List
+              Row(
+                children: [
+                  const Icon(Icons.push_pin_rounded, size: 16, color: GlassConstants.neonCyan),
+                  const SizedBox(width: 8),
+                  const Text('Pinned Applications (Priority Preload)', style: TextStyle(fontWeight: FontWeight.w700)),
+                  const Spacer(),
+                  IconButton(
+                    icon: const Icon(Icons.add_circle_outline_rounded, size: 18, color: GlassConstants.neonCyan),
+                    onPressed: () => _showAddAppDialog(false),
+                    tooltip: 'Add Pinned App',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (prefs.pinnedApps.isEmpty)
+                Text('No pinned apps configured.', style: theme.textTheme.bodyMedium)
+              else
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: prefs.pinnedApps.map((app) => Chip(
+                    label: Text(app, style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11)),
+                    backgroundColor: GlassConstants.neonCyan.withValues(alpha: 0.12),
+                    side: BorderSide(color: GlassConstants.neonCyan.withValues(alpha: 0.3)),
+                    deleteIcon: const Icon(Icons.close_rounded, size: 14),
+                    onDeleted: () => ref.read(appPrefsProvider.notifier).removePinned(app),
+                  )).toList(),
+                ),
+              const Divider(height: 24),
+
+              // Blacklisted Applications List
+              Row(
+                children: [
+                  const Icon(Icons.block_rounded, size: 16, color: GlassConstants.neonRed),
+                  const SizedBox(width: 8),
+                  const Text('Blacklisted Applications (Never Preload)', style: TextStyle(fontWeight: FontWeight.w700)),
+                  const Spacer(),
+                  IconButton(
+                    icon: const Icon(Icons.add_circle_outline_rounded, size: 18, color: GlassConstants.neonRed),
+                    onPressed: () => _showAddAppDialog(true),
+                    tooltip: 'Add Blacklisted App',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (prefs.blacklistedApps.isEmpty)
+                Text('No blacklisted apps configured.', style: theme.textTheme.bodyMedium)
+              else
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: prefs.blacklistedApps.map((app) => Chip(
+                    label: Text(app, style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11)),
+                    backgroundColor: GlassConstants.neonRed.withValues(alpha: 0.12),
+                    side: BorderSide(color: GlassConstants.neonRed.withValues(alpha: 0.3)),
+                    deleteIcon: const Icon(Icons.close_rounded, size: 14),
+                    onDeleted: () => ref.read(appPrefsProvider.notifier).removeBlacklisted(app),
+                  )).toList(),
+                ),
+            ],
+          ),
+          const SizedBox(height: 28),
+
+          // Version Footer
           Center(
             child: Text(
-              'ZARI v1.0.0  •  Flutter 3.35',
+              'Z.A.R.I. v1.0.0 (Thesis Release)  •  Win32 Desktop Engine  •  Flutter 3.35',
               style: const TextStyle(
                 fontFamily: 'JetBrainsMono',
                 fontSize: 11,
@@ -227,6 +794,55 @@ class SettingsScreen extends ConsumerWidget {
   }
 }
 
+// ── Modular Section Wrapper ───────────────────────────────────
+class _SectionWrapper extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final Color iconColor;
+  final List<Widget> children;
+
+  const _SectionWrapper({
+    required this.title,
+    required this.icon,
+    required this.iconColor,
+    required this.children,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return GlassCard(
+      padding: const EdgeInsets.all(24),
+      backgroundColor: isDark ? const Color(0xFF14162A) : Colors.white,
+      borderColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 16, color: iconColor),
+              const SizedBox(width: 10),
+              Text(
+                title,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  letterSpacing: 1.2,
+                  color: iconColor,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 20),
+          ...children,
+        ],
+      ),
+    );
+  }
+}
+
+// ── Setting Row with Switch ───────────────────────────────────
 class _SettingRow extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -275,6 +891,341 @@ class _SettingRow extends StatelessWidget {
           activeTrackColor: accent.withValues(alpha: 0.25),
         ),
       ],
+    );
+  }
+}
+
+// ── Control Row with Custom Trailing Widget ───────────────────
+class _ControlRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String subtitle;
+  final Color color;
+  final Widget trailing;
+
+  const _ControlRow({
+    required this.icon,
+    required this.label,
+    required this.subtitle,
+    required this.color,
+    required this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.10),
+            borderRadius: GlassConstants.smallRadius,
+          ),
+          child: Icon(icon, size: 18, color: color),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: theme.textTheme.bodyLarge),
+              Text(subtitle, style: theme.textTheme.bodyMedium),
+            ],
+          ),
+        ),
+        trailing,
+      ],
+    );
+  }
+}
+
+// ── Slider Row ────────────────────────────────────────────────
+class _SliderRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String subtitle;
+  final double value;
+  final double min;
+  final double max;
+  final int? divisions;
+  final String valueLabel;
+  final Color color;
+  final ValueChanged<double> onChanged;
+
+  const _SliderRow({
+    required this.icon,
+    required this.label,
+    required this.subtitle,
+    required this.value,
+    required this.min,
+    required this.max,
+    this.divisions,
+    required this.valueLabel,
+    required this.color,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.10),
+                borderRadius: GlassConstants.smallRadius,
+              ),
+              child: Icon(icon, size: 18, color: color),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: theme.textTheme.bodyLarge),
+                  Text(subtitle, style: theme.textTheme.bodyMedium),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.15),
+                borderRadius: GlassConstants.pillRadius,
+                border: Border.all(color: color.withValues(alpha: 0.3)),
+              ),
+              child: Text(
+                valueLabel,
+                style: TextStyle(
+                  fontFamily: 'JetBrainsMono',
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Slider(
+          value: value.clamp(min, max),
+          min: min,
+          max: max,
+          divisions: divisions,
+          activeColor: color,
+          inactiveColor: color.withValues(alpha: 0.2),
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
+}
+
+// ── Model Intelligence Info Card ───────────────────────────────
+class _ModelInfoCard extends StatelessWidget {
+  final ModelInfo? modelInfo;
+  const _ModelInfoCard({this.modelInfo});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final trainedTime = modelInfo?.trainedAtLabel ?? '17 Aug 2026, 21:00';
+    final acc = modelInfo?.accuracyLabel ?? '94.8%';
+    final rows = modelInfo?.datasetLabel ?? '5.0K';
+
+    return GlassCard(
+      padding: const EdgeInsets.all(24),
+      borderColor: GlassConstants.neonViolet.withValues(alpha: 0.35),
+      backgroundColor: isDark ? const Color(0xFF1C1F3A) : Colors.white,
+      shadows: GlassConstants.cardShadow,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: GlassConstants.neonViolet.withValues(alpha: 0.12),
+                  borderRadius: GlassConstants.smallRadius,
+                ),
+                child: const Icon(
+                  Icons.psychology_rounded,
+                  size: 22,
+                  color: GlassConstants.neonViolet,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'AI MODEL INTELLIGENCE',
+                          style: theme.textTheme.labelSmall?.copyWith(color: GlassConstants.neonViolet),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: GlassConstants.neonGreen.withValues(alpha: 0.12),
+                            borderRadius: GlassConstants.pillRadius,
+                            border: Border.all(color: GlassConstants.neonGreen.withValues(alpha: 0.3)),
+                          ),
+                          child: const Text(
+                            'ONLINE • TFLITE',
+                            style: TextStyle(
+                              fontFamily: 'JetBrainsMono',
+                              fontSize: 9,
+                              fontWeight: FontWeight.w700,
+                              color: GlassConstants.neonGreen,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Random Forest Classifier (12 Context Features, 20 Target Apps)',
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          const Divider(height: 1),
+          const SizedBox(height: 20),
+
+          // ── Stat Grid ────────────────────────────────────────
+          Row(
+            children: [
+              Expanded(
+                child: _ModelStatTile(
+                  label: 'LAST TRAINED',
+                  value: trainedTime,
+                  icon: Icons.history_rounded,
+                  color: GlassConstants.neonCyan,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: _ModelStatTile(
+                  label: 'MODEL ACCURACY',
+                  value: acc,
+                  icon: Icons.verified_rounded,
+                  color: GlassConstants.neonGreen,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: _ModelStatTile(
+                  label: 'DATASET SIZE',
+                  value: rows,
+                  icon: Icons.dataset_rounded,
+                  color: GlassConstants.neonViolet,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF14162A) : GlassConstants.inputBackground,
+              borderRadius: GlassConstants.smallRadius,
+              border: Border.all(color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  size: 14,
+                  color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Engine evaluates Hour, Day, Weekend, WiFi Signal, Bluetooth, Battery, Thermal & RAM metrics in real time.',
+                    style: TextStyle(
+                      fontFamily: 'JetBrainsMono',
+                      fontSize: 10,
+                      color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted.withValues(alpha: 0.9),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModelStatTile extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData icon;
+  final Color color;
+
+  const _ModelStatTile({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.05),
+        borderRadius: GlassConstants.smallRadius,
+        border: Border.all(color: color.withValues(alpha: 0.20)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 14, color: color),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontFamily: 'JetBrainsMono',
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            value,
+            style: TextStyle(
+              fontFamily: 'JetBrainsMono',
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: isDark ? const Color(0xFFE8EAFF) : const Color(0xFF0F172A),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -21,6 +21,7 @@ class ZombieDetectorScreen extends ConsumerWidget {
     final zombies  = monitor.zombieProcesses;
     final notifier = ref.read(systemMonitorProvider.notifier);
     final theme    = Theme.of(context);
+    final isDark   = theme.brightness == Brightness.dark;
 
     return Padding(
       padding: const EdgeInsets.all(32),
@@ -41,9 +42,9 @@ class ZombieDetectorScreen extends ConsumerWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                   decoration: BoxDecoration(
-                    color: GlassConstants.redFill,
+                    color: isDark ? const Color(0xFF28141D) : GlassConstants.redFill,
                     borderRadius: GlassConstants.pillRadius,
-                    border: Border.all(color: GlassConstants.borderDanger),
+                    border: Border.all(color: isDark ? GlassConstants.borderDanger.withValues(alpha: 0.5) : GlassConstants.borderDanger),
                   ),
                   child: Text(
                     '${zombies.length} DETECTED',
@@ -101,9 +102,9 @@ class ZombieDetectorScreen extends ConsumerWidget {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: GlassConstants.cyanFill,
+              color: isDark ? GlassConstants.neonCyan.withValues(alpha: 0.12) : GlassConstants.cyanFill,
               borderRadius: GlassConstants.smallRadius,
-              border: Border.all(color: GlassConstants.borderPrimary),
+              border: Border.all(color: isDark ? GlassConstants.neonCyan.withValues(alpha: 0.4) : GlassConstants.borderPrimary),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -113,13 +114,13 @@ class ZombieDetectorScreen extends ConsumerWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: RichText(
-                    text: const TextSpan(
+                    text: TextSpan(
                       style: TextStyle(
                           fontFamily: 'JetBrainsMono',
                           fontSize: 10,
-                          color: GlassConstants.neonCyan,
+                          color: isDark ? const Color(0xFFE8EAFF) : const Color(0xFF007A99),
                           height: 1.6),
-                      children: [
+                      children: const [
                         TextSpan(
                             text: 'Zombie processes',
                             style: TextStyle(fontWeight: FontWeight.w700)),
@@ -220,13 +221,14 @@ class _ZombieCardState extends State<_ZombieCard> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final name  = widget.process.name.trim().isNotEmpty
         ? widget.process.name.trim()
         : 'Unknown Process';
 
     return GlassCard(
-      borderColor: GlassConstants.borderDanger,
-      backgroundColor: GlassConstants.redFill,
+      borderColor: isDark ? GlassConstants.borderDanger.withValues(alpha: 0.5) : GlassConstants.borderDanger,
+      backgroundColor: isDark ? const Color(0xFF28141D) : GlassConstants.redFill,
       padding: const EdgeInsets.all(20),
       child: Row(
         children: [
@@ -250,11 +252,11 @@ class _ZombieCardState extends State<_ZombieCard> {
               children: [
                 Text(
                   name,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontFamily: 'JetBrainsMono',
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: Color(0xFF8B0000), // dark red — clearly readable
+                    color: isDark ? const Color(0xFFFF8595) : const Color(0xFF8B0000),
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -312,6 +314,7 @@ class _InfoChip extends StatelessWidget {
   const _InfoChip({required this.label, required this.value});
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
@@ -321,11 +324,11 @@ class _InfoChip extends StatelessWidget {
       ),
       child: Text(
         '$label: $value',
-        style: const TextStyle(
+        style: TextStyle(
           fontFamily: 'JetBrainsMono',
           fontSize: 10,
           fontWeight: FontWeight.w600,
-          color: Color(0xFF8B0000),
+          color: isDark ? const Color(0xFFFF8595) : const Color(0xFF8B0000),
         ),
       ),
     );

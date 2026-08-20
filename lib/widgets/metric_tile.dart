@@ -11,6 +11,7 @@ class MetricTile extends StatefulWidget {
   final String   label;
   final String   value;
   final String?  unit;
+  final String?  subtitle;
   final Color?   valueColor;
   final IconData? icon;
   final double?  trendPercent;
@@ -22,6 +23,7 @@ class MetricTile extends StatefulWidget {
     required this.label,
     required this.value,
     this.unit,
+    this.subtitle,
     this.valueColor,
     this.icon,
     this.trendPercent,
@@ -53,6 +55,7 @@ class _MetricTileState extends State<MetricTile>
   @override
   Widget build(BuildContext context) {
     final theme  = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final accent = widget.valueColor ?? GlassConstants.neonViolet;
 
     return MouseRegion(
@@ -70,12 +73,12 @@ class _MetricTileState extends State<MetricTile>
             decoration: BoxDecoration(
               color: widget.isHighlighted
                   ? accent.withValues(alpha: 0.08)
-                  : (_hovered ? accent.withValues(alpha: 0.04) : Colors.white),
+                  : (_hovered ? accent.withValues(alpha: 0.04) : (isDark ? const Color(0xFF14162A) : Colors.white)),
               borderRadius: GlassConstants.defaultRadius,
               border: Border.all(
                 color: _hovered || widget.isHighlighted
                     ? accent.withValues(alpha: 0.35)
-                    : GlassConstants.borderWeak,
+                    : (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak),
                 width: 1.5,
               ),
               boxShadow: _hovered
@@ -104,7 +107,7 @@ class _MetricTileState extends State<MetricTile>
                       child: Text(
                         widget.label.toUpperCase(),
                         style: theme.textTheme.labelSmall?.copyWith(
-                          color: GlassConstants.textMuted,
+                          color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
                           letterSpacing: 1.2,
                         ),
                         overflow: TextOverflow.ellipsis,
@@ -135,7 +138,7 @@ class _MetricTileState extends State<MetricTile>
                         child: Text(
                           widget.unit!,
                           style: theme.textTheme.bodyMedium?.copyWith(
-                            color: GlassConstants.textMuted,
+                            color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -143,6 +146,20 @@ class _MetricTileState extends State<MetricTile>
                     ],
                   ],
                 ),
+
+                if (widget.subtitle != null && widget.subtitle!.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    widget.subtitle!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 10,
+                      color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
 
                 if (widget.trendPercent != null) ...[
                   const SizedBox(height: 8),

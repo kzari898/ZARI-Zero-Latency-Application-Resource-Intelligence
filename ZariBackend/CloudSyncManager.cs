@@ -7,6 +7,7 @@
 
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text;
 
 namespace ZariBackend
 {
@@ -23,7 +24,7 @@ namespace ZariBackend
         // Base URL for your Firebase project REST API or custom backend.
         // Override via the "cloud_sync_url" app_setting at runtime.
         private const string DefaultBaseUrl =
-            "https://your-firebase-project.firebaseio.com";
+            "https://zari-9f575-default-rtdb.firebaseio.com";
 
         private readonly ZariContext  _db;
         private readonly HttpClient   _http;
@@ -40,31 +41,60 @@ namespace ZariBackend
 
         // ── Public API ───────────────────────────────────────────
 
-        /// <summary>Upload the active local model file to cloud storage.</summary>
-        public async Task<SyncStatus> UploadModel()
+        /// <summary>Upload the active local model file, label map, and metadata to cloud storage.</summary>
+        public async Task<SyncStatus> UploadModel(string userId)
         {
-            string? path = await _local.GetActiveModelPath();
+            string modelPath = Path.Combine(AppContext.BaseDirectory, "models", "zari_rf.tflite");
+            string labelsPath = Path.Combine(AppContext.BaseDirectory, "models", "zari_labels.txt");
 
-            if (path is null || !File.Exists(path))
+            if (!File.Exists(modelPath))
             {
-                return Fail("UploadModel", "Model file not found locally.");
+                // Fallback to active model path
+                string? registeredPath = await _local.GetActiveModelPath();
+                if (registeredPath != null && File.Exists(registeredPath))
+                {
+                    modelPath = registeredPath;
+                    labelsPath = Path.Combine(Path.GetDirectoryName(registeredPath)!, "zari_labels.txt");
+                }
+            }
+
+            if (!File.Exists(modelPath))
+            {
+                return Fail("UploadModel", $"Model file not found at {modelPath}");
             }
 
             try
             {
                 await _LoadBaseUrl();
-                byte[] bytes   = await File.ReadAllBytesAsync(path);
-                string b64     = Convert.ToBase64String(bytes);
-                string fileName = Path.GetFileName(path);
+                byte[] modelBytes = await File.ReadAllBytesAsync(modelPath);
+                string modelB64 = Convert.ToBase64String(modelBytes);
 
-                // POST to Firebase Storage REST API (or your own endpoint)
-                var payload = new { fileName, data = b64, uploadedAt = DateTime.UtcNow };
-                var resp    = await _http.PostAsJsonAsync(
-                    $"{_baseUrl}/models.json", payload);
+                string labelsContent = "";
+                if (File.Exists(labelsPath))
+                {
+                    labelsContent = await File.ReadAllTextAsync(labelsPath);
+                }
+                string labelsB64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(labelsContent));
 
+                var metadata = await _local.GetModelMetadata();
+
+                var payload = new
+                {
+                    model = modelB64,
+                    labels = labelsB64,
+                    version = metadata.version,
+                    accuracy = metadata.accuracy,
+                    dataset_rows = metadata.datasetRows,
+                    trained_at = (metadata.trainedAt ?? DateTime.UtcNow).ToString("o"),
+                    uploadedAt = DateTime.UtcNow.ToString("o")
+                };
+
+                // PUT to users/{userId}/model.json to overwrite/save
+                var resp = await _http.PutAsJsonAsync($"{_baseUrl}/users/{userId}/model.json", payload);
                 resp.EnsureSuccessStatusCode();
-                Console.WriteLine($"[CloudSync] ☁️  Model uploaded: {fileName}");
-                return Ok("UploadModel", $"Uploaded {fileName} ({bytes.Length / 1024} KB)");
+
+                Console.WriteLine($"[CloudSync] ☁️  Model uploaded successfully for user: {userId} (v{metadata.version}, Acc={metadata.accuracy:P1})");
+                return Ok("UploadModel", $"Uploaded model v{metadata.version} ({modelBytes.Length / 1024} KB) and labels for user: {userId}");
             }
             catch (Exception ex)
             {
@@ -72,35 +102,144 @@ namespace ZariBackend
             }
         }
 
-        /// <summary>Download the latest model from cloud and save locally.</summary>
-        public async Task<SyncStatus> DownloadModel()
+        /// <summary>Download the latest model from cloud, creating a backup of current local model.</summary>
+        public async Task<SyncStatus> DownloadModel(string userId)
         {
             try
             {
                 await _LoadBaseUrl();
-                var resp = await _http.GetAsync($"{_baseUrl}/models.json");
+                var resp = await _http.GetAsync($"{_baseUrl}/users/{userId}/model.json");
                 resp.EnsureSuccessStatusCode();
 
                 var json = await resp.Content.ReadAsStringAsync();
+                if (string.IsNullOrWhiteSpace(json) || json == "null")
+                {
+                    return Fail("DownloadModel", $"No model found on cloud for user {userId}");
+                }
+
                 using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                if (!root.TryGetProperty("model", out var modelProp) && !root.TryGetProperty("tflite_model_base64", out modelProp))
+                {
+                    return Fail("DownloadModel", "Invalid model payload structure in cloud.");
+                }
+                if (!root.TryGetProperty("labels", out var labelsProp) && !root.TryGetProperty("labels_base64", out labelsProp))
+                {
+                    return Fail("DownloadModel", "Invalid labels payload structure in cloud.");
+                }
 
-                // Expect: { "fileName": "...", "data": "<base64>" }
-                var root     = doc.RootElement;
-                string fileName = root.GetProperty("fileName").GetString() ?? "zari_rf.tflite";
-                string b64      = root.GetProperty("data").GetString() ?? string.Empty;
-                byte[] bytes    = Convert.FromBase64String(b64);
+                string modelB64 = modelProp.GetString() ?? string.Empty;
+                string labelsB64 = labelsProp.GetString() ?? string.Empty;
 
-                string savePath = Path.Combine(
-                    AppContext.BaseDirectory, "models", fileName);
-                await File.WriteAllBytesAsync(savePath, bytes);
-                await _local.ManageModelStorage(fileName);
+                if (string.IsNullOrEmpty(modelB64))
+                {
+                    return Fail("DownloadModel", "Empty model data.");
+                }
 
-                Console.WriteLine($"[CloudSync] ⬇️  Model downloaded: {fileName}");
-                return Ok("DownloadModel", $"Saved {fileName} ({bytes.Length / 1024} KB)");
+                byte[] modelBytes = Convert.FromBase64String(modelB64);
+                byte[] labelsBytes = Convert.FromBase64String(labelsB64);
+
+                string modelsDir = Path.Combine(AppContext.BaseDirectory, "models");
+                Directory.CreateDirectory(modelsDir);
+
+                string modelPath = Path.Combine(modelsDir, "zari_rf.tflite");
+                string backupPath = Path.Combine(modelsDir, "zari_rf.backup.tflite");
+                string labelsPath = Path.Combine(modelsDir, "zari_labels.txt");
+
+                if (File.Exists(modelPath))
+                {
+                    try { File.Copy(modelPath, backupPath, true); } catch { }
+                }
+
+                await File.WriteAllBytesAsync(modelPath, modelBytes);
+                await File.WriteAllBytesAsync(labelsPath, labelsBytes);
+
+                await _local.ManageModelStorage("zari_rf.tflite");
+
+                string version = root.TryGetProperty("version", out var vProp) ? vProp.GetString() ?? "1.0.0" : "1.0.0";
+                double accuracy = root.TryGetProperty("accuracy", out var aProp) ? aProp.GetDouble() : 0.945;
+                int datasetRows = root.TryGetProperty("dataset_rows", out var rProp) ? rProp.GetInt32() : 5000;
+                await _local.SaveModelMetadata(version, accuracy, datasetRows);
+
+                Console.WriteLine($"[CloudSync] ⬇️  Model downloaded and saved to: {modelPath} (v{version}, Acc={accuracy:P1})");
+                return Ok("DownloadModel", $"Saved zari_rf.tflite v{version} ({modelBytes.Length / 1024} KB) and labels");
             }
             catch (Exception ex)
             {
                 return Fail("DownloadModel", ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Executes merge logic to resolve sync conflicts between local and remote cloud models.
+        /// Compares model accuracy first (higher accuracy takes precedence), then timestamp.
+        /// </summary>
+        public async Task<SyncStatus> SyncModelWithConflictResolution(string userId)
+        {
+            try
+            {
+                await _LoadBaseUrl();
+                var localMeta = await _local.GetModelMetadata();
+                string modelPath = Path.Combine(AppContext.BaseDirectory, "models", "zari_rf.tflite");
+                bool localExists = File.Exists(modelPath);
+
+                var resp = await _http.GetAsync($"{_baseUrl}/users/{userId}/model.json");
+                bool hasCloud = resp.IsSuccessStatusCode;
+                string cloudJson = hasCloud ? await resp.Content.ReadAsStringAsync() : "";
+
+                if (!hasCloud || string.IsNullOrWhiteSpace(cloudJson) || cloudJson == "null")
+                {
+                    if (localExists)
+                    {
+                        var up = await UploadModel(userId);
+                        return Ok("ConflictResolution", $"No cloud model found. Local model v{localMeta.version} uploaded as primary.");
+                    }
+                    return Fail("ConflictResolution", "No local or cloud model available.");
+                }
+
+                using var doc = JsonDocument.Parse(cloudJson);
+                var root = doc.RootElement;
+                double cloudAcc = root.TryGetProperty("accuracy", out var a) ? a.GetDouble() : 0.0;
+                string cloudVer = root.TryGetProperty("version", out var v) ? v.GetString() ?? "1.0.0" : "1.0.0";
+                DateTime cloudDate = root.TryGetProperty("trained_at", out var d) && DateTime.TryParse(d.GetString(), out var dt) ? dt : DateTime.MinValue;
+
+                if (!localExists)
+                {
+                    var dl = await DownloadModel(userId);
+                    return Ok("ConflictResolution", $"Local model was missing. Cloud model v{cloudVer} installed.");
+                }
+
+                // Accuracy comparison with 0.5% tolerance
+                const double tolerance = 0.005;
+                if (localMeta.accuracy - cloudAcc > tolerance)
+                {
+                    await UploadModel(userId);
+                    return Ok("ConflictResolution", $"Local model had superior accuracy ({localMeta.accuracy:P1} vs {cloudAcc:P1}). Local uploaded to cloud.");
+                }
+                else if (cloudAcc - localMeta.accuracy > tolerance)
+                {
+                    await DownloadModel(userId);
+                    return Ok("ConflictResolution", $"Cloud model had superior accuracy ({cloudAcc:P1} vs {localMeta.accuracy:P1}). Cloud installed locally.");
+                }
+                else
+                {
+                    // Equal accuracy -> compare timestamp
+                    DateTime localDate = localMeta.trainedAt ?? DateTime.MinValue;
+                    if (localDate >= cloudDate)
+                    {
+                        await UploadModel(userId);
+                        return Ok("ConflictResolution", $"Local model is newer ({localDate:g} >= {cloudDate:g}). Local uploaded to cloud.");
+                    }
+                    else
+                    {
+                        await DownloadModel(userId);
+                        return Ok("ConflictResolution", $"Cloud model is newer ({cloudDate:g} > {localDate:g}). Cloud installed locally.");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                return Fail("ConflictResolution", ex.Message);
             }
         }
 

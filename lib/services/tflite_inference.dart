@@ -4,10 +4,12 @@
 //  into a Float32List feature vector, then runs TFLite inference.
 // ============================================================
 
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:tflite_flutter/tflite_flutter.dart';
 import 'package:uuid/uuid.dart';
 
@@ -116,14 +118,69 @@ class TFLiteInferenceService {
 
   bool get isLoaded => _interpreter != null;
 
+  static Future<Directory> _dataDirectory() async {
+    Directory dir;
+    if (Platform.isWindows) {
+      String docsPath;
+      try {
+        final result = await Process.run(
+          'powershell',
+          ['-NoProfile', '-Command',
+           "[System.Environment]::GetFolderPath('MyDocuments')"],
+          runInShell: true,
+        );
+        docsPath = (result.stdout as String).trim();
+        if (docsPath.isEmpty) throw Exception('empty');
+      } catch (_) {
+        final fallback = await getApplicationDocumentsDirectory();
+        docsPath = fallback.path;
+      }
+      dir = Directory('$docsPath${Platform.pathSeparator}ZARI_Data');
+    } else {
+      final docs = await getApplicationDocumentsDirectory();
+      dir = Directory('${docs.path}${Platform.pathSeparator}ZARI_Data');
+    }
+    return dir;
+  }
+
+  Future<File> get _customModelFile async {
+    final dir = await _dataDirectory();
+    return File('${dir.path}${Platform.pathSeparator}models${Platform.pathSeparator}zari_rf.tflite');
+  }
+
+  Future<File> get _customLabelsFile async {
+    final dir = await _dataDirectory();
+    return File('${dir.path}${Platform.pathSeparator}models${Platform.pathSeparator}zari_labels.txt');
+  }
+
   // ── Init ───────────────────────────────────────────────────
   Future<void> loadModel({List<String> appLabels = const []}) async {
     try {
-      _interpreter = await Interpreter.fromAsset(
-        _modelPath,
-        options: InterpreterOptions()..threads = 2,
-      );
-      _appLabels = appLabels.isNotEmpty ? appLabels : _defaultLabels;
+      final modelFile = await _customModelFile;
+      final labelsFile = await _customLabelsFile;
+
+      if (await modelFile.exists() && await labelsFile.exists()) {
+        debugPrint('[TFLite] Loading custom model from local directory: ${modelFile.path}');
+        _interpreter = Interpreter.fromFile(
+          modelFile,
+          options: InterpreterOptions()..threads = 2,
+        );
+        if (appLabels.isNotEmpty) {
+          _appLabels = appLabels;
+        } else {
+          final lines = await labelsFile.readAsLines();
+          _appLabels = lines.map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+        }
+        debugPrint('[TFLite] Custom model loaded. Labels: $_appLabels');
+      } else {
+        debugPrint('[TFLite] Custom model not found. Loading default asset model.');
+        _interpreter = await Interpreter.fromAsset(
+          _modelPath,
+          options: InterpreterOptions()..threads = 2,
+        );
+        _appLabels = appLabels.isNotEmpty ? appLabels : _defaultLabels;
+        debugPrint('[TFLite] Default asset model loaded.');
+      }
       debugPrint('[TFLite] Model loaded. Input: '
           '${_interpreter!.getInputTensors().first.shape}');
     } on Exception catch (e) {

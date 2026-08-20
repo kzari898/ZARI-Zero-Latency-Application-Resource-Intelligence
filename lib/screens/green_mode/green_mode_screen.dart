@@ -53,9 +53,12 @@ class _GreenModeScreenState extends ConsumerState<GreenModeScreen>
     final isGreen = ref.watch(greenModeProvider);
     final monitor = ref.watch(systemMonitorProvider);
     final theme   = Theme.of(context);
+    final isDark  = theme.brightness == Brightness.dark;
 
     final accent      = isGreen ? GlassConstants.neonGreen : GlassConstants.neonCyan;
-    final fillColor   = isGreen ? GlassConstants.greenFill  : GlassConstants.cyanFill;
+    final fillColor   = isGreen
+        ? (isDark ? const Color(0xFF132A24) : GlassConstants.greenFill)
+        : (isDark ? const Color(0xFF14162A) : GlassConstants.cyanFill);
     final borderColor = isGreen ? GlassConstants.borderSuccess : GlassConstants.borderPrimary;
 
     return FadeTransition(
@@ -87,7 +90,7 @@ class _GreenModeScreenState extends ConsumerState<GreenModeScreen>
                             builder: (_, __) => Container(
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                               decoration: BoxDecoration(
-                                color: GlassConstants.greenFill,
+                                color: isDark ? const Color(0xFF132A24) : GlassConstants.greenFill,
                                 borderRadius: GlassConstants.pillRadius,
                                 border: Border.all(
                                   color: GlassConstants.neonGreen.withValues(
@@ -205,6 +208,7 @@ class _ToggleCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     return AnimatedBuilder(
       animation: pulseCtrl,
       builder: (_, __) => GlassCard(
@@ -226,7 +230,7 @@ class _ToggleCard extends StatelessWidget {
                 shape: BoxShape.circle,
                 color: isGreen
                     ? GlassConstants.neonGreen.withValues(alpha: 0.15)
-                    : GlassConstants.cardBackground,
+                    : (isDark ? const Color(0xFF14162A) : Colors.white),
                 border: Border.all(color: accent.withValues(alpha: 0.4), width: 2),
               ),
               child: Icon(
@@ -266,7 +270,7 @@ class _ToggleCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(20),
                   color: isGreen
                       ? GlassConstants.neonGreen.withValues(alpha: 0.25)
-                      : GlassConstants.cardBackground,
+                      : (isDark ? const Color(0xFF14162A) : GlassConstants.cardBackground),
                   border: Border.all(color: accent.withValues(alpha: 0.5), width: 1.5),
                 ),
                 child: Stack(
@@ -402,6 +406,7 @@ class _MetricsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final ram   = monitor.ramMetrics;
 
     return GlassCard(
@@ -421,9 +426,11 @@ class _MetricsCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: isGreen ? GlassConstants.greenFill : GlassConstants.cyanFill,
+              color: isGreen
+                  ? (isDark ? const Color(0xFF132A24) : GlassConstants.greenFill)
+                  : (isDark ? const Color(0xFF142436) : GlassConstants.cyanFill),
               borderRadius: GlassConstants.smallRadius,
-              border: Border.all(color: isGreen ? GlassConstants.borderSuccess : GlassConstants.borderPrimary),
+              border: Border.all(color: isGreen ? (isDark ? GlassConstants.neonGreen.withValues(alpha: 0.4) : GlassConstants.borderSuccess) : (isDark ? GlassConstants.neonCyan.withValues(alpha: 0.4) : GlassConstants.borderPrimary)),
             ),
             child: Row(
               children: [
@@ -455,6 +462,7 @@ class _MetricBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -474,7 +482,7 @@ class _MetricBar extends StatelessWidget {
             curve: Curves.easeOutCubic,
             builder: (_, v, __) => LinearProgressIndicator(
               value: v, minHeight: 6,
-              backgroundColor: GlassConstants.borderWeak,
+              backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
               valueColor: AlwaysStoppedAnimation<Color>(color),
             ),
           ),
@@ -510,6 +518,7 @@ class _EcoGoalsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme       = Theme.of(context);
+    final isDark      = theme.brightness == Brightness.dark;
     final todayPct    = (stats.todayMinutes / _dailyGoalMinutes).clamp(0.0, 1.0);
     final totalH      = stats.totalMinutes ~/ 60;
     final totalMin    = stats.totalMinutes % 60;
@@ -525,7 +534,10 @@ class _EcoGoalsCard extends StatelessWidget {
           Row(children: [
             Container(
               padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: GlassConstants.greenFill, borderRadius: GlassConstants.smallRadius),
+              decoration: BoxDecoration(
+                color: isDark ? GlassConstants.neonGreen.withValues(alpha: 0.15) : GlassConstants.greenFill,
+                borderRadius: GlassConstants.smallRadius,
+              ),
               child: const Icon(Icons.emoji_events_rounded, size: 16, color: GlassConstants.neonGreen),
             ),
             const SizedBox(width: 10),
@@ -549,7 +561,7 @@ class _EcoGoalsCard extends StatelessWidget {
               curve: Curves.easeOutCubic,
               builder: (_, v, __) => LinearProgressIndicator(
                 value: v, minHeight: 10,
-                backgroundColor: GlassConstants.borderWeak,
+                backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
                 valueColor: const AlwaysStoppedAnimation<Color>(GlassConstants.neonGreen),
               ),
             ),
@@ -558,7 +570,7 @@ class _EcoGoalsCard extends StatelessWidget {
           Text(
             todayPct >= 1.0 ? '🎉 Daily goal reached!' : '${(todayPct * 100).round()}% of daily goal completed',
             style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 9,
-                color: todayPct >= 1.0 ? GlassConstants.neonGreen : GlassConstants.textMuted),
+                color: todayPct >= 1.0 ? GlassConstants.neonGreen : (isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted)),
           ),
           const SizedBox(height: 20),
 
@@ -581,10 +593,10 @@ class _EcoGoalsCard extends StatelessWidget {
               duration: const Duration(milliseconds: 300),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: unlocked ? GlassConstants.greenFill : GlassConstants.cardBackground,
+                color: unlocked ? (isDark ? const Color(0xFF132A24) : GlassConstants.greenFill) : (isDark ? const Color(0xFF14162A) : GlassConstants.cardBackground),
                 borderRadius: GlassConstants.pillRadius,
                 border: Border.all(
-                  color: unlocked ? GlassConstants.borderSuccess : GlassConstants.borderWeak,
+                  color: unlocked ? GlassConstants.borderSuccess : (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak),
                   width: unlocked ? 1.5 : 1,
                 ),
                 boxShadow: unlocked ? [BoxShadow(color: GlassConstants.neonGreen.withValues(alpha: 0.2), blurRadius: 8)] : [],
@@ -612,9 +624,9 @@ class _EcoGoalsCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: GlassConstants.greenFill,
+              color: isDark ? const Color(0xFF132A24) : GlassConstants.greenFill,
               borderRadius: GlassConstants.smallRadius,
-              border: Border.all(color: GlassConstants.borderSuccess),
+              border: Border.all(color: isDark ? GlassConstants.neonGreen.withValues(alpha: 0.4) : GlassConstants.borderSuccess),
             ),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('💚', style: TextStyle(fontSize: 14)),

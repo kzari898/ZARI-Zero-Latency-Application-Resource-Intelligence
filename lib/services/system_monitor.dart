@@ -276,19 +276,15 @@ class SystemMonitorNotifier extends Notifier<SystemMonitorState> {
     state = state.copyWith(safetyState: safety);
   }
 
-  // ── Process termination (dart:io – no method channel needed) ─
+  // ── Process termination (via C++ Win32 Method Channel) ───────
   Future<bool> terminateProcess(int pid) async {
     try {
-      final result = await Process.run(
-        'taskkill', ['/F', '/PID', '$pid'],
-        runInShell: true,
-      );
-      if (result.exitCode == 0) {
+      final success = await _channel.invokeMethod<bool>('terminateProcess', pid);
+      if (success == true) {
         final updated = state.processes.where((p) => p.pid != pid).toList();
         state = state.copyWith(processes: updated);
         return true;
       }
-      debugPrint('[SystemMonitor] taskkill exit ${result.exitCode}: ${result.stderr}');
     } catch (e) {
       debugPrint('[SystemMonitor] terminateProcess error: $e');
     }
@@ -326,11 +322,13 @@ class SystemMonitorNotifier extends Notifier<SystemMonitorState> {
         usagePercent: 57.5,
         timestamp: DateTime.now(),
         topProcesses: [
-          const ProcessInfo(pid: 1024, name: 'chrome.exe',     memoryMb: 2048, cpuPercent: 12.3, isZombie: false, status: 'running'),
-          const ProcessInfo(pid: 2048, name: 'discord.exe',    memoryMb: 512,  cpuPercent: 3.1,  isZombie: false, status: 'running'),
-          const ProcessInfo(pid: 3200, name: 'zombie_svc.exe', memoryMb: 128,  cpuPercent: 0.0,  isZombie: true,  status: 'zombie'),
-          const ProcessInfo(pid: 4096, name: 'vscode.exe',     memoryMb: 1024, cpuPercent: 8.7,  isZombie: false, status: 'running'),
-          const ProcessInfo(pid: 5512, name: 'steam.exe',      memoryMb: 768,  cpuPercent: 1.2,  isZombie: false, status: 'running'),
+          const ProcessInfo(pid: 1024, name: 'chrome.exe',     windowTitle: 'New Tab - Google Chrome',   memoryMb: 2048, cpuPercent: 12.3, isZombie: false, status: 'running'),
+          const ProcessInfo(pid: 2048, name: 'Discord.exe',    windowTitle: 'Discord',                   memoryMb: 512,  cpuPercent: 3.1,  isZombie: false, status: 'running'),
+          const ProcessInfo(pid: 3200, name: 'zombie_svc.exe', windowTitle: '',                          memoryMb: 128,  cpuPercent: 0.0,  isZombie: true,  status: 'zombie'),
+          const ProcessInfo(pid: 4096, name: 'Code.exe',       windowTitle: 'main.dart - ZARI - VS Code', memoryMb: 1024, cpuPercent: 8.7, isZombie: false, status: 'running'),
+          const ProcessInfo(pid: 5512, name: 'Spotify.exe',    windowTitle: 'Spotify - Z.A.R.I.',        memoryMb: 768,  cpuPercent: 1.2,  isZombie: false, status: 'running'),
+          const ProcessInfo(pid: 6100, name: 'WhatsApp.exe',   windowTitle: 'WhatsApp',                  memoryMb: 320,  cpuPercent: 0.5,  isZombie: false, status: 'running'),
+          const ProcessInfo(pid: 7200, name: 'Notepad.exe',    windowTitle: 'Untitled - Notepad',        memoryMb: 42,   cpuPercent: 0.1,  isZombie: false, status: 'running'),
         ],
       );
 }

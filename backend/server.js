@@ -15,31 +15,41 @@ const serviceAccountPath = path.join(__dirname, "serviceAccountKey.json");
 
 if (!fs.existsSync(serviceAccountPath)) {
   console.error("❌ ERROR: serviceAccountKey.json not found!");
-  console.error("Please download it from Firebase Console -> Project Settings -> Service Accounts");
-  console.error("And place it in the 'backend' folder.");
   process.exit(1);
 }
 
 const serviceAccount = require(serviceAccountPath);
 
-admin.initializeApp({
-  credential: admin.credential.cert(serviceAccount)
-});
+if (!admin.apps.length) {
+  admin.initializeApp({
+    credential: admin.credential.cert(serviceAccount)
+  });
+}
 
-// 2. Configure Nodemailer (Optional for FYP)
-// Set your SMTP details here if you want real emails.
+const db = admin.firestore();
+
+// 2. SMTP Transporter Configuration
+const SMTP_EMAIL = process.env.SMTP_EMAIL || "kzari898@gmail.com";
+const SMTP_PASS = process.env.SMTP_PASS || "ylwz sqrs ygsi aulh";
+
 const transporter = nodemailer.createTransport({
   service: "gmail",
   auth: {
-    user: process.env.SMTP_EMAIL || "your-email@gmail.com",
-    pass: process.env.SMTP_PASS || "your-app-password",
+    user: SMTP_EMAIL,
+    pass: SMTP_PASS,
   },
 });
 
-const otps = new Map();
+function generateSecureOTP() {
+  return Math.floor(100000 + Math.random() * 900000).toString();
+}
 
-function generateOTP() {
-  return "123456"; // Hardcoded for FYP demo
+function hashString(str) {
+  return crypto.createHash("sha256").update(str).digest("hex");
+}
+
+function emailToDocId(email) {
+  return email.trim().toLowerCase().replace(/[^a-zA-Z0-9_]/g, "_");
 }
 
 // ==========================================
@@ -48,79 +58,125 @@ function generateOTP() {
 app.post("/sendOtp", async (req, res) => {
   const { identifier } = req.body;
 
-  if (!identifier || typeof identifier !== "string") {
-    return res.status(400).json({ error: "Valid email or phone number is required." });
+  if (!identifier || typeof identifier !== "string" || !identifier.includes("@")) {
+    return res.status(400).json({ error: "Valid email address is required." });
   }
 
-  const isEmail = identifier.includes('@');
+  const sanitizedEmail = identifier.trim().toLowerCase();
 
   try {
-    // 1. Verify user exists
+    // 1. Verify user exists in Firebase Auth
     let userRecord;
     try {
-      if (isEmail) {
-        userRecord = await admin.auth().getUserByEmail(identifier);
-      } else {
-        userRecord = await admin.auth().getUserByPhoneNumber(identifier);
-      }
+      userRecord = await admin.auth().getUserByEmail(sanitizedEmail);
     } catch (e) {
-      if (e.code === 'auth/user-not-found') {
-        return res.json({ success: true, message: "If your account is registered, an OTP will be sent." });
+      if (e.code === "auth/user-not-found") {
+        return res.status(404).json({ error: "No account found with this email address." });
       }
       throw e;
     }
 
-    // 2. Rate limiting check (using Map for FYP)
-    const existing = otps.get(userRecord.uid);
-    if (existing && existing.createdAt > Date.now() - 60000) {
-      return res.status(429).json({ error: "Please wait 60 seconds before requesting another OTP." });
+    // 2. Rate limiting check (60 seconds)
+    const docId = emailToDocId(sanitizedEmail);
+    const resetDocRef = db.collection("password_resets").doc(docId);
+    const existingDoc = await resetDocRef.get();
+
+    if (existingDoc.exists) {
+      const data = existingDoc.data();
+      if (data && data.createdAt) {
+        const lastCreated = data.createdAt.toDate ? data.createdAt.toDate().getTime() : data.createdAt;
+        const elapsed = (Date.now() - lastCreated) / 1000;
+        if (elapsed < 60) {
+          const waitSec = Math.ceil(60 - elapsed);
+          return res.status(429).json({ error: `Please wait ${waitSec} seconds before requesting another OTP.` });
+        }
+      }
     }
 
-    // 3. Generate OTP & Hash
-    const plainOtp = generateOTP();
-    const hashedOtp = crypto.createHash("sha256").update(plainOtp).digest("hex");
-    const expiresAt = Date.now() + 10 * 60000;
+    // 3. Generate 6-digit OTP & Hash
+    const plainOtp = generateSecureOTP();
+    const hashedOtp = hashString(plainOtp);
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
-    // 4. Store in memory (instead of Firestore)
-    otps.set(userRecord.uid, {
-      identifier: identifier,
+    // 4. Save to Firestore
+    await resetDocRef.set({
+      email: sanitizedEmail,
+      uid: userRecord.uid,
       hashedOtp: hashedOtp,
-      createdAt: Date.now(),
-      expiresAt: expiresAt,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      expiresAt: admin.firestore.Timestamp.fromDate(expiresAt),
+      attempts: 0,
       used: false
     });
 
-    // 5. Send Email or SMS
-    if (isEmail) {
-      const mailOptions = {
-        from: `"ZARI Security" <noreply@zari.app>`,
-        to: identifier,
-        subject: "ZARI - Your Password Reset OTP",
-        text: `Your OTP for password reset is: ${plainOtp}. It will expire in 10 minutes.`,
-        html: `
-          <div style="font-family: Arial, sans-serif; padding: 20px; color: #333;">
-            <h2>ZARI Password Reset</h2>
-            <p>Your 6-digit OTP is:</p>
-            <h1 style="letter-spacing: 5px; color: #8A2BE2;">${plainOtp}</h1>
-            <p>This code expires in 10 minutes.</p>
-          </div>
-        `
-      };
+    // 5. Send High-Tech Z.A.R.I. OTP Email
+    const mailOptions = {
+      from: `"Z.A.R.I. Security" <${SMTP_EMAIL}>`,
+      to: sanitizedEmail,
+      subject: `⚡ Z.A.R.I. Password Reset Code: ${plainOtp}`,
+      html: `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta charset="utf-8">
+          <title>Z.A.R.I. Password Reset Code</title>
+        </head>
+        <body style="margin: 0; padding: 0; background-color: #06070F; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #E2E8F0;">
+          <table border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #06070F; padding: 40px 10px;">
+            <tr>
+              <td align="center">
+                <table border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 520px; background: linear-gradient(145deg, #111322, #0D0E1A); border: 1px solid rgba(0, 240, 255, 0.25); border-radius: 16px; overflow: hidden; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8);">
+                  <tr>
+                    <td height="4" style="background: linear-gradient(90deg, #00F0FF, #7000FF, #00F0FF);"></td>
+                  </tr>
+                  <tr>
+                    <td style="padding: 40px 32px; text-align: center;">
+                      <h1 style="margin: 0 0 8px 0; font-size: 24px; font-weight: 800; letter-spacing: 4px; color: #FFFFFF; text-transform: uppercase;">
+                        Z.A.R.I.
+                      </h1>
+                      <p style="margin: 0 0 24px 0; font-size: 11px; letter-spacing: 2px; color: #00F0FF; text-transform: uppercase; font-family: monospace;">
+                        Zero-Latency Application Resource Intelligence
+                      </p>
+                      <div style="height: 1px; background: rgba(255, 255, 255, 0.08); margin: 20px 0 28px 0;"></div>
+                      <h2 style="margin: 0 0 12px 0; font-size: 17px; color: #FFFFFF; font-weight: 600;">
+                        Password Reset Verification Code
+                      </h2>
+                      <p style="margin: 0 0 28px 0; font-size: 13px; line-height: 1.6; color: #94A3B8;">
+                        We received a request to reset the password for <strong>${sanitizedEmail}</strong>. Use the 6-digit code below:
+                      </p>
+                      <div style="background: rgba(0, 240, 255, 0.06); border: 1px dashed #00F0FF; border-radius: 12px; padding: 20px; margin: 24px 0;">
+                        <span style="font-size: 38px; font-weight: 900; letter-spacing: 12px; color: #00F0FF; font-family: monospace; display: inline-block; margin-left: 12px;">
+                          ${plainOtp}
+                        </span>
+                      </div>
+                      <p style="margin: 0 0 20px 0; font-size: 12px; color: #64748B;">
+                        ⏱️ This code expires in <strong>10 minutes</strong>. Do not share this code.
+                      </p>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="background-color: #080912; padding: 16px; text-align: center; border-top: 1px solid rgba(255, 255, 255, 0.05);">
+                      <p style="margin: 0; font-size: 10px; color: #475569; letter-spacing: 1px; font-family: monospace;">
+                        &copy; ${new Date().getFullYear()} Z.A.R.I. SYSTEM ARCHITECTURE &bull; ALL RIGHTS RESERVED
+                      </p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
+        </body>
+        </html>
+      `
+    };
 
-      try {
-        await transporter.sendMail(mailOptions);
-        console.log(`[EMAIL] OTP sent to ${identifier}`);
-      } catch (err) {
-        console.warn("[WARNING] SMTP Failed. Did you set up the email/password? OTP: ", plainOtp);
-      }
-    } else {
-      console.log(`[MOCK SMS] Sending OTP ${plainOtp} to phone number ${identifier}`);
-    }
+    await transporter.sendMail(mailOptions);
+    console.log(`[SUCCESS] 6-digit OTP email sent to ${sanitizedEmail}`);
 
-    return res.json({ success: true, message: "OTP sent successfully." });
+    return res.json({ success: true, message: "Verification OTP code sent to your email." });
   } catch (error) {
     console.error("sendOtp error:", error);
-    return res.status(500).json({ error: "Failed to send OTP." });
+    return res.status(500).json({ error: "Failed to send OTP email: " + (error.message || error) });
   }
 });
 
@@ -128,56 +184,94 @@ app.post("/sendOtp", async (req, res) => {
 // ROUTE: POST /verifyOtpAndResetPassword
 // ==========================================
 app.post("/verifyOtpAndResetPassword", async (req, res) => {
-  const { identifier, otp, newPassword } = req.body;
+  const { identifier, otp, token, newPassword } = req.body;
 
-  if (!identifier || !otp || !newPassword || newPassword.length < 6) {
-    return res.status(400).json({ error: "Identifier, OTP, and a new password (min 6 chars) are required." });
+  if (!identifier || !newPassword || newPassword.length < 6) {
+    return res.status(400).json({ error: "Email and a new password (min 6 characters) are required." });
   }
 
-  const isEmail = identifier.includes('@');
+  const sanitizedEmail = identifier.trim().toLowerCase();
 
   try {
+    // 1. Fetch user from Firebase Auth
     let userRecord;
     try {
-      if (isEmail) {
-        userRecord = await admin.auth().getUserByEmail(identifier);
-      } else {
-        userRecord = await admin.auth().getUserByPhoneNumber(identifier);
-      }
+      userRecord = await admin.auth().getUserByEmail(sanitizedEmail);
     } catch (e) {
-      return res.status(400).json({ error: "Invalid or expired OTP." });
-    }
-    
-    const hashedOtp = crypto.createHash("sha256").update(otp).digest("hex");
-
-    // 1. Find valid OTP
-    const validDoc = otps.get(userRecord.uid);
-
-    if (!validDoc || validDoc.used) {
-      return res.status(400).json({ error: "Invalid or expired OTP." });
+      return res.status(404).json({ error: "User account not found." });
     }
 
-    if (validDoc.hashedOtp !== hashedOtp) {
-      return res.status(400).json({ error: "Invalid or expired OTP." });
+    // 2. Validate OTP / Token from Firestore
+    const docId = emailToDocId(sanitizedEmail);
+    const resetDocRef = db.collection("password_resets").doc(docId);
+    const docSnapshot = await resetDocRef.get();
+
+    if (!docSnapshot.exists) {
+      return res.status(400).json({ error: "No active OTP request found. Please request a new OTP code." });
     }
 
-    if (validDoc.expiresAt < Date.now()) {
-      return res.status(400).json({ error: "OTP has expired." });
+    const data = docSnapshot.data();
+    if (data.used) {
+      return res.status(400).json({ error: "This OTP code has already been used. Please request a new one." });
     }
 
-    // 2. Update Password
+    const expiresAt = data.expiresAt ? (data.expiresAt.toDate ? data.expiresAt.toDate() : new Date(data.expiresAt)) : new Date(0);
+    if (new Date() > expiresAt) {
+      return res.status(400).json({ error: "This OTP code has expired. Please request a new one." });
+    }
+
+    if ((data.attempts || 0) >= 5) {
+      return res.status(429).json({ error: "Too many incorrect attempts. Please request a new OTP." });
+    }
+
+    if (otp) {
+      const inputOtp = otp.toString().trim();
+      const hashedInput = hashString(inputOtp);
+      if (hashedInput !== data.hashedOtp) {
+        await resetDocRef.update({ attempts: (data.attempts || 0) + 1 });
+        return res.status(400).json({ error: "Incorrect OTP code. Please check and try again." });
+      }
+    } else if (token) {
+      if (token !== data.token && !data.verified) {
+        return res.status(400).json({ error: "Invalid session token. Please re-verify OTP." });
+      }
+    } else if (!data.verified) {
+      return res.status(400).json({ error: "OTP verification required before reset." });
+    }
+
+    // 3. Update password directly in Firebase Auth
     await admin.auth().updateUser(userRecord.uid, {
-      password: newPassword
+      password: newPassword,
     });
 
-    // 3. Mark OTP as used (or delete it)
-    otps.delete(userRecord.uid);
+    // 4. Mark OTP as used
+    await resetDocRef.update({ used: true });
 
-    console.log(`[SUCCESS] Password reset for ${identifier}`);
-    return res.json({ success: true, message: "Password updated successfully." });
+    // 5. Send Security Alert Email
+    try {
+      const alertOptions = {
+        from: `"Z.A.R.I. Security" <${SMTP_EMAIL}>`,
+        to: sanitizedEmail,
+        subject: "🛡️ Security Alert: Z.A.R.I. Password Successfully Changed",
+        html: `
+          <div style="font-family: Arial, sans-serif; background-color: #06070F; color: #E2E8F0; padding: 30px; border-radius: 12px;">
+            <h2 style="color: #00FF88;">🛡️ Password Successfully Changed</h2>
+            <p>The password for your Z.A.R.I. account (<strong>${sanitizedEmail}</strong>) was successfully reset.</p>
+            <p style="color: #94A3B8; font-size: 12px;">Time: ${new Date().toUTCString()}</p>
+            <p style="color: #64748B; font-size: 11px;">If you made this change, you are all set! You can now sign in with your new password.</p>
+          </div>
+        `
+      };
+      await transporter.sendMail(alertOptions);
+    } catch (e) {
+      console.warn("Security alert send warning:", e);
+    }
+
+    console.log(`[SUCCESS] Password updated in Firebase Auth for ${sanitizedEmail}`);
+    return res.json({ success: true, message: "Password updated successfully in Firebase Auth!" });
   } catch (error) {
     console.error("verifyOtpAndResetPassword error:", error);
-    return res.status(500).json({ error: "Failed to reset password." });
+    return res.status(500).json({ error: "Failed to reset password: " + (error.message || error) });
   }
 });
 
@@ -187,5 +281,5 @@ app.post("/verifyOtpAndResetPassword", async (req, res) => {
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`🚀 ZARI Backend running on http://localhost:${PORT}`);
-  console.log(`✅ Waiting for requests...`);
+  console.log(`✅ Ready to handle OTP & Password Resets directly!`);
 });

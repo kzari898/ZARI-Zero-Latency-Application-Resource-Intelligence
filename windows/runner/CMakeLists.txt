@@ -37,5 +37,10 @@ target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "psapi.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
+# Suppress LNK4099 (missing third-party PDBs like Firebase/Firestore/gRPC/abseil)
+if(MSVC)
+  target_link_options(${BINARY_NAME} PRIVATE "/ignore:4099")
+endif()
+
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
