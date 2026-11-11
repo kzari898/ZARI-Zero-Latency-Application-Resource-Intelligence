@@ -98,7 +98,7 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
 
     setState(() => _isResendingVerification = true);
     try {
-      await ref.read(firebaseServiceProvider).resendActivationEmail(email);
+      await ref.read(firebaseServiceProvider).sendActivationEmail();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

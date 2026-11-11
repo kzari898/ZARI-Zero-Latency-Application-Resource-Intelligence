@@ -11,6 +11,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/constants/glass_constants.dart';
 import '../../core/router/app_router.dart';
+import '../../services/auth_email_service.dart';
 import '../../services/firebase_service.dart';
 import '../../services/profile_service.dart';
 
@@ -78,7 +79,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         if (mounted) {
           setState(() {
             _showResend = true;
-            _error = 'Account is not activated yet. Please click the "ACTIVATE ACCOUNT" button sent to your email.';
+            _error = 'Account is not activated yet. Click the verification link in your email '
+                '(check spam), or tap resend for a new one.';
           });
         }
         return;
@@ -108,8 +110,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     });
 
     try {
-      final svc = ref.read(firebaseServiceProvider);
-      await svc.resendActivationEmail(email);
+      // The unverified user was signed out above, so there is no session:
+      // confirm the typed credentials over REST and send the link.
+      await ref.read(authEmailServiceProvider)
+          .sendVerificationWithCredentials(email, _passwordCtrl.text);
       if (mounted) {
         setState(() {
           _successMessage = 'A fresh activation email has been sent to $email!';
@@ -117,9 +121,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() {
-          _error = 'Could not resend email. Please wait 60 seconds before trying again.';
-        });
+        setState(() => _error = 'Could not resend email: $e');
       }
     } finally {
       if (mounted) setState(() => _isResending = false);

@@ -2,7 +2,7 @@
 title: Secure password reset - server-only OTP, locked Firestore rules, remove client secrets
 status: blocked
 created: 2026-11-11
-updated: 2026-11-11
+updated: 2026-11-12
 area: backend
 ---
 ## Request
@@ -33,5 +33,5 @@ Explain and fix review items 1-3 (hardcoded credentials, open Firestore rules, t
 Firestore rules (owner-only) and hosting are live. Reset/activation Cloud Functions are not deployed, so password reset and activation emails do not work in production.
 
 ## Follow-ups (need user)
-- Upgrade zaripro-a7d6a to Blaze (billing), then `firebase deploy --only functions`.
+- 2026-11-12: superseded for the app. Activation and reset now use Firebase Auth's own emails (no functions): see backend/2026-11-12-auth-emails-without-blaze.md. Blaze is only needed to bring back the 6-digit OTP flow.
 - Old OAuth client secret: confirm it was reset in Google Cloud Console (new value is in .env).

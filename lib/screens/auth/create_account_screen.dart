@@ -159,20 +159,26 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
       // 1. Create account in Firebase
       await svc.registerWithEmail(email, password);
 
-      // 2. Dispatch activation email
+      // 2. Dispatch activation email (Firebase Auth mailer, no Cloud Functions)
+      String? sendError;
       try {
-        await svc.sendActivationEmail(email);
+        await svc.sendActivationEmail();
       } catch (e) {
-        debugPrint('[CreateAccount] Send activation email notice: $e');
+        sendError = '$e';
+        debugPrint('[CreateAccount] Activation email failed: $e');
       }
 
       // 3. Switch to Step 1 (Email Activation Screen)
       if (mounted) {
         setState(() {
           _step = 1;
-          _resendCooldown = 60;
+          _resendCooldown = sendError == null ? 60 : 0;
+          if (sendError != null) {
+            _error = 'Account created, but the activation email could not be sent: $sendError '
+                'Tap resend to try again.';
+          }
         });
-        _startCooldownTimer();
+        if (sendError == null) _startCooldownTimer();
       }
     } on FirebaseAuthException catch (e) {
       if (mounted) setState(() => _error = _friendlyAuthError(e));
@@ -219,7 +225,8 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
       } else {
         if (mounted) {
           setState(() {
-            _error = 'Email not yet activated. Please click the "ACTIVATE ACCOUNT" button in your inbox, then tap this button.';
+            _error = 'Email not yet activated. Open the email from Firebase (check spam too), '
+                'click the verification link, then tap this button.';
           });
         }
       }
@@ -246,7 +253,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
 
     try {
       final svc = ref.read(firebaseServiceProvider);
-      await svc.resendActivationEmail(email);
+      await svc.sendActivationEmail();
       if (mounted) {
         setState(() {
           _successMsg = 'A fresh activation link has been sent to $email';
@@ -256,7 +263,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _error = 'Failed to resend activation email. Please wait.');
+        setState(() => _error = 'Failed to resend activation email: $e');
       }
     } finally {
       if (mounted) setState(() => _isResending = false);
@@ -638,7 +645,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
               SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Click the "ACTIVATE ACCOUNT" button in your email inbox, then tap below to continue to your profile setup.',
+                  'Click the verification link in the email we sent (check your spam folder too), then tap below to continue to your profile setup.',
                   style: TextStyle(fontSize: 11, color: GlassConstants.textMuted, height: 1.3),
                 ),
               ),

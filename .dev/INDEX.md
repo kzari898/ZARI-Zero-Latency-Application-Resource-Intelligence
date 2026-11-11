@@ -11,10 +11,11 @@
 | [logs/backend/2026-11-11-fix-functions-config-and-push.md](logs/backend/2026-11-11-fix-functions-config-and-push.md) | Fix functions.config() crash and push | done | 2026-11-11 | 2026-11-11 |
 | [logs/tooling/2026-11-11-merge-to-main-and-push-rule.md](logs/tooling/2026-11-11-merge-to-main-and-push-rule.md) | Merge to main; push = merge rule | done | 2026-11-11 | 2026-11-11 |
 | [logs/review/2026-11-11-project-review.md](logs/review/2026-11-11-project-review.md) | Project review: fixes, approach, features | done | 2026-11-11 | 2026-11-11 |
-| [logs/backend/2026-11-11-secure-password-reset.md](logs/backend/2026-11-11-secure-password-reset.md) | Secure password reset (server-only OTP, rules, secrets) | blocked | 2026-11-11 | 2026-11-11 |
+| [logs/backend/2026-11-11-secure-password-reset.md](logs/backend/2026-11-11-secure-password-reset.md) | Secure password reset (server-only OTP, rules, secrets) | blocked | 2026-11-11 | 2026-11-12 |
 | [logs/tooling/2026-11-11-flutter-doctor-visual-studio.md](logs/tooling/2026-11-11-flutter-doctor-visual-studio.md) | flutter doctor reports Visual Studio missing | done | 2026-11-11 | 2026-11-11 |
 | [logs/tooling/2026-11-11-flutter-windows-cmake-generator.md](logs/tooling/2026-11-11-flutter-windows-cmake-generator.md) | flutter run -d windows fails (generator, Firebase SDK, MSVC 2026) | done | 2026-11-11 | 2026-11-11 |
 | [logs/review/2026-11-11-state-check-and-feature-ideas.md](logs/review/2026-11-11-state-check-and-feature-ideas.md) | State check and feature ideas | done | 2026-11-11 | 2026-11-11 |
 | [logs/review/2026-11-11-implement-recommendations.md](logs/review/2026-11-11-implement-recommendations.md) | Implement recommendations: deploy, sync, honest ML, hit rate, CI | done | 2026-11-11 | 2026-11-11 |
+| [logs/backend/2026-11-12-auth-emails-without-blaze.md](logs/backend/2026-11-12-auth-emails-without-blaze.md) | Activation + reset emails without Blaze (Firebase Auth mailer) | done | 2026-11-12 | 2026-11-12 |
 
 Moved-out files (local only): see [rough/README.md](rough/README.md).

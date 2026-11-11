@@ -6,7 +6,6 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +15,7 @@ import 'package:path_provider/path_provider.dart';
 import '../models/behavioral_log.dart';
 import '../models/context_snapshot.dart';
 import '../models/user_profile.dart';
+import 'auth_email_service.dart';
 import 'sqlite_service.dart';
 
 // ── Providers ─────────────────────────────────────────────────
@@ -66,9 +66,6 @@ class FirebaseService {
 
   Future<void> signOut() => _auth.signOut();
 
-  Future<void> sendPasswordReset(String email) =>
-      _auth.sendPasswordResetEmail(email: email);
-
   /// Securely re-authenticates the current user and updates their password
   Future<void> changePassword({
     required String currentPassword,
@@ -117,33 +114,15 @@ class FirebaseService {
     await user.verifyBeforeUpdateEmail(newEmail);
   }
 
-  /// Requests real Nodemailer + SMTP activation email dispatch via Cloud Functions
-  Future<void> sendActivationEmail(String email) async {
-    try {
-      final callable = FirebaseFunctions.instance.httpsCallable('sendActivationEmail');
-      await callable.call(<String, dynamic>{'email': email});
-      debugPrint('[FirebaseService] Real activation email sent for $email');
-    } catch (e) {
-      debugPrint('[FirebaseService] Cloud function sendActivationEmail fallback/info: $e');
-      if (_auth.currentUser != null && !_auth.currentUser!.emailVerified) {
-        await _auth.currentUser!.sendEmailVerification();
-      }
-    }
-  }
+  /// Emails an activation (verification) link to the signed-in user via
+  /// Firebase Auth's own mailer. No Cloud Functions, works on Spark.
+  /// Throws [AuthEmailException] with a user-facing message on failure.
+  Future<void> sendActivationEmail() =>
+      AuthEmailService(auth: _auth).sendVerificationToCurrentUser();
 
-  /// Resends real Nodemailer activation email
-  Future<void> resendActivationEmail(String email) async {
-    try {
-      final callable = FirebaseFunctions.instance.httpsCallable('resendActivationEmail');
-      await callable.call(<String, dynamic>{'email': email});
-      debugPrint('[FirebaseService] Resend activation email requested for $email');
-    } catch (e) {
-      debugPrint('[FirebaseService] Cloud function resendActivationEmail fallback/info: $e');
-      if (_auth.currentUser != null && !_auth.currentUser!.emailVerified) {
-        await _auth.currentUser!.sendEmailVerification();
-      }
-    }
-  }
+  /// Emails a password-reset link (Firebase Auth mailer, works on Spark).
+  Future<void> sendPasswordReset(String email) =>
+      AuthEmailService(auth: _auth).sendPasswordResetEmail(email);
 
   /// Reloads user profile and returns whether email is verified
   Future<bool> isCurrentEmailVerified() async {
