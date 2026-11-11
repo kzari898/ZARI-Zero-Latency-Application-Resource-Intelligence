@@ -20,6 +20,6 @@ Check the code quality of the rest of the codebase.
 BUG: `functions/index.js` lines 21-26, 54, 191, 248, 332 call `functions.config()`, which **throws** in the installed firebase-functions 7.2.5 (verified). Any env var left empty (e.g. the unused OAuth vars) falls through to `config()` and crashes the function at load.
 
 ## Follow-ups
-- Replace `functions.config()` fallbacks with `process.env` / `defineString` params.
+- functions.config() fixed - see logs/backend/2026-11-11-fix-functions-config-and-push.md.
 - Optionally `eslint --fix` and relax `max-len` for HTML email templates.
 - Fix the 2 CS1998 warnings.
