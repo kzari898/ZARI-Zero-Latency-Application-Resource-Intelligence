@@ -16,11 +16,12 @@ admin.initializeApp();
  * Creates and returns a Nodemailer Transporter supporting:
  * 1. Method A: Gmail SMTP App Password (Recommended)
  * 2. Method B: Google Cloud OAuth2 (Client ID, Secret, Refresh Token)
+ * @return {object} Nodemailer transporter.
  */
 function createTransporter() {
   const senderEmail = process.env.SMTP_SENDER_EMAIL || "noreply@zari.app";
   const appPassword = process.env.SMTP_PASSWORD;
-  
+
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
@@ -58,6 +59,9 @@ const SENDER_EMAIL = process.env.SMTP_SENDER_EMAIL || "noreply@zari.app";
 
 /**
  * Builds a futuristic, responsive HTML email template for Account Activation
+ * @param {string} actionUrl Email verification link.
+ * @param {string} userEmail Recipient address shown in the email.
+ * @return {string} HTML body.
  */
 function buildActivationEmailHtml(actionUrl, userEmail) {
   return `
@@ -186,7 +190,7 @@ exports.sendActivationEmail = onCall(async (request) => {
       url: "https://zari-fyp.firebaseapp.com/__/auth/action", // Standard Firebase Auth Action URL
       handleCodeInApp: false,
     };
-    
+
     let actionLink;
     try {
       actionLink = await admin.auth().generateEmailVerificationLink(email, actionCodeSettings);
@@ -241,7 +245,7 @@ exports.resendActivationEmail = onCall(async (request) => {
   try {
     const userRecord = await admin.auth().getUserByEmail(email);
     if (userRecord.emailVerified) {
-      return { success: true, message: "Account is already verified. You can log in." };
+      return {success: true, message: "Account is already verified. You can log in."};
     }
 
     // Rate limiting: 60 second cooldown per email
@@ -252,8 +256,8 @@ exports.resendActivationEmail = onCall(async (request) => {
       const lastSent = cooldownDoc.data().lastSent?.toMillis() || 0;
       if (Date.now() - lastSent < 60000) {
         throw new HttpsError(
-          "resource-exhausted",
-          "Please wait 60 seconds before requesting another activation email."
+            "resource-exhausted",
+            "Please wait 60 seconds before requesting another activation email.",
         );
       }
     }
@@ -279,7 +283,7 @@ exports.resendActivationEmail = onCall(async (request) => {
       email: email,
     });
 
-    return { success: true, message: "A new activation email has been sent." };
+    return {success: true, message: "A new activation email has been sent."};
   } catch (error) {
     console.error("resendActivationEmail error:", error);
     if (error instanceof HttpsError) throw error;
