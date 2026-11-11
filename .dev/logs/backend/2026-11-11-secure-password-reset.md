@@ -1,6 +1,6 @@
 ---
 title: Secure password reset - server-only OTP, locked Firestore rules, remove client secrets
-status: in-progress
+status: blocked
 created: 2026-11-11
 updated: 2026-11-11
 area: backend
@@ -25,10 +25,13 @@ Explain and fix review items 1-3 (hardcoded credentials, open Firestore rules, t
 - `createTransporter()` now prefers the app password, OAuth2 as fallback. Re-verified: functions log in to Gmail OK; 13/13 reset checks pass.
 - Firebase CLI logged in; current project zaripro-a7d6a.
 
+- Committed as 694dcfd on branch improve/security-ml-reliability (also dropped unused mailer/crypto packages).
+- `firebase deploy --only firestore:rules,hosting`: done, live.
+- `firebase deploy --only functions`: refused, project zaripro-a7d6a is on the Spark plan and Cloud Functions need Blaze. `firebase functions:list` shows no functions deployed at all.
+
 ## Outcome
-Code fixed locally and mail credentials verified. Not deployed, not committed.
+Firestore rules (owner-only) and hosting are live. Reset/activation Cloud Functions are not deployed, so password reset and activation emails do not work in production.
 
 ## Follow-ups (need user)
+- Upgrade zaripro-a7d6a to Blaze (billing), then `firebase deploy --only functions`.
 - Old OAuth client secret: confirm it was reset in Google Cloud Console (new value is in .env).
-- `firebase deploy --only functions,firestore:rules,hosting`.
-- Optional: drop unused `mailer` dependency from pubspec.yaml.

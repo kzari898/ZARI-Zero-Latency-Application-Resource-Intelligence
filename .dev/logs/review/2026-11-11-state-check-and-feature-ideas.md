@@ -22,4 +22,4 @@ Ran: `flutter analyze` (no issues), `flutter test` (33/33 pass), `dotnet build Z
 - Gave a prioritised feature list (reliability, ML power, product features).
 
 ## Follow-ups
-Waiting for the user to pick which features to implement.
+Recommended order implemented: see review/2026-11-11-implement-recommendations.md.
