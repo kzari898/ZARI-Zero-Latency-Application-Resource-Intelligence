@@ -40,7 +40,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   bool _isLoading = false;
   String? _error;
   String? _successMessage;
-  String? _oobCode;
+  String? _resetToken;
 
   int _cooldownSeconds = 0;
   Timer? _cooldownTimer;
@@ -126,7 +126,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
 
       if (mounted) {
         setState(() {
-          _oobCode = result.oobCode;
+          _resetToken = result.token;
           _currentStep = ForgotPasswordStep.setNewPassword;
           _isLoading = false;
         });
@@ -163,9 +163,13 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
 
     try {
       final otpService = ref.read(emailOtpServiceProvider);
-      await otpService.completePasswordResetDirectly(
+      final token = _resetToken;
+      if (token == null) {
+        throw Exception('Reset session expired. Please request a new code.');
+      }
+      await otpService.completePasswordReset(
         email: email,
-        oobCode: _oobCode,
+        token: token,
         newPassword: newPassword,
       );
 

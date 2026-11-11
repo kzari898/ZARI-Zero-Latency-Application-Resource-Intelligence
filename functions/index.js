@@ -5,7 +5,7 @@
 // ============================================================
 
 require("dotenv").config();
-const functions = require("firebase-functions");
+const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
 const nodemailer = require("nodemailer");
 const crypto = require("crypto");
@@ -25,7 +25,16 @@ function createTransporter() {
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
 
-  // Option 2: Google OAuth2
+  // Option 1 (preferred): Gmail SMTP with App Password
+  if (appPassword) {
+    return nodemailer.createTransport({
+      service: "gmail",
+      auth: {user: senderEmail, pass: appPassword},
+    });
+  }
+
+  // Option 2: Google OAuth2. Gmail SMTP needs a refresh token minted with
+  // the https://mail.google.com/ scope; a gmail.send-only token fails here.
   if (clientId && clientSecret && refreshToken) {
     return nodemailer.createTransport({
       service: "gmail",
@@ -39,14 +48,8 @@ function createTransporter() {
     });
   }
 
-  // Option 1: Standard SMTP with App Password
-  return nodemailer.createTransport({
-    service: "gmail",
-    auth: {
-      user: senderEmail,
-      pass: appPassword,
-    },
-  });
+  // Not configured: sendMail() will fail and callers report it.
+  return nodemailer.createTransport({service: "gmail", auth: {user: senderEmail}});
 }
 
 const transporter = createTransporter();
@@ -154,15 +157,29 @@ function buildActivationEmailHtml(actionUrl, userEmail) {
  * Callable Function: sendActivationEmail
  * Generates an email verification link and sends real branded HTML email via Nodemailer.
  */
-exports.sendActivationEmail = functions.https.onCall(async (data, context) => {
+exports.sendActivationEmail = onCall(async (request) => {
+  const data = request.data || {};
   const email = data.email;
   if (!email || typeof email !== "string" || !email.includes("@")) {
-    throw new functions.https.HttpsError("invalid-argument", "A valid email address is required.");
+    throw new HttpsError("invalid-argument", "A valid email address is required.");
   }
 
   try {
     // 1. Verify user exists in Firebase Auth
     const userRecord = await admin.auth().getUserByEmail(email);
+    if (userRecord.emailVerified) {
+      return {success: true, message: "Account is already verified."};
+    }
+
+    // Shared 60 second cooldown with resendActivationEmail (anti-spam)
+    const cooldownRef = admin.firestore()
+        .collection("activation_cooldowns").doc(userRecord.uid);
+    const cooldown = await cooldownRef.get();
+    if (cooldown.exists &&
+        Date.now() - (cooldown.data().lastSent?.toMillis() || 0) < 60000) {
+      throw new HttpsError("resource-exhausted",
+          "Please wait 60 seconds before requesting another activation email.");
+    }
 
     // 2. Generate secure Firebase email verification link
     const actionCodeSettings = {
@@ -191,6 +208,10 @@ exports.sendActivationEmail = functions.https.onCall(async (data, context) => {
     if (process.env.SMTP_PASSWORD || process.env.GOOGLE_REFRESH_TOKEN) {
       await transporter.sendMail(mailOptions);
       console.log(`[ZARI Mailer] Real activation email sent successfully to ${email}`);
+      await cooldownRef.set({
+        lastSent: admin.firestore.FieldValue.serverTimestamp(),
+        email: email,
+      });
     } else {
       console.warn(`[ZARI Mailer] SMTP credentials not set in functions/.env. Generated Link: ${actionLink}`);
     }
@@ -201,7 +222,8 @@ exports.sendActivationEmail = functions.https.onCall(async (data, context) => {
     };
   } catch (error) {
     console.error("sendActivationEmail error:", error);
-    throw new functions.https.HttpsError("internal", error.message || "Failed to send activation email.");
+    if (error instanceof HttpsError) throw error;
+    throw new HttpsError("internal", error.message || "Failed to send activation email.");
   }
 });
 
@@ -209,10 +231,11 @@ exports.sendActivationEmail = functions.https.onCall(async (data, context) => {
  * Callable Function: resendActivationEmail
  * Rate-limited function to resend activation link for an unverified account.
  */
-exports.resendActivationEmail = functions.https.onCall(async (data, context) => {
+exports.resendActivationEmail = onCall(async (request) => {
+  const data = request.data || {};
   const email = data.email;
   if (!email || typeof email !== "string" || !email.includes("@")) {
-    throw new functions.https.HttpsError("invalid-argument", "Valid email is required.");
+    throw new HttpsError("invalid-argument", "Valid email is required.");
   }
 
   try {
@@ -228,7 +251,7 @@ exports.resendActivationEmail = functions.https.onCall(async (data, context) => 
     if (cooldownDoc.exists) {
       const lastSent = cooldownDoc.data().lastSent?.toMillis() || 0;
       if (Date.now() - lastSent < 60000) {
-        throw new functions.https.HttpsError(
+        throw new HttpsError(
           "resource-exhausted",
           "Please wait 60 seconds before requesting another activation email."
         );
@@ -259,205 +282,258 @@ exports.resendActivationEmail = functions.https.onCall(async (data, context) => 
     return { success: true, message: "A new activation email has been sent." };
   } catch (error) {
     console.error("resendActivationEmail error:", error);
-    if (error instanceof functions.https.HttpsError) throw error;
-    throw new functions.https.HttpsError("internal", error.message || "Failed to resend activation email.");
+    if (error instanceof HttpsError) throw error;
+    throw new HttpsError("internal", error.message || "Failed to resend activation email.");
   }
 });
 
+// ── Password reset (server-only) ─────────────────────────────────
+// Flow: sendOtp -> verifyResetOtp (returns one-time token) ->
+// verifyOtpAndResetPassword (token or OTP + new password).
+// password_resets/{docId} is only ever read or written here; the
+// Firestore rules deny all client access to it.
+
+const OTP_TTL_MS = 10 * 60 * 1000;
+const TOKEN_TTL_MS = 10 * 60 * 1000;
+const RESEND_COOLDOWN_MS = 60 * 1000;
+const MAX_OTP_ATTEMPTS = 5;
+
 /**
- * Callable Function: sendOtp (Password Reset)
+ * Normalises an email address.
+ * @param {*} value raw input
+ * @return {string} trimmed lower-case email, or "" if invalid
  */
-exports.sendOtp = functions.https.onCall(async (data, context) => {
-  const identifier = data.identifier;
-  if (!identifier || typeof identifier !== "string") {
-    throw new functions.https.HttpsError("invalid-argument", "Valid email is required.");
+function normaliseEmail(value) {
+  const email = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return email.includes("@") ? email : "";
+}
+
+/**
+ * Firestore doc id for an email's reset record.
+ * @param {string} email normalised email
+ * @return {string} doc id
+ */
+function resetDocId(email) {
+  return email.replace(/[^a-z0-9_]/g, "_");
+}
+
+/**
+ * SHA-256 hex digest.
+ * @param {string} value input
+ * @return {string} hex digest
+ */
+function sha256(value) {
+  return crypto.createHash("sha256").update(value).digest("hex");
+}
+
+/**
+ * Constant-time comparison of two hex digests.
+ * @param {string} a digest
+ * @param {string} b digest
+ * @return {boolean} true if equal
+ */
+function safeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  const ba = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+}
+
+/**
+ * Reads a Firestore Timestamp (or missing value) as epoch millis.
+ * @param {*} ts timestamp
+ * @return {number} millis, 0 when missing
+ */
+function toMillis(ts) {
+  return ts && typeof ts.toMillis === "function" ? ts.toMillis() : 0;
+}
+
+/**
+ * Whether outgoing email is configured.
+ * @return {boolean} true if SMTP or OAuth credentials are set
+ */
+function mailConfigured() {
+  return Boolean(process.env.SMTP_PASSWORD || process.env.GOOGLE_REFRESH_TOKEN);
+}
+
+/**
+ * HTML body for the password reset code email.
+ * @param {string} otp six-digit code
+ * @return {string} html
+ */
+function buildOtpEmailHtml(otp) {
+  return `<!DOCTYPE html><html><body style="margin:0;padding:32px 10px;` +
+    `background:#06070F;font-family:Segoe UI,Arial,sans-serif;color:#E2E8F0;">` +
+    `<div style="max-width:480px;margin:0 auto;background:#111322;` +
+    `border:1px solid rgba(0,240,255,0.2);border-radius:16px;padding:32px;` +
+    `text-align:center;">` +
+    `<h1 style="margin:0 0 8px;letter-spacing:4px;color:#fff;">Z.A.R.I.</h1>` +
+    `<p style="margin:0 0 24px;color:#94A3B8;">Your password reset code</p>` +
+    `<div style="font-size:34px;letter-spacing:10px;font-weight:800;` +
+    `color:#00F0FF;font-family:monospace;">${otp}</div>` +
+    `<p style="margin:24px 0 0;font-size:12px;color:#64748B;">` +
+    `Valid for 10 minutes. If you did not request this, ignore this email.` +
+    `</p></div></body></html>`;
+}
+
+/**
+ * Checks an OTP against a reset record, counting failed attempts.
+ * @param {FirebaseFirestore.DocumentReference} ref reset doc
+ * @param {object} d reset doc data
+ * @param {string} otp code entered by the user
+ */
+async function assertOtp(ref, d, otp) {
+  if ((d.attempts || 0) >= MAX_OTP_ATTEMPTS) {
+    throw new HttpsError("resource-exhausted",
+        "Too many incorrect codes. Please request a new one.");
   }
+  if (!/^\d{6}$/.test(otp) || !safeEqual(sha256(otp), d.hashedOtp)) {
+    await ref.update({attempts: admin.firestore.FieldValue.increment(1)});
+    throw new HttpsError("invalid-argument",
+        "Incorrect or expired verification code.");
+  }
+}
 
-  const isEmail = identifier.includes("@");
+/**
+ * Loads a live (unused, unexpired) reset record or throws.
+ * @param {string} email normalised email
+ * @return {Promise<{ref: object, d: object}>} doc ref and data
+ */
+async function loadLiveReset(email) {
+  const ref = admin.firestore().collection("password_resets")
+      .doc(resetDocId(email));
+  const snap = await ref.get();
+  const d = snap.exists ? snap.data() : null;
+  if (!d || d.used || toMillis(d.expiresAt) < Date.now()) {
+    throw new HttpsError("invalid-argument",
+        "Incorrect or expired verification code. Please request a new one.");
+  }
+  return {ref, d};
+}
 
+/**
+ * Callable: sendOtp({identifier}) - emails a 6-digit reset code.
+ * Always answers the same way for unknown emails (no account probing).
+ */
+exports.sendOtp = onCall(async (request) => {
+  const data = request.data || {};
+  const email = normaliseEmail(data.identifier || data.email);
+  if (!email) {
+    throw new HttpsError("invalid-argument", "A valid email is required.");
+  }
+  const generic = {success: true, message: "If registered, a code was sent."};
+  let user;
   try {
-    let userRecord;
-    try {
-      if (isEmail) {
-        userRecord = await admin.auth().getUserByEmail(identifier);
-      } else {
-        userRecord = await admin.auth().getUserByPhoneNumber(identifier);
-      }
-    } catch (e) {
-      if (e.code === "auth/user-not-found") {
-        return { success: true, message: "If registered, an OTP will be sent." };
-      }
-      throw e;
-    }
-
-    const recentResets = await admin.firestore()
-      .collection("password_resets")
-      .where("uid", "==", userRecord.uid)
-      .where("createdAt", ">", admin.firestore.Timestamp.fromMillis(Date.now() - 60000))
-      .get();
-
-    if (!recentResets.empty) {
-      throw new functions.https.HttpsError("resource-exhausted", "Please wait 60 seconds before requesting another OTP.");
-    }
-
-    const plainOtp = Math.floor(100000 + Math.random() * 900000).toString();
-    const hashedOtp = crypto.createHash("sha256").update(plainOtp).digest("hex");
-    const expiresAt = admin.firestore.Timestamp.fromMillis(Date.now() + 10 * 60000);
-
-    await admin.firestore().collection("password_resets").add({
-      uid: userRecord.uid,
-      identifier: identifier,
-      hashedOtp: hashedOtp,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      expiresAt: expiresAt,
-      used: false,
-    });
-
-    if (isEmail) {
-      const mailOptions = {
-        from: `"${SENDER_NAME}" <${SENDER_EMAIL}>`,
-        to: identifier,
-        subject: "Z.A.R.I. - Password Reset Code",
-        text: `Your password reset code is: ${plainOtp}. Valid for 10 minutes.`,
-        html: `
-          <div style="font-family: Arial, sans-serif; padding: 24px; background: #0D0E1A; color: #FFF; border-radius: 12px;">
-            <h2 style="color: #00F0FF;">Z.A.R.I. Password Reset</h2>
-            <p>Your one-time verification code is:</p>
-            <h1 style="letter-spacing: 6px; color: #7000FF; font-size: 32px;">${plainOtp}</h1>
-            <p style="color: #94A3B8;">This code expires in 10 minutes. Do not share this with anyone.</p>
-          </div>
-        `,
-      };
-
-      if (process.env.SMTP_PASSWORD || process.env.GOOGLE_REFRESH_TOKEN) {
-        await transporter.sendMail(mailOptions);
-      }
-    }
-
-    return { success: true, message: "OTP sent successfully." };
-  } catch (error) {
-    console.error("sendOtp error:", error);
-    if (error instanceof functions.https.HttpsError) throw error;
-    throw new functions.https.HttpsError("internal", error.message || "Failed to send OTP.");
+    user = await admin.auth().getUserByEmail(email);
+  } catch (e) {
+    if (e.code === "auth/user-not-found") return generic;
+    throw new HttpsError("internal", "Could not start password reset.");
   }
+  if (!mailConfigured()) {
+    throw new HttpsError("failed-precondition",
+        "Email delivery is not configured on the server.");
+  }
+
+  const ref = admin.firestore().collection("password_resets")
+      .doc(resetDocId(email));
+  const prev = await ref.get();
+  if (prev.exists &&
+      Date.now() - toMillis(prev.data().createdAt) < RESEND_COOLDOWN_MS) {
+    throw new HttpsError("resource-exhausted",
+        "Please wait 60 seconds before requesting another code.");
+  }
+
+  const otp = crypto.randomInt(100000, 1000000).toString();
+  await ref.set({
+    uid: user.uid,
+    email: email,
+    hashedOtp: sha256(otp),
+    attempts: 0,
+    used: false,
+    createdAt: admin.firestore.Timestamp.now(),
+    expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() + OTP_TTL_MS),
+  });
+
+  await transporter.sendMail({
+    from: `"${SENDER_NAME}" <${SENDER_EMAIL}>`,
+    to: email,
+    subject: "Z.A.R.I. - Password Reset Code",
+    text: `Your Z.A.R.I. password reset code is ${otp}. ` +
+      `It is valid for 10 minutes.`,
+    html: buildOtpEmailHtml(otp),
+  });
+  return generic;
 });
 
 /**
- * Callable Function: verifyOtpAndResetPassword / completePasswordReset
+ * Callable: verifyResetOtp({email, otp}) -> {token}.
+ * The token is single-use and lets the client set the new password.
  */
-exports.verifyOtpAndResetPassword = functions.https.onCall(async (data, context) => {
-  const identifier = (data.identifier || data.email || "").trim().toLowerCase();
-  const otp = data.otp ? data.otp.toString().trim() : null;
-  const resetToken = data.token || data.resetToken;
+exports.verifyResetOtp = onCall(async (request) => {
+  const data = request.data || {};
+  const email = normaliseEmail(data.email || data.identifier);
+  const otp = data.otp ? data.otp.toString().trim() : "";
+  if (!email || !otp) {
+    throw new HttpsError("invalid-argument", "Email and code are required.");
+  }
+  const {ref, d} = await loadLiveReset(email);
+  await assertOtp(ref, d, otp);
+
+  const token = crypto.randomBytes(32).toString("hex");
+  await ref.update({
+    tokenHash: sha256(token),
+    tokenExpiresAt:
+      admin.firestore.Timestamp.fromMillis(Date.now() + TOKEN_TTL_MS),
+  });
+  return {success: true, token: token};
+});
+
+/**
+ * Callable: verifyOtpAndResetPassword({email, token | otp, newPassword}).
+ * Also exported as completePasswordReset.
+ */
+exports.verifyOtpAndResetPassword = onCall(async (request) => {
+  const data = request.data || {};
+  const email = normaliseEmail(data.email || data.identifier);
+  const token = typeof data.token === "string" ? data.token : "";
+  const otp = data.otp ? data.otp.toString().trim() : "";
   const newPassword = data.newPassword;
-
-  if (!identifier || !newPassword || newPassword.length < 6) {
-    throw new functions.https.HttpsError("invalid-argument", "Valid identifier and a new password (at least 6 characters) are required.");
+  if (!email || typeof newPassword !== "string" || newPassword.length < 6) {
+    throw new HttpsError("invalid-argument",
+        "A valid email and a new password (6+ characters) are required.");
+  }
+  if (!token && !otp) {
+    throw new HttpsError("invalid-argument", "Verification is required.");
   }
 
-  const isEmail = identifier.includes("@");
+  const {ref, d} = await loadLiveReset(email);
+  if (token) {
+    if (!safeEqual(sha256(token), d.tokenHash) ||
+        toMillis(d.tokenExpiresAt) < Date.now()) {
+      throw new HttpsError("invalid-argument",
+          "Reset session expired. Please request a new code.");
+    }
+  } else {
+    await assertOtp(ref, d, otp);
+  }
 
+  let user;
   try {
-    let userRecord;
-    try {
-      if (isEmail) {
-        userRecord = await admin.auth().getUserByEmail(identifier);
-      } else {
-        userRecord = await admin.auth().getUserByPhoneNumber(identifier);
-      }
-    } catch (e) {
-      throw new functions.https.HttpsError("not-found", "User account not found.");
-    }
-
-    const docId = identifier.replace(/[^a-zA-Z0-9_]/g, "_");
-    let validDocRef = null;
-
-    // 1. Check direct doc ID in password_resets
-    const directDocRef = admin.firestore().collection("password_resets").doc(docId);
-    const directDoc = await directDocRef.get();
-
-    if (directDoc.exists) {
-      const d = directDoc.data();
-      const expiresAt = d.expiresAt ? (d.expiresAt.toMillis ? d.expiresAt.toMillis() : new Date(d.expiresAt).getTime()) : 0;
-      const notExpired = expiresAt > Date.now();
-
-      if (!d.used && notExpired) {
-        if (otp) {
-          const hashedOtp = crypto.createHash("sha256").update(otp).digest("hex");
-          if (hashedOtp === d.hashedOtp) {
-            validDocRef = directDocRef;
-          }
-        } else if (resetToken && d.token === resetToken) {
-          validDocRef = directDocRef;
-        } else if (d.verified === true) {
-          validDocRef = directDocRef;
-        }
-      }
-    }
-
-    // 2. Query fallback if not matched by doc ID
-    if (!validDocRef) {
-      const querySnapshot = await admin.firestore().collection("password_resets")
-        .where("email", "==", identifier)
-        .where("used", "==", false)
-        .get();
-
-      querySnapshot.forEach((doc) => {
-        const d = doc.data();
-        const expiresAt = d.expiresAt ? (d.expiresAt.toMillis ? d.expiresAt.toMillis() : new Date(d.expiresAt).getTime()) : 0;
-        if (expiresAt > Date.now()) {
-          if (otp) {
-            const hashedOtp = crypto.createHash("sha256").update(otp).digest("hex");
-            if (hashedOtp === d.hashedOtp) validDocRef = doc.ref;
-          } else if (resetToken && d.token === resetToken) {
-            validDocRef = doc.ref;
-          } else if (d.verified === true) {
-            validDocRef = doc.ref;
-          }
-        }
-      });
-    }
-
-    // 3. UID query fallback
-    if (!validDocRef) {
-      const uidSnapshot = await admin.firestore().collection("password_resets")
-        .where("uid", "==", userRecord.uid)
-        .where("used", "==", false)
-        .get();
-
-      uidSnapshot.forEach((doc) => {
-        const d = doc.data();
-        const expiresAt = d.expiresAt ? (d.expiresAt.toMillis ? d.expiresAt.toMillis() : new Date(d.expiresAt).getTime()) : 0;
-        if (expiresAt > Date.now()) {
-          if (otp) {
-            const hashedOtp = crypto.createHash("sha256").update(otp).digest("hex");
-            if (hashedOtp === d.hashedOtp) validDocRef = doc.ref;
-          } else if (d.verified === true) {
-            validDocRef = doc.ref;
-          }
-        }
-      });
-    }
-
-    if (!validDocRef) {
-      throw new functions.https.HttpsError("invalid-argument", "Invalid, expired, or unverified password reset session. Please request a new OTP.");
-    }
-
-    // Update password directly in Firebase Auth
-    await admin.auth().updateUser(userRecord.uid, { password: newPassword });
-    await validDocRef.update({
-      used: true,
-      completedAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-
-    console.log(`[Cloud Function] Password reset completed successfully for ${identifier} (${userRecord.uid})`);
-    return { success: true, message: "Password updated successfully." };
-  } catch (error) {
-    console.error("verifyOtpAndResetPassword error:", error);
-    if (error instanceof functions.https.HttpsError) throw error;
-    throw new functions.https.HttpsError("internal", error.message || "Failed to reset password.");
+    user = await admin.auth().getUserByEmail(email);
+  } catch (e) {
+    throw new HttpsError("not-found", "User account not found.");
   }
+  if (user.uid !== d.uid) {
+    throw new HttpsError("invalid-argument", "Reset session mismatch.");
+  }
+
+  await admin.auth().updateUser(user.uid, {password: newPassword});
+  await ref.update({
+    used: true,
+    tokenHash: admin.firestore.FieldValue.delete(),
+    completedAt: admin.firestore.Timestamp.now(),
+  });
+  return {success: true, message: "Password updated successfully."};
 });
 
 exports.completePasswordReset = exports.verifyOtpAndResetPassword;
-
