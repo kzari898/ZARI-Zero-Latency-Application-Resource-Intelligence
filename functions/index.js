@@ -18,12 +18,12 @@ admin.initializeApp();
  * 2. Method B: Google Cloud OAuth2 (Client ID, Secret, Refresh Token)
  */
 function createTransporter() {
-  const senderEmail = process.env.SMTP_SENDER_EMAIL || functions.config().smtp?.email || "noreply@zari.app";
-  const appPassword = process.env.SMTP_PASSWORD || functions.config().smtp?.password;
+  const senderEmail = process.env.SMTP_SENDER_EMAIL || "noreply@zari.app";
+  const appPassword = process.env.SMTP_PASSWORD;
   
-  const clientId = process.env.GOOGLE_CLIENT_ID || functions.config().google?.client_id;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET || functions.config().google?.client_secret;
-  const refreshToken = process.env.GOOGLE_REFRESH_TOKEN || functions.config().google?.refresh_token;
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
 
   // Option 2: Google OAuth2
   if (clientId && clientSecret && refreshToken) {
@@ -51,7 +51,7 @@ function createTransporter() {
 
 const transporter = createTransporter();
 const SENDER_NAME = process.env.SMTP_SENDER_NAME || "Z.A.R.I. Security";
-const SENDER_EMAIL = process.env.SMTP_SENDER_EMAIL || functions.config().smtp?.email || "noreply@zari.app";
+const SENDER_EMAIL = process.env.SMTP_SENDER_EMAIL || "noreply@zari.app";
 
 /**
  * Builds a futuristic, responsive HTML email template for Account Activation
@@ -188,7 +188,7 @@ exports.sendActivationEmail = functions.https.onCall(async (data, context) => {
     };
 
     // 4. Send real email using Nodemailer
-    if (process.env.SMTP_PASSWORD || functions.config().smtp?.password || process.env.GOOGLE_REFRESH_TOKEN) {
+    if (process.env.SMTP_PASSWORD || process.env.GOOGLE_REFRESH_TOKEN) {
       await transporter.sendMail(mailOptions);
       console.log(`[ZARI Mailer] Real activation email sent successfully to ${email}`);
     } else {
@@ -245,7 +245,7 @@ exports.resendActivationEmail = functions.https.onCall(async (data, context) => 
       html: buildActivationEmailHtml(actionLink, email),
     };
 
-    if (process.env.SMTP_PASSWORD || functions.config().smtp?.password || process.env.GOOGLE_REFRESH_TOKEN) {
+    if (process.env.SMTP_PASSWORD || process.env.GOOGLE_REFRESH_TOKEN) {
       await transporter.sendMail(mailOptions);
     } else {
       console.warn(`[ZARI Mailer] SMTP credentials not set. Activation Link: ${actionLink}`);
@@ -329,7 +329,7 @@ exports.sendOtp = functions.https.onCall(async (data, context) => {
         `,
       };
 
-      if (process.env.SMTP_PASSWORD || functions.config().smtp?.password || process.env.GOOGLE_REFRESH_TOKEN) {
+      if (process.env.SMTP_PASSWORD || process.env.GOOGLE_REFRESH_TOKEN) {
         await transporter.sendMail(mailOptions);
       }
     }
