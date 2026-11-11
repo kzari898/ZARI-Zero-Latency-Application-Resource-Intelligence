@@ -451,8 +451,14 @@ def build_features(df: pd.DataFrame) -> np.ndarray:
 # ==========================================================================
 
 TEST_FRACTION = 0.2
-RF_PARAMS = dict(n_estimators=200, max_depth=15, min_samples_leaf=2,
-                 max_features='sqrt', class_weight='balanced', random_state=42)
+# Chosen on a validation slice taken from the end of the TRAINING period of
+# real data (2026-11-11): without class balancing / class weights the RF keeps
+# the real app frequencies and scored 67.6% vs 49.4% (balanced) on validation,
+# and 85.6% vs 60.1% on the held-out test period. Balancing pushed
+# predictions toward rarely used apps.
+RF_PARAMS = dict(n_estimators=200, max_depth=15, min_samples_leaf=5,
+                 max_features='sqrt', class_weight=None, random_state=42)
+BALANCE_TRAINING = False
 
 
 def split_train_test(df: pd.DataFrame, test_frac: float = TEST_FRACTION):
@@ -544,7 +550,7 @@ def train_and_distil(df: pd.DataFrame, skip_keras: bool = False):
         log.warning("  captured_at missing for >20% of rows - using a random split; "
                     "accuracy will be optimistic.")
 
-    train_bal = balance(train_df)
+    train_bal = balance(train_df) if BALANCE_TRAINING else train_df.reset_index(drop=True)
 
     X14tr = build_features(train_bal)
     y_tr  = train_bal['label'].map(label2idx).values
