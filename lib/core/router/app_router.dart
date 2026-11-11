@@ -86,23 +86,29 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final user        = authService.currentUser;
       final isLoggedIn  = user != null;
+      // An account only counts once its email link has been clicked; this is
+      // what proves the address is real and belongs to the user.
+      final isVerified  = isLoggedIn && user.emailVerified;
       final loc         = state.matchedLocation;
 
-      // Routes accessible without authentication or during the onboarding flow
+      // Routes accessible without a verified account
       final authAllowed = loc == AppRoutes.opening ||
           loc == AppRoutes.welcome ||
           loc == AppRoutes.signIn ||
           loc == AppRoutes.createAccount ||
           loc == AppRoutes.forgotPassword ||
           loc == AppRoutes.permissions ||
-          loc == AppRoutes.permissionsExplanation ||
-          loc == AppRoutes.profileSetup;
+          loc == AppRoutes.permissionsExplanation;
 
-      // 1. Unauthenticated guest user trying to hit a protected dashboard route → redirect to welcome
+      // 1. Guest trying to reach a protected route (incl. profile setup) → welcome
       if (!isLoggedIn && !authAllowed) return AppRoutes.welcome;
 
-      // 2. Authenticated user sitting on opening, welcome, or sign-in → redirect to dashboard
-      if (isLoggedIn && (loc == AppRoutes.opening || loc == AppRoutes.signIn || loc == AppRoutes.welcome)) {
+      // 2. Signed in but email NOT verified (e.g. app restarted after sign-up with
+      //    an unclicked link) → sign-in, which explains and offers a resend.
+      if (isLoggedIn && !isVerified && !authAllowed) return AppRoutes.signIn;
+
+      // 3. Verified user sitting on opening, welcome, or sign-in → dashboard
+      if (isVerified && (loc == AppRoutes.opening || loc == AppRoutes.signIn || loc == AppRoutes.welcome)) {
         return AppRoutes.dashboard;
       }
 

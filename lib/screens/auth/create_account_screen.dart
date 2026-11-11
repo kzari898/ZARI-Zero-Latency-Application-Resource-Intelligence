@@ -15,6 +15,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/constants/glass_constants.dart';
 import '../../core/router/app_router.dart';
+import '../../services/email_address_validator.dart';
 import '../../services/firebase_service.dart';
 import '../../services/profile_service.dart';
 import '../../widgets/glass_card.dart';
@@ -73,11 +74,17 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
   String? _validateEmail(String? v) {
     final value = (v ?? '').trim();
     if (value.isEmpty) return 'Email is required';
-    if (!value.contains('@') || !value.contains('.')) {
-      return 'Please enter a valid email address';
+    // Offline rules (format, disposable). Typos are offered as a fix below,
+    // and the domain's mail servers are checked when the form is submitted.
+    final r = ref.read(emailAddressValidatorProvider).checkSyntax(value);
+    if (r.status == EmailCheckStatus.invalidFormat || r.status == EmailCheckStatus.disposable) {
+      return r.message;
     }
     return null;
   }
+
+  /// "Did you mean ...@gmail.com?" offered when a typo is detected.
+  String? _emailSuggestion;
 
   String? _validatePassword(String? v) {
     final value = v ?? '';
@@ -155,6 +162,20 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
     });
 
     try {
+      // 0. Make sure the address can be real before creating anything:
+      //    typo -> offer the fix; disposable / domain without mail servers -> refuse.
+      final check = await ref.read(emailAddressValidatorProvider).check(email);
+      if (!check.isOk) {
+        if (mounted) {
+          setState(() {
+            _error = check.message;
+            _emailSuggestion = check.suggestion;
+          });
+        }
+        return;
+      }
+      _emailSuggestion = null;
+
       final svc = ref.read(firebaseServiceProvider);
       // 1. Create account in Firebase
       await svc.registerWithEmail(email, password);
@@ -516,6 +537,15 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
                       style: const TextStyle(fontSize: 12, color: GlassConstants.neonRed),
                     ),
                   ),
+                  if (_emailSuggestion != null)
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _emailCtrl.text = _emailSuggestion!;
+                        _emailSuggestion = null;
+                        _error = null;
+                      }),
+                      child: const Text('Use it'),
+                    ),
                 ],
               ),
             ),

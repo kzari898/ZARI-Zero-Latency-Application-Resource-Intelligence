@@ -32,6 +32,40 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   String? _successMessage;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _handleUnverifiedSession());
+  }
+
+  /// The router sends signed-in but unverified users here. Refresh first
+  /// (the link may have been clicked since the app cached the flag); if the
+  /// email is still unverified, sign out and explain.
+  Future<void> _handleUnverifiedSession() async {
+    final svc = ref.read(firebaseServiceProvider);
+    final user = svc.currentUser;
+    if (user == null) return;
+    bool verified = false;
+    try {
+      verified = await svc.isCurrentEmailVerified();
+    } catch (_) {/* offline: treat as unverified */}
+    if (!mounted) return;
+    if (verified) {
+      ref.invalidate(profileServiceProvider);
+      context.go(AppRoutes.dashboard);
+      return;
+    }
+    final email = user.email ?? '';
+    await svc.signOut();
+    if (!mounted) return;
+    setState(() {
+      _emailCtrl.text = email;
+      _showResend = true;
+      _error = 'Please verify your email first. Click the link we sent to $email '
+          '(check spam), or enter your password and tap resend.';
+    });
+  }
+
+  @override
   void dispose() {
     _emailCtrl.dispose();
     _passwordCtrl.dispose();

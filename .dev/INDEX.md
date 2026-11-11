@@ -17,5 +17,6 @@
 | [logs/review/2026-11-11-state-check-and-feature-ideas.md](logs/review/2026-11-11-state-check-and-feature-ideas.md) | State check and feature ideas | done | 2026-11-11 | 2026-11-11 |
 | [logs/review/2026-11-11-implement-recommendations.md](logs/review/2026-11-11-implement-recommendations.md) | Implement recommendations: deploy, sync, honest ML, hit rate, CI | done | 2026-11-11 | 2026-11-11 |
 | [logs/backend/2026-11-12-auth-emails-without-blaze.md](logs/backend/2026-11-12-auth-emails-without-blaze.md) | Activation + reset emails without Blaze (Firebase Auth mailer) | done | 2026-11-12 | 2026-11-12 |
+| [logs/backend/2026-11-12-real-email-verification.md](logs/backend/2026-11-12-real-email-verification.md) | Real-email checks + enforced verification | done | 2026-11-12 | 2026-11-12 |
 
 Moved-out files (local only): see [rough/README.md](rough/README.md).
