@@ -279,7 +279,11 @@ if user_id:
     print(f"\n[INFO] Triggering cloud sync for user: {user_id}...")
     zari_proj_path = str(PROJECT_ROOT / "ZariBackend" / "ZariBackend.csproj")
     cmd = ["dotnet", "run", "--project", zari_proj_path, "--", "--upload-model", user_id]
-    
+    # database.rules.json requires the user's Firebase ID token; the C# CLI
+    # reads it from ZARI_ID_TOKEN. Without it the upload is refused.
+    if not os.environ.get("ZARI_ID_TOKEN"):
+        print("[WARN] ZARI_ID_TOKEN is not set; the cloud upload will be refused.")
+
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, check=False)
         if res.returncode == 0:

@@ -26,17 +26,44 @@ namespace ZariBackend
         private const string DefaultBaseUrl =
             "https://zaripro-a7d6a-default-rtdb.firebaseio.com";
 
+        /// <summary>Env var holding the signed-in user's Firebase ID token.</summary>
+        public const string IdTokenEnvVar = "ZARI_ID_TOKEN";
+
         private readonly ZariContext  _db;
         private readonly HttpClient   _http;
         private readonly LocalDataManager _local;
+        private readonly string? _idToken;
         private string _baseUrl;
 
-        public CloudSyncManager(ZariContext db, LocalDataManager local)
+        /// <param name="idToken">
+        /// Firebase ID token of the user being synced. database.rules.json only
+        /// lets users/{uid} be read or written with that user's token, so without
+        /// one every request is refused. Falls back to the ZARI_ID_TOKEN env var.
+        /// </param>
+        public CloudSyncManager(ZariContext db, LocalDataManager local, string? idToken = null)
         {
             _db    = db;
             _local = local;
             _http  = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
             _baseUrl = DefaultBaseUrl;
+            _idToken = string.IsNullOrWhiteSpace(idToken)
+                ? Environment.GetEnvironmentVariable(IdTokenEnvVar)
+                : idToken;
+        }
+
+        public bool HasCredentials => !string.IsNullOrWhiteSpace(_idToken);
+
+        /// <summary>Authenticated REST URL for a node under users/{userId}.</summary>
+        private string UserUrl(string userId, string node) =>
+            $"{_baseUrl}/users/{Uri.EscapeDataString(userId)}/{node}.json?auth={Uri.EscapeDataString(_idToken ?? "")}";
+
+        private SyncStatus? RequireCredentials(string op, string userId)
+        {
+            if (string.IsNullOrWhiteSpace(userId))
+                return Fail(op, "No user id given.");
+            if (!HasCredentials)
+                return Fail(op, $"No Firebase ID token. Pass --token <idToken> or set {IdTokenEnvVar}.");
+            return null;
         }
 
         // ── Public API ───────────────────────────────────────────
@@ -44,6 +71,7 @@ namespace ZariBackend
         /// <summary>Upload the active local model file, label map, and metadata to cloud storage.</summary>
         public async Task<SyncStatus> UploadModel(string userId)
         {
+            if (RequireCredentials("UploadModel", userId) is { } denied) return denied;
             string modelPath = Path.Combine(AppContext.BaseDirectory, "models", "zari_rf.tflite");
             string labelsPath = Path.Combine(AppContext.BaseDirectory, "models", "zari_labels.txt");
 
@@ -90,7 +118,7 @@ namespace ZariBackend
                 };
 
                 // PUT to users/{userId}/model.json to overwrite/save
-                var resp = await _http.PutAsJsonAsync($"{_baseUrl}/users/{userId}/model.json", payload);
+                var resp = await _http.PutAsJsonAsync(UserUrl(userId, "model"), payload);
                 resp.EnsureSuccessStatusCode();
 
                 Console.WriteLine($"[CloudSync] ☁️  Model uploaded successfully for user: {userId} (v{metadata.version}, Acc={metadata.accuracy:P1})");
@@ -105,10 +133,11 @@ namespace ZariBackend
         /// <summary>Download the latest model from cloud, creating a backup of current local model.</summary>
         public async Task<SyncStatus> DownloadModel(string userId)
         {
+            if (RequireCredentials("DownloadModel", userId) is { } denied) return denied;
             try
             {
                 await _LoadBaseUrl();
-                var resp = await _http.GetAsync($"{_baseUrl}/users/{userId}/model.json");
+                var resp = await _http.GetAsync(UserUrl(userId, "model"));
                 resp.EnsureSuccessStatusCode();
 
                 var json = await resp.Content.ReadAsStringAsync();
@@ -176,6 +205,7 @@ namespace ZariBackend
         /// </summary>
         public async Task<SyncStatus> SyncModelWithConflictResolution(string userId)
         {
+            if (RequireCredentials("ConflictResolution", userId) is { } denied) return denied;
             try
             {
                 await _LoadBaseUrl();
@@ -183,8 +213,12 @@ namespace ZariBackend
                 string modelPath = Path.Combine(AppContext.BaseDirectory, "models", "zari_rf.tflite");
                 bool localExists = File.Exists(modelPath);
 
-                var resp = await _http.GetAsync($"{_baseUrl}/users/{userId}/model.json");
-                bool hasCloud = resp.IsSuccessStatusCode;
+                var resp = await _http.GetAsync(UserUrl(userId, "model"));
+                // An auth/server error is not "no cloud model": stop instead of
+                // overwriting the cloud copy based on a failed read.
+                if (!resp.IsSuccessStatusCode)
+                    return Fail("ConflictResolution", $"Cloud read failed: HTTP {(int)resp.StatusCode}");
+                bool hasCloud = true;
                 string cloudJson = hasCloud ? await resp.Content.ReadAsStringAsync() : "";
 
                 if (!hasCloud || string.IsNullOrWhiteSpace(cloudJson) || cloudJson == "null")
@@ -244,16 +278,19 @@ namespace ZariBackend
         }
 
         /// <summary>Push unsynced app_settings rows to the cloud.</summary>
-        public async Task<SyncStatus> SyncUserData()
+        public async Task<SyncStatus> SyncUserData(string userId)
         {
+            if (RequireCredentials("SyncUserData", userId) is { } denied) return denied;
             try
             {
                 await _LoadBaseUrl();
                 var settings = _db.AppSettings.ToList();
 
-                var payload = settings.ToDictionary(s => s.Key, s => (object)s.Value);
-                var resp    = await _http.PutAsJsonAsync(
-                    $"{_baseUrl}/settings.json", payload);
+                // RTDB keys cannot contain . $ # [ ] /
+                var payload = settings.ToDictionary(
+                    s => string.Concat(s.Key.Select(c => ".$#[]/".Contains(c) ? '_' : c)),
+                    s => (object)s.Value);
+                var resp    = await _http.PutAsJsonAsync(UserUrl(userId, "settings"), payload);
 
                 resp.EnsureSuccessStatusCode();
                 Console.WriteLine($"[CloudSync] 🔄 Settings synced ({settings.Count} keys).");

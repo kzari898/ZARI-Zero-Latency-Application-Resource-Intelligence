@@ -20,14 +20,20 @@ try
 {
 
 // ── CLI Command Handling ─────────────────────────────────────
+//   --upload-model <uid> [--token <firebaseIdToken>]
+//   --download-model <uid> [--token <firebaseIdToken>]
+// Without --token, the ZARI_ID_TOKEN env var is used.
 if (args.Length > 0)
 {
+    int tokenIdx = Array.IndexOf(args, "--token");
+    string? cliToken = tokenIdx >= 0 && tokenIdx + 1 < args.Length ? args[tokenIdx + 1] : null;
+
     if (args[0] == "--upload-model" && args.Length > 1)
     {
         string userId = args[1];
         using var dbContext = new ZariContext();
         var cliLocalData = new LocalDataManager(dbContext);
-        var cliCloud = new CloudSyncManager(dbContext, cliLocalData);
+        var cliCloud = new CloudSyncManager(dbContext, cliLocalData, cliToken);
         var status = await cliCloud.UploadModel(userId);
         Environment.Exit(status.Success ? 0 : 1);
     }
@@ -36,7 +42,7 @@ if (args.Length > 0)
         string userId = args[1];
         using var dbContext = new ZariContext();
         var cliLocalData = new LocalDataManager(dbContext);
-        var cliCloud = new CloudSyncManager(dbContext, cliLocalData);
+        var cliCloud = new CloudSyncManager(dbContext, cliLocalData, cliToken);
         var status = await cliCloud.DownloadModel(userId);
         Environment.Exit(status.Success ? 0 : 1);
     }

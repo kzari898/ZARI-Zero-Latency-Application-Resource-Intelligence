@@ -75,3 +75,4 @@ ZariBackend/.vs/
 # graphify output (local knowledge graph)
 graphify-out/
 !functions/.env.example
+!database.rules.json

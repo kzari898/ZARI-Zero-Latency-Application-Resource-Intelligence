@@ -34,6 +34,25 @@ class FirebaseService {
   final FirebaseAuth      _auth = FirebaseAuth.instance;
   final FirebaseFirestore _fs   = FirebaseFirestore.instance;
 
+  /// Realtime Database of the app's Firebase project (zaripro-a7d6a).
+  /// database.rules.json allows users/{uid} only for that signed-in uid.
+  static const String rtdbUrl =
+      'https://zaripro-a7d6a-default-rtdb.firebaseio.com';
+
+  /// Authenticated RTDB URL for [userId]'s model node.
+  /// Returns null when nobody is signed in or [userId] is not the
+  /// signed-in user, since the rules would reject the request anyway.
+  Future<Uri?> _modelUrl(String userId) async {
+    final user = _auth.currentUser;
+    if (user == null || user.uid != userId) {
+      debugPrint('[FirebaseService] Model sync skipped: not signed in as $userId.');
+      return null;
+    }
+    final idToken = await user.getIdToken();
+    if (idToken == null || idToken.isEmpty) return null;
+    return Uri.parse('$rtdbUrl/users/$userId/model.json?auth=$idToken');
+  }
+
   // ── Auth ───────────────────────────────────────────────────
   User? get currentUser => _auth.currentUser;
   Stream<User?> get authStateChanges => _auth.authStateChanges();
@@ -310,10 +329,8 @@ class FirebaseService {
     String? version,
     DateTime? trainedAt,
   }) async {
-    const String baseUrl = "https://zari-f2030-default-rtdb.firebaseio.com";
-    final idToken = await _auth.currentUser?.getIdToken();
-    final authParam = idToken != null && idToken.isNotEmpty ? '?auth=$idToken' : '';
-    final url = Uri.parse('$baseUrl/users/$userId/model.json$authParam');
+    final url = await _modelUrl(userId);
+    if (url == null) return false;
 
     try {
       if (!await modelFile.exists() || !await labelsFile.exists()) {
@@ -356,13 +373,12 @@ class FirebaseService {
   /// Downloads the latest model package from RTDB and saves the .tflite
   /// and labels files into the local user ZARI_Data/models directory.
   Future<bool> downloadLatestModel(String userId) async {
-    const String baseUrl = "https://zari-f2030-default-rtdb.firebaseio.com";
-    final idToken = await _auth.currentUser?.getIdToken();
-    final authParam = idToken != null && idToken.isNotEmpty ? '?auth=$idToken' : '';
-    final url = Uri.parse('$baseUrl/users/$userId/model.json$authParam');
+    final url = await _modelUrl(userId);
+    if (url == null) return false;
 
     try {
-      debugPrint('[FirebaseService] Fetching model for user $userId from $url...');
+      // Never log the full URL: it carries the ID token.
+      debugPrint('[FirebaseService] Fetching model for user $userId...');
       final response = await http.get(url);
       if (response.statusCode != 200) {
         debugPrint('[FirebaseService] Failed to fetch model: HTTP ${response.statusCode}');
@@ -438,8 +454,13 @@ class FirebaseService {
   /// 3. If both exist: compare Accuracy first. The model with higher accuracy wins.
   ///    If accuracies are equal (within 0.001), compare trained_at timestamp (newer wins).
   Future<ModelSyncResult> syncModelWithConflictResolution(String userId) async {
-    const String baseUrl = "https://zari-f2030-default-rtdb.firebaseio.com";
-    final url = Uri.parse('$baseUrl/users/$userId/model.json');
+    final url = await _modelUrl(userId);
+    if (url == null) {
+      return const ModelSyncResult(
+        action: ModelSyncAction.failed,
+        message: 'Sign in to sync your model.',
+      );
+    }
 
     try {
       final modelsDir = await _resolveModelsDirectory();
