@@ -20,6 +20,9 @@ Users must use a real email: when someone enters an email it has to be verified 
 ## Outcome
 Fake domains, typos and throw-away inboxes are stopped before an account is made; every account must click the emailed link before it can use the app. A single mailbox's existence cannot be checked without sending (providers hide it); the verification link is that proof.
 
+- Pushed: secret scan of main..branch clean; `improve/security-ml-reliability` fast-forwarded into main (c1e8873..0dfb091) and pushed to origin. functions/.env still on disk (untracked). CI status not checked (gh CLI not installed).
+
 ## Follow-ups
+- User: check the first CI run on GitHub (Actions tab).
 - User: real-inbox test (sign up, restart app before clicking link -> should land on sign-in with resend).
 - Unverified accounts that never click stay in Firebase Auth (cleanup needs Admin SDK / Blaze, or manual delete in console).
