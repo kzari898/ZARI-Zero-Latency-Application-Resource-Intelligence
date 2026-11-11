@@ -57,8 +57,8 @@ class ContextCollectorService {
 
   final Battery _battery = Battery();
 
-  /// How often to snapshot (default 5 minutes).
-  static const Duration _defaultInterval = Duration(minutes: 5);
+  /// How often to snapshot (3 minutes).
+  static const Duration _defaultInterval = Duration(minutes: 3);
 
   // ── Public API ─────────────────────────────────────────────
 
@@ -91,6 +91,16 @@ class ContextCollectorService {
   Future<void> captureTrigger(String triggerType) async {
     debugPrint('[Collector] ⚡ Instantaneous trigger snapshot: $triggerType');
     await _takeSnapshot();
+  }
+
+  /// Forcibly captures a fresh live context snapshot right now (used by "CAPTURE NOW" button).
+  Future<ContextSnapshot?> captureNow({String? userId}) async {
+    final effectiveUid = (userId != null && userId.isNotEmpty)
+        ? userId
+        : (_userId ?? 'local_user');
+    _userId = effectiveUid;
+    debugPrint('[Collector] 📸 Manual Capture Now requested for user=$effectiveUid');
+    return await _takeSnapshot();
   }
 
   /// Reads snapshots from SQLite, and falls back to reading the shared CSV if SQLite is empty
@@ -136,9 +146,9 @@ class ContextCollectorService {
   }
 
   // ── Core snapshot cycle ────────────────────────────────────
-  Future<void> _takeSnapshot() async {
+  Future<ContextSnapshot?> _takeSnapshot() async {
     final uid = _userId;
-    if (uid == null || uid.isEmpty) return;
+    if (uid == null || uid.isEmpty) return null;
 
     try {
       final now = DateTime.now();
@@ -251,8 +261,10 @@ class ContextCollectorService {
         'wifi=${wifi.ssid} bt=${bt.deviceCount} '
         'ram=${ramPct.toStringAsFixed(1)}% apps=${processes.length}',
       );
+      return snapshot;
     } catch (e, st) {
       debugPrint('[Collector] Error taking snapshot: $e\n$st');
+      return null;
     }
   }
 

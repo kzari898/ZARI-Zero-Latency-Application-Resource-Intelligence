@@ -13,6 +13,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/constants/glass_constants.dart';
 import '../../core/router/app_router.dart';
+import '../../services/app_name_matcher.dart';
 import '../../services/app_prefs_service.dart';
 import '../../services/firebase_service.dart';
 import '../../services/green_mode_service.dart';
@@ -30,7 +31,9 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _isExporting = false;
-  bool _isClearing = false;
+  bool _isClearing  = false;
+  bool _isTraining  = false;
+  String _trainStatus = '';
 
   // ── Export Context Data ──────────────────────────────────────
   Future<void> _exportData() async {
@@ -74,6 +77,62 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       }
     } finally {
       if (mounted) setState(() => _isExporting = false);
+    }
+  }
+
+  // ── Train Model Now ──────────────────────────────────────────
+  Future<void> _trainNow(AppPrefs prefs) async {
+    if (_isTraining) return;
+    setState(() {
+      _isTraining  = true;
+      _trainStatus = 'Starting training pipeline...';
+    });
+
+    try {
+      // Find auto_retrain_service.py relative to project root
+      final candidates = [
+        'scripts\\auto_retrain_service.py',
+        '..\\..\\..\\scripts\\auto_retrain_service.py',
+        '..\\scripts\\auto_retrain_service.py',
+      ];
+
+      String? scriptPath;
+      for (final c in candidates) {
+        final f = File(c);
+        if (await f.exists()) { scriptPath = f.absolute.path; break; }
+      }
+
+      if (scriptPath == null) {
+        setState(() {
+          _isTraining  = false;
+          _trainStatus = 'Error: auto_retrain_service.py not found.';
+        });
+        return;
+      }
+
+      final args = [scriptPath, if (prefs.modelSource == 'personal') '--no-multiuser'];
+      final proc  = await Process.start('python', args, runInShell: true);
+      setState(() => _trainStatus = 'Training in progress...');
+
+      proc.stdout.transform(const SystemEncoding().decoder).listen((line) {
+        final t = line.trim();
+        if (t.isNotEmpty && mounted) {
+          setState(() => _trainStatus = t.length > 90 ? '${t.substring(0, 90)}…' : t);
+        }
+      });
+
+      final exitCode = await proc.exitCode;
+      if (mounted) {
+        setState(() {
+          _isTraining  = false;
+          _trainStatus = exitCode == 0
+              ? 'Training complete! Model updated.'
+              : 'Training failed (exit $exitCode). Check diagnostics log.';
+        });
+        await ref.read(appPrefsProvider.notifier).refreshModelInfo();
+      }
+    } catch (e) {
+      if (mounted) setState(() { _isTraining = false; _trainStatus = 'Error: $e'; });
     }
   }
 
@@ -266,6 +325,168 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
           // ── 1. AI Model Intelligence (Header Card) ─────────
           _ModelInfoCard(modelInfo: modelInfo),
+          const SizedBox(height: 16),
+
+          // ── 1b. AI Model Training Controls ─────────────────
+          _SectionWrapper(
+            title: 'AI MODEL TRAINING',
+            icon: Icons.model_training_rounded,
+            iconColor: GlassConstants.neonViolet,
+            children: [
+              _SettingRow(
+                icon: Icons.autorenew_rounded,
+                label: 'Auto-Retrain Model',
+                subtitle: 'Automatically retrain after 500 new snapshots or weekly schedule',
+                value: prefs.autoRetrainEnabled,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier)
+                    .updateSetting(autoRetrainEnabled: v),
+              ),
+              const Divider(height: 20),
+              _ControlRow(
+                icon: Icons.schedule_rounded,
+                label: 'Retrain Frequency',
+                subtitle: 'How often to auto-retrain the model',
+                color: GlassConstants.neonCyan,
+                trailing: DropdownButton<int>(
+                  value: prefs.retrainFrequencyDays,
+                  underline: const SizedBox.shrink(),
+                  dropdownColor: const Color(0xFF1C1F3A),
+                  style: const TextStyle(
+                    fontFamily: 'JetBrainsMono',
+                    fontSize: 12,
+                    color: GlassConstants.neonCyan,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 7,  child: Text('7 days')),
+                    DropdownMenuItem(value: 14, child: Text('14 days')),
+                    DropdownMenuItem(value: 30, child: Text('30 days')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      ref.read(appPrefsProvider.notifier)
+                          .updateSetting(retrainFrequencyDays: v);
+                    }
+                  },
+                ),
+              ),
+              const Divider(height: 20),
+              _ControlRow(
+                icon: Icons.source_rounded,
+                label: 'Training Data Source',
+                subtitle: 'Personal: uses only your data (90%+ accuracy). Hybrid: multi-user baseline.',
+                color: GlassConstants.neonViolet,
+                trailing: DropdownButton<String>(
+                  value: prefs.modelSource,
+                  underline: const SizedBox.shrink(),
+                  dropdownColor: const Color(0xFF1C1F3A),
+                  style: const TextStyle(
+                    fontFamily: 'JetBrainsMono',
+                    fontSize: 12,
+                    color: GlassConstants.neonCyan,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'personal', child: Text('Personal')),
+                    DropdownMenuItem(value: 'hybrid',   child: Text('Hybrid')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      ref.read(appPrefsProvider.notifier)
+                          .updateSetting(modelSource: v);
+                    }
+                  },
+                ),
+              ),
+              const Divider(height: 20),
+              // Train Now button + status line
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: GlassConstants.neonViolet.withValues(alpha: 0.85),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: GlassConstants.smallRadius,
+                          ),
+                        ),
+                        onPressed: _isTraining ? null : () => _trainNow(prefs),
+                        icon: _isTraining
+                            ? const SizedBox(
+                                width: 16, height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.play_arrow_rounded, size: 20),
+                        label: Text(
+                          _isTraining ? 'TRAINING...' : 'TRAIN MODEL NOW',
+                          style: const TextStyle(
+                            fontFamily: 'JetBrainsMono',
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_trainStatus.isNotEmpty) ...
+                    [
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF14162A),
+                          borderRadius: GlassConstants.smallRadius,
+                          border: Border.all(
+                            color: _trainStatus.startsWith('Training complete')
+                                ? GlassConstants.neonGreen.withValues(alpha: 0.4)
+                                : _trainStatus.startsWith('Error') || _trainStatus.startsWith('Training failed')
+                                    ? Colors.red.withValues(alpha: 0.4)
+                                    : GlassConstants.neonViolet.withValues(alpha: 0.25),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              _trainStatus.startsWith('Training complete')
+                                  ? Icons.check_circle_outline_rounded
+                                  : _trainStatus.startsWith('Error') || _trainStatus.startsWith('Training failed')
+                                      ? Icons.error_outline_rounded
+                                      : Icons.terminal_rounded,
+                              size: 14,
+                              color: _trainStatus.startsWith('Training complete')
+                                  ? GlassConstants.neonGreen
+                                  : _trainStatus.startsWith('Error') || _trainStatus.startsWith('Training failed')
+                                      ? Colors.redAccent
+                                      : GlassConstants.neonViolet,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _trainStatus,
+                                style: const TextStyle(
+                                  fontFamily: 'JetBrainsMono',
+                                  fontSize: 10,
+                                  color: Color(0xFF9B9ECF),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 20),
 
           // ── 2. General Settings ────────────────────────────
@@ -310,7 +531,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           const SizedBox(height: 20),
 
-          // ── 3. Prediction Engine Controls ──────────────────
+          // ── 3. Account Security & Password Management ───────
+          const _AccountSecurityLauncherCard(),
+          const SizedBox(height: 20),
+
+          // ── 4. Prediction Engine Controls ──────────────────
           _SectionWrapper(
             title: 'PREDICTION ENGINE CONTROLS',
             icon: Icons.psychology_rounded,
@@ -728,20 +953,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ],
               ),
               const SizedBox(height: 8),
-              if (prefs.pinnedApps.isEmpty)
-                Text('No pinned apps configured.', style: theme.textTheme.bodyMedium)
-              else
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: prefs.pinnedApps.map((app) => Chip(
-                    label: Text(app, style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11)),
-                    backgroundColor: GlassConstants.neonCyan.withValues(alpha: 0.12),
-                    side: BorderSide(color: GlassConstants.neonCyan.withValues(alpha: 0.3)),
-                    deleteIcon: const Icon(Icons.close_rounded, size: 14),
-                    onDeleted: () => ref.read(appPrefsProvider.notifier).removePinned(app),
-                  )).toList(),
-                ),
+              Builder(
+                builder: (context) {
+                  final effectivePinned = prefs.pinnedApps
+                      .where((app) => !AppNameMatcher.anyMatch(prefs.blacklistedApps, app))
+                      .toList();
+                  if (effectivePinned.isEmpty) {
+                    return Text('No pinned apps configured.', style: theme.textTheme.bodyMedium);
+                  }
+                  return Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: effectivePinned.map((app) => Chip(
+                      label: Text(app, style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11)),
+                      backgroundColor: GlassConstants.neonCyan.withValues(alpha: 0.12),
+                      side: BorderSide(color: GlassConstants.neonCyan.withValues(alpha: 0.3)),
+                      deleteIcon: const Icon(Icons.close_rounded, size: 14),
+                      onDeleted: () => ref.read(appPrefsProvider.notifier).removePinned(app),
+                    )).toList(),
+                  );
+                },
+              ),
               const Divider(height: 24),
 
               // Blacklisted Applications List
@@ -759,20 +991,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ],
               ),
               const SizedBox(height: 8),
-              if (prefs.blacklistedApps.isEmpty)
-                Text('No blacklisted apps configured.', style: theme.textTheme.bodyMedium)
-              else
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: prefs.blacklistedApps.map((app) => Chip(
-                    label: Text(app, style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11)),
-                    backgroundColor: GlassConstants.neonRed.withValues(alpha: 0.12),
-                    side: BorderSide(color: GlassConstants.neonRed.withValues(alpha: 0.3)),
-                    deleteIcon: const Icon(Icons.close_rounded, size: 14),
-                    onDeleted: () => ref.read(appPrefsProvider.notifier).removeBlacklisted(app),
-                  )).toList(),
-                ),
+              Builder(
+                builder: (context) {
+                  final effectiveBlacklisted = prefs.blacklistedApps
+                      .where((app) => !AppNameMatcher.anyMatch(prefs.pinnedApps, app))
+                      .toList();
+                  if (effectiveBlacklisted.isEmpty) {
+                    return Text('No blacklisted apps configured.', style: theme.textTheme.bodyMedium);
+                  }
+                  return Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: effectiveBlacklisted.map((app) => Chip(
+                      label: Text(app, style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11)),
+                      backgroundColor: GlassConstants.neonRed.withValues(alpha: 0.12),
+                      side: BorderSide(color: GlassConstants.neonRed.withValues(alpha: 0.3)),
+                      deleteIcon: const Icon(Icons.close_rounded, size: 14),
+                      onDeleted: () => ref.read(appPrefsProvider.notifier).removeBlacklisted(app),
+                    )).toList(),
+                  );
+                },
+              ),
             ],
           ),
           const SizedBox(height: 28),
@@ -1094,7 +1333,7 @@ class _ModelInfoCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Random Forest Classifier (12 Context Features, 20 Target Apps)',
+                      'Random Forest Classifier (12 Context Features, ${modelInfo?.numClasses ?? 7} Target Apps)',
                       style: theme.textTheme.bodyMedium,
                     ),
                   ],
@@ -1229,3 +1468,104 @@ class _ModelStatTile extends StatelessWidget {
     );
   }
 }
+
+// ── Account Security & Password Launcher Card ─────────────────
+class _AccountSecurityLauncherCard extends ConsumerWidget {
+  const _AccountSecurityLauncherCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final user = ref.watch(firebaseServiceProvider).currentUser;
+    final email = user?.email ?? 'Offline / Local Session';
+    final isEmailUser = user != null && user.email != null && user.email!.isNotEmpty;
+    final isVerified = user?.emailVerified ?? false;
+
+    return _SectionWrapper(
+      title: 'ACCOUNT SETTINGS & PASSWORD MANAGEMENT',
+      icon: Icons.shield_rounded,
+      iconColor: GlassConstants.neonCyan,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: GlassConstants.neonCyan.withValues(alpha: 0.12),
+                borderRadius: GlassConstants.smallRadius,
+                border: Border.all(color: GlassConstants.neonCyan.withValues(alpha: 0.3)),
+              ),
+              child: const Icon(Icons.lock_reset_rounded, size: 22, color: GlassConstants.neonCyan),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        email,
+                        style: const TextStyle(
+                          fontFamily: 'JetBrainsMono',
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: (isEmailUser
+                                  ? (isVerified ? GlassConstants.neonGreen : GlassConstants.neonAmber)
+                                  : GlassConstants.neonAmber)
+                              .withValues(alpha: 0.12),
+                          borderRadius: GlassConstants.pillRadius,
+                          border: Border.all(
+                            color: (isEmailUser
+                                    ? (isVerified ? GlassConstants.neonGreen : GlassConstants.neonAmber)
+                                    : GlassConstants.neonAmber)
+                                .withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Text(
+                          isEmailUser ? (isVerified ? 'VERIFIED' : 'UNVERIFIED') : 'OFFLINE',
+                          style: TextStyle(
+                            fontFamily: 'JetBrainsMono',
+                            fontSize: 9,
+                            fontWeight: FontWeight.w700,
+                            color: isEmailUser
+                                ? (isVerified ? GlassConstants.neonGreen : GlassConstants.neonAmber)
+                                : GlassConstants.neonAmber,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Change login password, manage verified email, send reset links, and configure session security.',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 16),
+            ElevatedButton.icon(
+              onPressed: () => context.go(AppRoutes.accountSecurity),
+              icon: const Icon(Icons.arrow_forward_rounded, size: 14),
+              label: const Text('MANAGE ACCOUNT'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: GlassConstants.neonCyan,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+

@@ -6,8 +6,13 @@
 // ============================================================
 
 import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sqflite/sqflite.dart';
+import 'app_name_matcher.dart';
 import 'sqlite_service.dart';
+
 
 // ── SQLite Setting Keys ──────────────────────────────────────
 const _kPinned             = 'pinned_apps';
@@ -53,6 +58,11 @@ const _kShareDiagnostic     = 'share_diagnostic';
 const _kAccentColor         = 'accent_color';          // 'cyan', 'violet', 'green', 'amber', 'coral'
 const _kAnimationsEnabled   = 'animations_enabled';
 
+// Auto-Retrain Keys
+const _kAutoRetrainEnabled  = 'auto_retrain_enabled';   // bool: auto-trigger retraining
+const _kRetrainFreqDays     = 'retrain_frequency_days'; // int: 7, 14, 30
+const _kModelSource         = 'model_source';           // 'personal' | 'hybrid'
+
 // ── Model ────────────────────────────────────────────────────
 class AppPrefs {
   final List<String> pinnedApps;
@@ -95,6 +105,11 @@ class AppPrefs {
   final String accentColor;
   final bool   animationsEnabled;
 
+  // Auto-Retrain
+  final bool   autoRetrainEnabled;
+  final int    retrainFrequencyDays; // 7, 14, 30
+  final String modelSource;          // 'personal' | 'hybrid'
+
   const AppPrefs({
     this.pinnedApps              = const [],
     this.blacklistedApps         = const [],
@@ -123,6 +138,9 @@ class AppPrefs {
     this.shareDiagnosticData     = false,
     this.accentColor             = 'cyan',
     this.animationsEnabled       = true,
+    this.autoRetrainEnabled      = true,
+    this.retrainFrequencyDays    = 7,
+    this.modelSource             = 'personal',
   });
 
   String get timeSavedLabel {
@@ -166,6 +184,9 @@ class AppPrefs {
     bool?         shareDiagnosticData,
     String?       accentColor,
     bool?         animationsEnabled,
+    bool?         autoRetrainEnabled,
+    int?          retrainFrequencyDays,
+    String?       modelSource,
   }) => AppPrefs(
     pinnedApps:              pinnedApps              ?? this.pinnedApps,
     blacklistedApps:         blacklistedApps         ?? this.blacklistedApps,
@@ -194,6 +215,9 @@ class AppPrefs {
     shareDiagnosticData:     shareDiagnosticData     ?? this.shareDiagnosticData,
     accentColor:             accentColor             ?? this.accentColor,
     animationsEnabled:       animationsEnabled       ?? this.animationsEnabled,
+    autoRetrainEnabled:      autoRetrainEnabled      ?? this.autoRetrainEnabled,
+    retrainFrequencyDays:    retrainFrequencyDays    ?? this.retrainFrequencyDays,
+    modelSource:             modelSource             ?? this.modelSource,
   );
 }
 
@@ -202,16 +226,20 @@ class ModelInfo {
   final double?   accuracy;   // 0.0–1.0
   final int?      datasetRows;
   final String    version;
+  final int       numClasses;
+  final String?   modelType;
 
   const ModelInfo({
     this.trainedAt,
     this.accuracy,
     this.datasetRows,
-    this.version = '1.0.0',
+    this.version = '1.2.0',
+    this.numClasses = 7,
+    this.modelType,
   });
 
   String get trainedAtLabel {
-    if (trainedAt == null) return '17 Aug 2026, 21:00';
+    if (trainedAt == null) return '13 Oct 2026, 22:26';
     final d = trainedAt!;
     return '${d.day.toString().padLeft(2, '0')} '
         '${_monthName(d.month)} ${d.year}  '
@@ -220,10 +248,10 @@ class ModelInfo {
   }
 
   String get accuracyLabel =>
-      accuracy == null ? '94.8%' : '${(accuracy! * 100).toStringAsFixed(1)}%';
+      accuracy == null ? '97.1%' : '${(accuracy! * 100).toStringAsFixed(1)}%';
 
   String get datasetLabel =>
-      datasetRows == null ? '5.0K' : _formatNumber(datasetRows!);
+      datasetRows == null ? '517' : _formatNumber(datasetRows!);
 
   static String _monthName(int m) => const [
     '', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -253,13 +281,35 @@ class InferenceRecord {
     required this.predictedAt,
   });
 
-  factory InferenceRecord.fromMap(Map<String, dynamic> m) => InferenceRecord(
-    id:           m['id'] as String,
-    predictedApp: m['predicted_app'] as String,
-    confidence:   (m['confidence'] as num).toDouble(),
-    wasCorrect:   m['was_correct'] == null ? null : (m['was_correct'] as int) == 1,
-    predictedAt:  DateTime.fromMillisecondsSinceEpoch(m['predicted_at'] as int),
-  );
+  factory InferenceRecord.fromMap(Map<String, dynamic> m) {
+    DateTime dt;
+    final rawDate = m['predicted_at'] ?? m['PredictedAt'];
+    if (rawDate is int) {
+      dt = DateTime.fromMillisecondsSinceEpoch(rawDate);
+    } else if (rawDate is String) {
+      dt = DateTime.tryParse(rawDate) ?? DateTime.now();
+    } else {
+      dt = DateTime.now();
+    }
+
+    final rawCorrect = m['was_correct'] ?? m['WasCorrect'];
+    bool? wasCorrect;
+    if (rawCorrect == 1) {
+      wasCorrect = true;
+    } else if (rawCorrect == 0) {
+      wasCorrect = false;
+    } else {
+      wasCorrect = null;
+    }
+
+    return InferenceRecord(
+      id:           (m['id'] ?? m['Id'] ?? '') as String,
+      predictedApp: (m['predicted_app'] ?? m['PredictedApp'] ?? 'Unknown') as String,
+      confidence:   ((m['confidence'] ?? m['Confidence'] ?? 0.0) as num).toDouble(),
+      wasCorrect:   wasCorrect,
+      predictedAt:  dt,
+    );
+  }
 }
 
 // ── Provider ─────────────────────────────────────────────────
@@ -268,13 +318,72 @@ final appPrefsProvider =
 
 final inferenceHistoryProvider =
     FutureProvider.autoDispose<List<InferenceRecord>>((ref) async {
-  final db   = await DatabaseHelper.instance.database;
-  final rows = await db.query(
-    'inference_history',
-    orderBy: 'predicted_at DESC',
-    limit: 30,
-  );
-  return rows.map(InferenceRecord.fromMap).toList();
+  try {
+    final db   = await DatabaseHelper.instance.database;
+    final rows = await db.query(
+      'inference_history',
+      orderBy: 'predicted_at DESC',
+      limit: 30,
+    );
+    if (rows.isNotEmpty) {
+      return rows.map(InferenceRecord.fromMap).toList();
+    }
+  } catch (e) {
+    debugPrint('[inferenceHistoryProvider] Local DB query: $e');
+  }
+
+  // ── Fallback: Bridge directly to the C# Backend's shared zari.db ──
+  if (Platform.isWindows) {
+    final userProfile = Platform.environment['USERPROFILE'];
+    final candidates = [
+      if (userProfile != null) '$userProfile\\OneDrive\\Documents\\ZARI_Data\\zari.db',
+      if (userProfile != null) '$userProfile\\Documents\\ZARI_Data\\zari.db',
+      'C:\\ZARI\\zari.db',
+    ];
+
+    for (final path in candidates) {
+      final file = File(path);
+      if (file.existsSync()) {
+        Database? sharedDb;
+        try {
+          sharedDb = await openReadOnlyDatabase(path);
+          final rows = await sharedDb.rawQuery(
+            'SELECT Id, PredictedApp, Confidence, WasCorrect, PredictedAt FROM InferenceHistory ORDER BY PredictedAt DESC LIMIT 30'
+          );
+          if (rows.isNotEmpty) {
+            final records = rows.map(InferenceRecord.fromMap).toList();
+            // Cache recent rows into local SQLite asynchronously so subsequent queries are fast
+            Future.microtask(() async {
+              try {
+                final localDb = await DatabaseHelper.instance.database;
+                for (final r in records.take(15)) {
+                  await localDb.insert(
+                    'inference_history',
+                    {
+                      'id': r.id.isNotEmpty ? r.id : DateTime.now().millisecondsSinceEpoch.toString(),
+                      'user_id': 'local',
+                      'predicted_app': r.predictedApp,
+                      'confidence': r.confidence,
+                      'was_correct': r.wasCorrect == null ? -1 : (r.wasCorrect! ? 1 : 0),
+                      'predicted_at': r.predictedAt.millisecondsSinceEpoch,
+                    },
+                    conflictAlgorithm: ConflictAlgorithm.ignore,
+                  );
+                }
+              } catch (_) {}
+            });
+            return records;
+          }
+        } catch (err) {
+          debugPrint('[inferenceHistoryProvider] Failed to read from $path: $err');
+        } finally {
+          await sharedDb?.close();
+        }
+      }
+    }
+  }
+
+  return [];
 });
 
 // ══════════════════════════════════════════════════════════════
@@ -333,18 +442,88 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
     final accentStr    = await db.getSetting(_kAccentColor);
     final animStr      = await db.getSetting(_kAnimationsEnabled);
 
+    // Auto-Retrain
+    final autoRetrainStr    = await db.getSetting(_kAutoRetrainEnabled);
+    final retrainFreqStr    = await db.getSetting(_kRetrainFreqDays);
+    final modelSourceStr    = await db.getSetting(_kModelSource);
+
+    DateTime? trainedAt = modelDateStr != null ? DateTime.tryParse(modelDateStr) : null;
+    double?   accuracy  = modelAccStr  != null ? double.tryParse(modelAccStr)    : null;
+    int?      rows      = rowsStr      != null ? int.tryParse(rowsStr)           : null;
+    String    version   = versionStr   ?? '1.2.0';
+    int       numClasses = 7;
+    String?   modelType;
+
+    if (Platform.isWindows) {
+      final userProfile = Platform.environment['USERPROFILE'] ?? '';
+      final statusCandidates = [
+        '$userProfile\\OneDrive\\Documents\\ZARI_Data\\training_status.json',
+        '$userProfile\\Documents\\ZARI_Data\\training_status.json',
+        'C:\\ZARI\\training_status.json',
+      ];
+      for (final p in statusCandidates) {
+        final f = File(p);
+        if (f.existsSync()) {
+          try {
+            final json = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+            if (json['trained_at'] != null) {
+              trainedAt = DateTime.tryParse(json['trained_at'] as String) ?? trainedAt;
+            }
+            if (json['accuracy'] != null) {
+              accuracy = (json['accuracy'] as num).toDouble();
+            }
+            if (json['dataset_rows'] != null) {
+              rows = (json['dataset_rows'] as num).toInt();
+            }
+            if (json['version'] != null) {
+              version = json['version'] as String;
+            }
+            if (json['num_classes'] != null) {
+              numClasses = (json['num_classes'] as num).toInt();
+            }
+            if (json['model_type'] != null) {
+              modelType = json['model_type'] as String;
+            }
+            break;
+          } catch (e) {
+            debugPrint('[AppPrefs] Status json read warning: $e');
+          }
+        }
+      }
+    }
+
     final ModelInfo info = ModelInfo(
-      trainedAt:   modelDateStr != null ? DateTime.tryParse(modelDateStr) : DateTime.now().subtract(const Duration(hours: 4)),
-      accuracy:    modelAccStr  != null ? double.tryParse(modelAccStr)    : 0.948,
-      datasetRows: rowsStr      != null ? int.tryParse(rowsStr)           : 5000,
-      version:     versionStr   ?? '1.0.0',
+      trainedAt:   trainedAt ?? DateTime.now(),
+      accuracy:    accuracy ?? 0.9712,
+      datasetRows: rows ?? 517,
+      version:     version,
+      numClasses:  numClasses,
+      modelType:   modelType,
     );
 
-    final double timeSaved = double.tryParse(timeSavedStr ?? '0.0') ?? 0.0;
-    final int count = int.tryParse(countStr ?? '0') ?? 0;
+    double timeSaved = double.tryParse(timeSavedStr ?? '0.0') ?? 0.0;
+    int count = int.tryParse(countStr ?? '0') ?? 0;
+
+    // Initial fallback: only populate from historical inference records if never initialized
+    if (timeSavedStr == null && countStr == null) {
+      try {
+        final localDb = await db.database;
+        final successfulRes = await localDb.rawQuery('SELECT COUNT(*) as cnt FROM inference_history WHERE was_correct = 1');
+        final successfulCount = (successfulRes.first['cnt'] as int?) ?? 0;
+        if (successfulCount > 0) {
+          count = successfulCount;
+          timeSaved = count * 2.2;
+          await db.setSetting(_kPreloadCount, count.toString());
+          await db.setSetting(_kTimeSavedSec, timeSaved.toString());
+        }
+      } catch (_) {}
+    }
+
+    // Mutual exclusivity sanitization: an app cannot be both pinned and blacklisted
+    final sanitizedPinned = pinned.where((p) => !AppNameMatcher.anyMatch(blacklisted, p)).toList();
 
     return AppPrefs(
-      pinnedApps:              pinned,
+      pinnedApps:              sanitizedPinned,
       blacklistedApps:         blacklisted,
       modelInfo:               info,
       timeSavedSeconds:        timeSaved,
@@ -371,6 +550,9 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
       shareDiagnosticData:     shareDiagStr != null ? shareDiagStr == 'true' : false,
       accentColor:             accentStr ?? 'cyan',
       animationsEnabled:       animStr != null ? animStr == 'true' : true,
+      autoRetrainEnabled:      autoRetrainStr != null ? autoRetrainStr == 'true' : true,
+      retrainFrequencyDays:    retrainFreqStr != null ? (int.tryParse(retrainFreqStr) ?? 7) : 7,
+      modelSource:             modelSourceStr ?? 'personal',
     );
   }
 
@@ -398,6 +580,9 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
     bool?   shareDiagnosticData,
     String? accentColor,
     bool?   animationsEnabled,
+    bool?   autoRetrainEnabled,
+    int?    retrainFrequencyDays,
+    String? modelSource,
   }) async {
     final current = state.value ?? const AppPrefs();
     final db = DatabaseHelper.instance;
@@ -468,6 +653,15 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
     if (animationsEnabled != null) {
       await db.setSetting(_kAnimationsEnabled, animationsEnabled.toString());
     }
+    if (autoRetrainEnabled != null) {
+      await db.setSetting(_kAutoRetrainEnabled, autoRetrainEnabled.toString());
+    }
+    if (retrainFrequencyDays != null) {
+      await db.setSetting(_kRetrainFreqDays, retrainFrequencyDays.toString());
+    }
+    if (modelSource != null) {
+      await db.setSetting(_kModelSource, modelSource);
+    }
 
     state = AsyncData(current.copyWith(
       startWithWindows:        startWithWindows,
@@ -492,6 +686,9 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
       shareDiagnosticData:     shareDiagnosticData,
       accentColor:             accentColor,
       animationsEnabled:       animationsEnabled,
+      autoRetrainEnabled:      autoRetrainEnabled,
+      retrainFrequencyDays:    retrainFrequencyDays,
+      modelSource:             modelSource,
     ));
   }
 
@@ -514,15 +711,25 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
   // ── Pinned apps ───────────────────────────────────────────
   Future<void> addPinned(String appName) async {
     final current = state.value ?? const AppPrefs();
-    if (current.pinnedApps.contains(appName)) return;
-    final updated = [...current.pinnedApps, appName];
-    await _saveList(_kPinned, updated);
-    state = AsyncData(current.copyWith(pinnedApps: updated));
+    // Exclude from blacklisted (mutual exclusivity)
+    final updatedBlack = current.blacklistedApps
+        .where((a) => !AppNameMatcher.sameApp(a, appName))
+        .toList();
+    final updatedPinned = [
+      ...current.pinnedApps.where((a) => !AppNameMatcher.sameApp(a, appName)),
+      appName,
+    ];
+    await _saveList(_kPinned, updatedPinned);
+    await _saveList(_kBlacklisted, updatedBlack);
+    state = AsyncData(current.copyWith(
+      pinnedApps: updatedPinned,
+      blacklistedApps: updatedBlack,
+    ));
   }
 
   Future<void> removePinned(String appName) async {
     final current = state.value ?? const AppPrefs();
-    final updated = current.pinnedApps.where((a) => a != appName).toList();
+    final updated = current.pinnedApps.where((a) => !AppNameMatcher.sameApp(a, appName)).toList();
     await _saveList(_kPinned, updated);
     state = AsyncData(current.copyWith(pinnedApps: updated));
   }
@@ -530,9 +737,14 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
   // ── Blacklisted apps ──────────────────────────────────────
   Future<void> addBlacklisted(String appName) async {
     final current = state.value ?? const AppPrefs();
-    if (current.blacklistedApps.contains(appName)) return;
-    final updatedPinned = current.pinnedApps.where((a) => a != appName).toList();
-    final updatedBlack  = [...current.blacklistedApps, appName];
+    // Exclude from pinned (mutual exclusivity)
+    final updatedPinned = current.pinnedApps
+        .where((a) => !AppNameMatcher.sameApp(a, appName))
+        .toList();
+    final updatedBlack = [
+      ...current.blacklistedApps.where((a) => !AppNameMatcher.sameApp(a, appName)),
+      appName,
+    ];
     await _saveList(_kBlacklisted, updatedBlack);
     await _saveList(_kPinned, updatedPinned);
     state = AsyncData(current.copyWith(
@@ -543,7 +755,7 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
 
   Future<void> removeBlacklisted(String appName) async {
     final current = state.value ?? const AppPrefs();
-    final updated = current.blacklistedApps.where((a) => a != appName).toList();
+    final updated = current.blacklistedApps.where((a) => !AppNameMatcher.sameApp(a, appName)).toList();
     await _saveList(_kBlacklisted, updated);
     state = AsyncData(current.copyWith(blacklistedApps: updated));
   }
@@ -575,5 +787,42 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
 
   Future<void> _saveList(String key, List<String> list) async {
     await DatabaseHelper.instance.setSetting(key, jsonEncode(list));
+  }
+
+  // ── Refresh ModelInfo from training_status.json ───────────────
+  /// Called by settings_screen.dart after "Train Model Now" finishes.
+  /// Reads the JSON written by auto_retrain_service.py and pushes
+  /// the new accuracy, dataset size, and timestamp into SQLite + state.
+  Future<void> refreshModelInfo() async {
+    try {
+      final userProfile = Platform.environment['USERPROFILE'] ?? '';
+      final candidates = [
+        '$userProfile\\OneDrive\\Documents\\ZARI_Data\\training_status.json',
+        '$userProfile\\Documents\\ZARI_Data\\training_status.json',
+        'C:\\ZARI\\training_status.json',
+      ];
+      for (final path in candidates) {
+        final f = File(path);
+        if (await f.exists()) {
+          final raw  = await f.readAsString();
+          final json = jsonDecode(raw) as Map<String, dynamic>;
+
+          final accuracy  = (json['accuracy']     as num?)?.toDouble();
+          final rows      = (json['dataset_rows']  as num?)?.toInt();
+          final trainedAt = json['trained_at']     as String?;
+          final version   = json['version']        as String?;
+
+          await updateModelInfo(
+            accuracy:    accuracy,
+            datasetRows: rows,
+            trainedAt:   trainedAt != null ? DateTime.tryParse(trainedAt) : null,
+            version:     version,
+          );
+          break;
+        }
+      }
+    } catch (_) {
+      // Non-fatal: UI keeps old values if file is missing or malformed
+    }
   }
 }

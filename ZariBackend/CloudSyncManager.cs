@@ -24,7 +24,7 @@ namespace ZariBackend
         // Base URL for your Firebase project REST API or custom backend.
         // Override via the "cloud_sync_url" app_setting at runtime.
         private const string DefaultBaseUrl =
-            "https://zari-9f575-default-rtdb.firebaseio.com";
+            "https://zaripro-a7d6a-default-rtdb.firebaseio.com";
 
         private readonly ZariContext  _db;
         private readonly HttpClient   _http;

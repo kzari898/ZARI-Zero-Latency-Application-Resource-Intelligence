@@ -16,7 +16,7 @@ async function sendOfficialResetEmail(targetEmail) {
   ).tokens;
 
   // 1. Request official Firebase Auth oobCode
-  const res = await fetch('https://identitytoolkit.googleapis.com/v1/projects/zari-9f575/accounts:sendOobCode', {
+  const res = await fetch('https://identitytoolkit.googleapis.com/v1/projects/zaripro-a7d6a/accounts:sendOobCode', {
     method: 'POST',
     headers: {
       'Authorization': 'Bearer ' + tokenData.access_token,
@@ -35,7 +35,7 @@ async function sendOfficialResetEmail(targetEmail) {
   }
 
   const oobCode = data.oobCode;
-  const webResetUrl = `https://zari-9f575.web.app/reset-password.html?email=${encodeURIComponent(recipient)}&oobCode=${encodeURIComponent(oobCode)}`;
+  const webResetUrl = `https://zaripro-a7d6a.web.app/reset-password.html?email=${encodeURIComponent(recipient)}&oobCode=${encodeURIComponent(oobCode)}`;
   const directFirebaseUrl = data.oobLink;
 
   console.log(`[ZARI Reset Generator] oobCode generated successfully!`);

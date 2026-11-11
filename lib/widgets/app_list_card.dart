@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/constants/glass_constants.dart';
+import '../services/app_name_matcher.dart';
 import '../services/installed_apps_service.dart';
 
 class AppListCard extends ConsumerStatefulWidget {
@@ -13,6 +14,7 @@ class AppListCard extends ConsumerStatefulWidget {
   final IconData icon;
   final Color color;
   final List<String> apps;
+  final List<String> excludedApps;
   final Future<void> Function(String) onAdd;
   final Future<void> Function(String) onRemove;
 
@@ -23,6 +25,7 @@ class AppListCard extends ConsumerStatefulWidget {
     required this.icon,
     required this.color,
     required this.apps,
+    this.excludedApps = const [],
     required this.onAdd,
     required this.onRemove,
   });
@@ -112,6 +115,9 @@ class _AppListCardState extends ConsumerState<AppListCard> {
     final isDark = theme.brightness == Brightness.dark;
     final c = widget.color;
     final installedAppsAsync = ref.watch(installedAppsProvider);
+    final effectiveApps = widget.apps
+        .where((app) => !AppNameMatcher.anyMatch(widget.excludedApps, app))
+        .toList();
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -299,10 +305,10 @@ class _AppListCardState extends ConsumerState<AppListCard> {
                       ),
                     ),
                     data: (allApps) {
-                      // Filter out apps already present in widget.apps
+                      // Filter out apps already present in widget.apps or in widget.excludedApps (mutual exclusivity)
                       final available = allApps.where((app) {
-                        final notInList = !widget.apps.contains(app);
-                        if (!notInList) return false;
+                        if (AppNameMatcher.anyMatch(widget.apps, app)) return false;
+                        if (AppNameMatcher.anyMatch(widget.excludedApps, app)) return false;
                         if (_searchQuery.isEmpty) return true;
                         return app
                             .toLowerCase()
@@ -420,7 +426,7 @@ class _AppListCardState extends ConsumerState<AppListCard> {
           ],
 
           // ── Empty state when no apps in list ─────────────────
-          if (widget.apps.isEmpty && !_adding) ...[
+          if (effectiveApps.isEmpty && !_adding) ...[
             const SizedBox(height: 16),
             Center(
               child: Text(
@@ -435,12 +441,12 @@ class _AppListCardState extends ConsumerState<AppListCard> {
           ],
 
           // ── Active Chips List ────────────────────────────────
-          if (widget.apps.isNotEmpty) ...[
+          if (effectiveApps.isNotEmpty) ...[
             const SizedBox(height: 14),
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: widget.apps.map((app) {
+              children: effectiveApps.map((app) {
                 final icon = _getAppIcon(app);
                 return AnimatedContainer(
                   duration: const Duration(milliseconds: 200),

@@ -10,7 +10,7 @@ async function checkUsers() {
   const accessToken = data.tokens.access_token;
 
   console.log('[ZARI Diagnostic] Fetching registered users from Firebase Auth...');
-  const res = await fetch('https://identitytoolkit.googleapis.com/v1/projects/zari-9f575/accounts:batchGet', {
+  const res = await fetch('https://identitytoolkit.googleapis.com/v1/projects/zaripro-a7d6a/accounts:batchGet', {
     method: 'GET',
     headers: {
       'Authorization': 'Bearer ' + accessToken,
@@ -18,7 +18,7 @@ async function checkUsers() {
   });
 
   // Alternative endpoint to query users
-  const res2 = await fetch('https://identitytoolkit.googleapis.com/v1/projects/zari-9f575/accounts', {
+  const res2 = await fetch('https://identitytoolkit.googleapis.com/v1/projects/zaripro-a7d6a/accounts', {
     method: 'GET',
     headers: {
       'Authorization': 'Bearer ' + accessToken,

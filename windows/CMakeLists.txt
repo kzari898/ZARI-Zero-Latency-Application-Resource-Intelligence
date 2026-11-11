@@ -106,3 +106,9 @@ install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
 install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release
   COMPONENT Runtime)
+
+# Bundle the TensorFlow Lite C runtime if present (place it at <project>/blobs/).
+set(TFLITE_DLL "${CMAKE_CURRENT_SOURCE_DIR}/../blobs/libtensorflowlite_c-win.dll")
+if(EXISTS "${TFLITE_DLL}")
+  install(FILES "${TFLITE_DLL}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}/blobs" COMPONENT Runtime)
+endif()

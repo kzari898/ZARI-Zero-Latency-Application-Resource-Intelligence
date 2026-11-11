@@ -9,7 +9,7 @@ async function checkFirestore() {
   const data = JSON.parse(fs.readFileSync(configFile, 'utf8'));
   const accessToken = data.tokens.access_token;
 
-  const res = await fetch('https://firestore.googleapis.com/v1/projects/zari-9f575/databases/(default)/documents/password_resets', {
+  const res = await fetch('https://firestore.googleapis.com/v1/projects/zaripro-a7d6a/databases/(default)/documents/password_resets', {
     method: 'GET',
     headers: {
       'Authorization': 'Bearer ' + accessToken,

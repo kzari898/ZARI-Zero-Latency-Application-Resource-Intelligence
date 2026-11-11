@@ -4,6 +4,7 @@
 //  sparkline, activity timeline, pinned/blacklist apps, accuracy chart.
 // ============================================================
 
+import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -82,7 +83,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
               padding: const EdgeInsets.fromLTRB(32, 20, 32, 0),
               sliver: SliverToBoxAdapter(
                 child: SizedBox(
-                  height: 560,
+                  height: 600,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -125,6 +126,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                         icon: Icons.push_pin_rounded,
                         color: GlassConstants.neonGreen,
                         apps: p.pinnedApps,
+                        excludedApps: p.blacklistedApps,
                         onAdd:    (a) => ref.read(appPrefsProvider.notifier).addPinned(a),
                         onRemove: (a) => ref.read(appPrefsProvider.notifier).removePinned(a),
                       )),
@@ -135,6 +137,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                         icon: Icons.block_rounded,
                         color: GlassConstants.neonRed,
                         apps: p.blacklistedApps,
+                        excludedApps: p.pinnedApps,
                         onAdd:    (a) => ref.read(appPrefsProvider.notifier).addBlacklisted(a),
                         onRemove: (a) => ref.read(appPrefsProvider.notifier).removeBlacklisted(a),
                       )),
@@ -151,7 +154,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                   loading: () => const SizedBox(height: 80,
                     child: Center(child: CircularProgressIndicator(color: GlassConstants.neonViolet, strokeWidth: 2))),
                   error:   (_, __) => const SizedBox.shrink(),
-                  data: (records) => AccuracyChartCard(records: records),
+                  data: (records) {
+                    String norm(String s) {
+                      var n = s.trim().toLowerCase();
+                      if (n.endsWith('.exe')) n = n.substring(0, n.length - 4);
+                      return n.trim();
+                    }
+                    final blocked = (prefs.value?.blacklistedApps ?? [])
+                        .map(norm)
+                        .toSet();
+                    return AccuracyChartCard(
+                      records: records
+                          .where((r) => !blocked.contains(norm(r.predictedApp)))
+                          .toList(),
+                    );
+                  },
                 ),
               ),
             ),
@@ -443,7 +460,7 @@ class _RamGaugeCard extends StatelessWidget {
         : GlassConstants.neonViolet;
 
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF14162A) : Colors.white,
         borderRadius: GlassConstants.largeRadius,
@@ -456,32 +473,32 @@ class _RamGaugeCard extends StatelessWidget {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(7),
                 decoration: BoxDecoration(
                   color: gaugeColor.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(9),
                 ),
-                child: Icon(Icons.memory_rounded, color: gaugeColor, size: 18),
+                child: Icon(Icons.memory_rounded, color: gaugeColor, size: 16),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('RAM UTILISATION', style: theme.textTheme.labelSmall),
-                Text('Live monitor', style: theme.textTheme.bodyMedium?.copyWith(fontSize: 11)),
+                Text('Live monitor', style: theme.textTheme.bodyMedium?.copyWith(fontSize: 10)),
               ]),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
           Center(
             child: CircularPercentIndicator(
-              radius: 95,
-              lineWidth: 14,
+              radius: 78,
+              lineWidth: 12,
               percent: (pct / 100).clamp(0.0, 1.0),
               center: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text('${pct.toStringAsFixed(1)}%',
                       style: TextStyle(
-                        fontFamily: 'JetBrainsMono', fontSize: 26,
+                        fontFamily: 'JetBrainsMono', fontSize: 23,
                         fontWeight: FontWeight.w800, color: gaugeColor,
                       )),
                   Text('IN USE', style: theme.textTheme.labelSmall?.copyWith(fontSize: 9)),
@@ -493,12 +510,12 @@ class _RamGaugeCard extends StatelessWidget {
               animation: true, animationDuration: 800,
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
           if (ram != null) ...[
             _RamBar(label: 'Used',      value: ram.usedGb,      total: ram.totalGb, color: gaugeColor),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             _RamBar(label: 'Available', value: ram.availableGb, total: ram.totalGb, color: GlassConstants.neonGreen),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             _RamBar(label: 'Total',     value: ram.totalGb,     total: ram.totalGb, color: GlassConstants.neonCyan),
           ],
         ],
@@ -540,7 +557,7 @@ class _RamBar extends StatelessWidget {
   }
 }
 
-// ── Sparkline ─────────────────────────────────────────────────
+// ── Dynamic Hardware RAM Performance Graph ─────────────────────
 class _SparklineCard extends StatelessWidget {
   final List<double> history;
   const _SparklineCard({required this.history});
@@ -550,58 +567,147 @@ class _SparklineCard extends StatelessWidget {
     if (history.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final spots = List.generate(history.length,
-            (i) => FlSpot(i.toDouble(), history[i]));
+
+    final minVal = history.reduce(math.min);
+    final maxVal = history.reduce(math.max);
+    final current = history.last;
+
+    // Auto-scale Y-axis dynamically around active values (no flat lines!)
+    final range = maxVal - minVal;
+    final pad = range < 3.0 ? 2.5 : (range * 0.25);
+    final calcMinY = math.max(0.0, (minVal - pad).floorToDouble());
+    final calcMaxY = math.min(100.0, (maxVal + pad).ceilToDouble());
+
+    final spots = List.generate(
+      history.length,
+      (i) => FlSpot(i.toDouble(), history[i]),
+    );
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF14162A) : Colors.white,
         borderRadius: GlassConstants.defaultRadius,
-        border: Border.all(color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak, width: 1.5),
+        border: Border.all(
+          color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+          width: 1.5,
+        ),
         boxShadow: GlassConstants.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: [
-            const Icon(Icons.show_chart_rounded, size: 14, color: GlassConstants.neonViolet),
-            const SizedBox(width: 8),
-            Text('RAM TREND', style: theme.textTheme.labelSmall),
-            const Spacer(),
-            Text('${history.length} samples',
-                style: TextStyle(fontFamily: 'JetBrainsMono',
-                    fontSize: 9, color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted)),
-          ]),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 70,
-            child: LineChart(LineChartData(
-              gridData: const FlGridData(show: false),
-              titlesData: const FlTitlesData(show: false),
-              borderData: FlBorderData(show: false),
-              minY: 0, maxY: 100,
-              lineBarsData: [
-                LineChartBarData(
-                  spots: spots, isCurved: true,
-                  gradient: const LinearGradient(
-                    colors: [GlassConstants.neonViolet, GlassConstants.neonCyan],
-                  ),
-                  barWidth: 2.5,
-                  dotData: const FlDotData(show: false),
-                  belowBarData: BarAreaData(
-                    show: true,
-                    gradient: LinearGradient(
-                      colors: [
-                        GlassConstants.neonViolet.withValues(alpha: 0.15),
-                        GlassConstants.neonCyan.withValues(alpha: 0.03),
-                      ],
-                      begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                    ),
+          Row(
+            children: [
+              const Icon(Icons.show_chart_rounded, size: 16, color: GlassConstants.neonCyan),
+              const SizedBox(width: 8),
+              Text('RAM TREND (LIVE)', style: theme.textTheme.labelSmall),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: GlassConstants.neonCyan.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  '${current.toStringAsFixed(1)}%',
+                  style: const TextStyle(
+                    fontFamily: 'JetBrainsMono',
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: GlassConstants.neonCyan,
                   ),
                 ),
-              ],
-            )),
+              ),
+              const Spacer(),
+              Text(
+                'MIN: ${minVal.toStringAsFixed(1)}%  MAX: ${maxVal.toStringAsFixed(1)}%',
+                style: TextStyle(
+                  fontFamily: 'JetBrainsMono',
+                  fontSize: 9,
+                  color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 85,
+            child: LineChart(
+              LineChartData(
+                minY: calcMinY,
+                maxY: calcMaxY,
+                gridData: FlGridData(
+                  show: true,
+                  drawVerticalLine: false,
+                  horizontalInterval: math.max(1.0, (calcMaxY - calcMinY) / 3),
+                  getDrawingHorizontalLine: (_) => FlLine(
+                    color: isDark
+                        ? const Color(0xFF2A2D4A).withValues(alpha: 0.5)
+                        : GlassConstants.borderWeak,
+                    strokeWidth: 1,
+                    dashArray: [4, 4],
+                  ),
+                ),
+                titlesData: FlTitlesData(
+                  show: true,
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 32,
+                      interval: math.max(1.0, (calcMaxY - calcMinY) / 2),
+                      getTitlesWidget: (val, _) => Text(
+                        '${val.toInt()}%',
+                        style: TextStyle(
+                          fontFamily: 'JetBrainsMono',
+                          fontSize: 8,
+                          color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                        ),
+                      ),
+                    ),
+                  ),
+                  bottomTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                ),
+                borderData: FlBorderData(show: false),
+                lineBarsData: [
+                  LineChartBarData(
+                    spots: spots,
+                    isCurved: true,
+                    curveSmoothness: 0.25,
+                    gradient: const LinearGradient(
+                      colors: [GlassConstants.neonViolet, GlassConstants.neonCyan],
+                    ),
+                    barWidth: 2.5,
+                    isStrokeCapRound: true,
+                    dotData: FlDotData(
+                      show: true,
+                      checkToShowDot: (spot, _) => spot.x == spots.last.x,
+                      getDotPainter: (spot, percent, barData, index) =>
+                          FlDotCirclePainter(
+                        radius: 4,
+                        color: GlassConstants.neonCyan,
+                        strokeWidth: 2,
+                        strokeColor: Colors.white,
+                      ),
+                    ),
+                    belowBarData: BarAreaData(
+                      show: true,
+                      gradient: LinearGradient(
+                        colors: [
+                          GlassConstants.neonCyan.withValues(alpha: 0.25),
+                          GlassConstants.neonViolet.withValues(alpha: 0.04),
+                        ],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              duration: const Duration(milliseconds: 300),
+            ),
           ),
         ],
       ),
@@ -632,6 +738,7 @@ class _LiveInferenceBadge extends ConsumerWidget {
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: shouldPreload
+
                 ? [isDark ? const Color(0xFF132A24) : const Color(0xFFDFF9F3), isDark ? const Color(0xFF14162A) : Colors.white]
                 : [isDark ? const Color(0xFF1F1838) : GlassConstants.violetFill, isDark ? const Color(0xFF14162A) : Colors.white],
             begin: Alignment.topLeft, end: Alignment.bottomRight,

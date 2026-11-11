@@ -12,6 +12,8 @@ import 'package:intl/intl.dart';
 
 import '../../core/constants/glass_constants.dart';
 import '../../core/router/app_router.dart';
+import '../../services/action_engine_service.dart';
+import '../../services/app_prefs_service.dart';
 import '../../services/firebase_service.dart';
 import '../../services/green_mode_service.dart';
 import '../../services/profile_service.dart';
@@ -21,6 +23,8 @@ import '../../widgets/avatar_picker_dialog.dart';
 // ── Provider for Dynamic Prediction & Profile Stats ───────────
 final _profileSummaryProvider =
     FutureProvider.family<PredictionSummary, String>((ref, uid) async {
+  ref.watch(appPrefsProvider);
+  ref.watch(actionEngineProvider);
   final db = DatabaseHelper.instance;
   return db.getPredictionSummary(uid);
 });
@@ -810,36 +814,42 @@ class _ZariStatsModule extends StatelessWidget {
                 label: 'Predictions Made',
                 value: '${summary.totalInferences}',
                 color: GlassConstants.neonViolet,
+                onTap: () => context.go(AppRoutes.inference),
               ),
               _StatTile(
                 icon: Icons.check_circle_outline_rounded,
                 label: 'Successful',
                 value: '${summary.successfulInferences}',
                 color: GlassConstants.neonGreen,
+                onTap: () => context.go(AppRoutes.inference),
               ),
               _StatTile(
                 icon: Icons.verified_rounded,
                 label: 'Model Accuracy',
                 value: summary.accuracyFormatted,
                 color: GlassConstants.neonCyan,
+                onTap: () => context.go(AppRoutes.inference),
               ),
               _StatTile(
                 icon: Icons.rocket_launch_rounded,
                 label: 'Apps Pre-loaded',
                 value: '${summary.preloadsCount}',
                 color: GlassConstants.neonAmber,
+                onTap: () => context.go(AppRoutes.inference),
               ),
               _StatTile(
                 icon: Icons.receipt_long_rounded,
                 label: 'Logs Recorded',
                 value: '${summary.totalLogs}',
                 color: GlassConstants.neonViolet,
+                onTap: () => context.go(AppRoutes.logs),
               ),
               _StatTile(
                 icon: Icons.schedule_rounded,
                 label: 'Active Schedules',
                 value: '${summary.totalSchedules}',
                 color: GlassConstants.neonCyan,
+                onTap: () => context.go(AppRoutes.scheduler),
               ),
             ],
           ),
@@ -854,48 +864,54 @@ class _StatTile extends StatelessWidget {
   final String label;
   final String value;
   final Color color;
+  final VoidCallback? onTap;
 
   const _StatTile({
     required this.icon,
     required this.label,
     required this.value,
     required this.color,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 140,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.06),
-        borderRadius: GlassConstants.smallRadius,
-        border: Border.all(color: color.withValues(alpha: 0.2)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: TextStyle(
-              fontFamily: 'JetBrainsMono',
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-              color: color,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: GlassConstants.smallRadius,
+      child: Container(
+        width: 140,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.06),
+          borderRadius: GlassConstants.smallRadius,
+          border: Border.all(color: color.withValues(alpha: 0.2)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 18, color: color),
+            const SizedBox(height: 8),
+            Text(
+              value,
+              style: TextStyle(
+                fontFamily: 'JetBrainsMono',
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
             ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: TextStyle(
-              fontFamily: 'JetBrainsMono',
-              fontSize: 9,
-              color: color.withValues(alpha: 0.8),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(
+                fontFamily: 'JetBrainsMono',
+                fontSize: 9,
+                color: color.withValues(alpha: 0.8),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

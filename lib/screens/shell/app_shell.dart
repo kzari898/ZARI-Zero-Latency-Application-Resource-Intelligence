@@ -15,6 +15,7 @@ import '../../core/router/app_router.dart';
 import '../../core/constants/glass_constants.dart';
 import '../../services/system_monitor.dart';
 import '../../services/green_mode_service.dart';
+import '../../services/cloud_sync_manager.dart';
 import '../../widgets/safety_overlay.dart';
 
 class _NavItem {
@@ -55,6 +56,7 @@ class AppShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final monitor   = ref.watch(systemMonitorProvider);
     final greenMode = ref.watch(greenModeProvider);
+    final syncState = ref.watch(cloudSyncProvider);
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
@@ -106,6 +108,87 @@ class AppShell extends ConsumerWidget {
                         fontFamily: 'JetBrainsMono', fontSize: 10,
                         letterSpacing: 0.8, color: GlassConstants.neonViolet,
                         fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+          // Auto-recovery sync & 5-second readable notification banner
+          if (syncState.status == SyncStatus.syncing || syncState.showSyncNotification)
+            Positioned(
+              top: monitor.isPredictionBlocked ? 36 : 0,
+              left: 89, right: 0,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                decoration: BoxDecoration(
+                  color: syncState.status == SyncStatus.syncing
+                      ? GlassConstants.cyanFill
+                      : (syncState.status == SyncStatus.error
+                          ? GlassConstants.redFill
+                          : GlassConstants.greenFill),
+                  border: Border(
+                    bottom: BorderSide(
+                      color: syncState.status == SyncStatus.syncing
+                          ? GlassConstants.neonCyan
+                          : (syncState.status == SyncStatus.error
+                              ? GlassConstants.neonRed
+                              : GlassConstants.neonGreen),
+                      width: 1,
+                    ),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    if (syncState.status == SyncStatus.syncing)
+                      const SizedBox(
+                        width: 12, height: 12,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: GlassConstants.neonCyan),
+                      )
+                    else
+                      Icon(
+                        syncState.status == SyncStatus.error
+                            ? Icons.error_outline_rounded
+                            : Icons.check_circle_outline_rounded,
+                        size: 14,
+                        color: syncState.status == SyncStatus.error
+                            ? GlassConstants.neonRed
+                            : GlassConstants.neonGreen,
+                      ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        syncState.status == SyncStatus.syncing
+                            ? 'CLOUD SYNC: Auto-recovering & syncing ${syncState.totalUnsynced} pending local records to Firestore...'
+                            : (syncState.lastMessage ?? 'Cloud sync completed successfully.'),
+                        style: TextStyle(
+                          fontFamily: 'JetBrainsMono',
+                          fontSize: 11,
+                          letterSpacing: 0.6,
+                          color: syncState.status == SyncStatus.syncing
+                              ? GlassConstants.neonCyan
+                              : (syncState.status == SyncStatus.error
+                                  ? GlassConstants.neonRed
+                                  : GlassConstants.neonGreen),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    InkWell(
+                      onTap: () => ref.read(cloudSyncProvider.notifier).dismissNotification(),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(
+                          Icons.close_rounded,
+                          size: 14,
+                          color: syncState.status == SyncStatus.syncing
+                              ? GlassConstants.neonCyan
+                              : (syncState.status == SyncStatus.error
+                                  ? GlassConstants.neonRed
+                                  : GlassConstants.neonGreen),
+                        ),
                       ),
                     ),
                   ],

@@ -239,6 +239,7 @@ namespace ZariBackend
                 if (success)
                 {
                     Console.WriteLine($"[ActionEngine] ✅ Preload successful: {appName} mapped in RAM (Suspended).");
+                    ShowToastNotification("Z.A.R.I. Intelligence", $"⚡ '{appName}' preloaded into RAM for instant launch.");
                 }
                 else
                 {
@@ -292,6 +293,45 @@ namespace ZariBackend
                 _isPreloading = false;
                 _currentPreloadTarget = null;
             }
+        }
+
+        /// <summary>
+        /// Fires a native Windows Toast notification alerting user that the predicted app has been preloaded.
+        /// Respects Gaming Mode notification suppression.
+        /// </summary>
+        private void ShowToastNotification(string title, string message)
+        {
+            if (_gamingState.NotificationsSnoozed) return;
+
+            Task.Run(() =>
+            {
+                try
+                {
+                    string cleanTitle = title.Replace("'", "''");
+                    string cleanMsg = message.Replace("'", "''");
+                    string script = "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; " +
+                                    "$template = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02); " +
+                                    "$textNodes = $template.GetElementsByTagName('text'); " +
+                                    $"$textNodes.Item(0).AppendChild($template.CreateTextNode('{cleanTitle}')) | Out-Null; " +
+                                    $"$textNodes.Item(1).AppendChild($template.CreateTextNode('{cleanMsg}')) | Out-Null; " +
+                                    "$notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Z.A.R.I.'); " +
+                                    "$notification = [Windows.UI.Notifications.ToastNotification]::new($template); " +
+                                    "$notifier.Show($notification);";
+
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = "powershell.exe",
+                        Arguments = $"-NoProfile -WindowStyle Hidden -Command \"{script}\"",
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    };
+                    using var proc = Process.Start(psi);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[ActionEngine] Toast notification warning: {ex.Message}");
+                }
+            });
         }
 
         // ── Gaming Detection & Game Booster API (FE-3, FE-4) ──────
@@ -394,16 +434,65 @@ namespace ZariBackend
             catch { /* silent */ }
         }
 
+        // ── Preload Lifecycle & Expiry Cleanup (15-min guard) ────
+
+        /// <summary>
+        /// Cleans up any preloaded suspended processes older than maxAge to prevent memory leaks.
+        /// </summary>
+        public void CleanupExpiredPreloads(TimeSpan? maxAge = null)
+        {
+            var limit = maxAge ?? TimeSpan.FromMinutes(15);
+            var now = DateTime.Now;
+
+            foreach (var kvp in _preloadedApps)
+            {
+                if (now - kvp.Value.PreloadedAt > limit)
+                {
+                    if (_preloadedApps.TryRemove(kvp.Key, out var expired))
+                    {
+                        try
+                        {
+                            if (expired.ProcessHandle != IntPtr.Zero)
+                            {
+                                TerminateProcess(expired.ProcessHandle, 0);
+                                CloseHandle(expired.ThreadHandle);
+                                CloseHandle(expired.ProcessHandle);
+                                Console.WriteLine($"[ActionEngine] 🧹 Reclaimed expired preloaded app: {expired.AppName} (PID {expired.ProcessId})");
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            Console.WriteLine($"[ActionEngine] Note on preload cleanup: {ex.Message}");
+                        }
+                    }
+                }
+            }
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
+
         // ── Memory Management (Module 5 FE-2) ─────────────────────
+
+        private static readonly HashSet<string> _criticalSystemProcesses = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "system", "idle", "registry", "smss", "csrss", "wininit", "services",
+            "lsass", "svchost", "fontdrvhost", "winlogon", "dwm", "explorer",
+            "taskmgr", "code", "devenv", "flutter", "dart", "zari", "zaribackend"
+        };
 
         /// <summary>
         /// Manage running app states – kills zombie processes,
-        /// trims memory of low-priority apps.
+        /// protecting system-critical and pinned applications.
         /// </summary>
-        public void ManageAppState()
+        public void ManageAppState(IEnumerable<string>? pinnedApps = null)
         {
             Console.WriteLine("[ActionEngine] 🔧 Managing app states…");
 
+            // Clean expired preloads first
+            CleanupExpiredPreloads();
+
+            var pinnedSet = new HashSet<string>(pinnedApps ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
             var processes = Process.GetProcesses();
             int zombiesKilled = 0;
 
@@ -411,7 +500,15 @@ namespace ZariBackend
             {
                 try
                 {
-                    // Zombie: has not exited but responds in 0 ms
+                    var name = proc.ProcessName;
+
+                    // Exclude critical OS services and pinned user apps
+                    if (_criticalSystemProcesses.Contains(name) || pinnedSet.Contains(name))
+                    {
+                        continue;
+                    }
+
+                    // Zombie: has not exited, non-responsive, and very low memory
                     if (!proc.HasExited && proc.Responding == false
                         && proc.WorkingSet64 < 1024 * 1024) // < 1 MB
                     {

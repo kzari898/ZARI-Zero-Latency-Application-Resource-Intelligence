@@ -9,7 +9,7 @@ async function checkAuthUsers() {
   const data = JSON.parse(fs.readFileSync(configFile, 'utf8'));
   const accessToken = data.tokens.access_token;
 
-  const res = await fetch('https://identitytoolkit.googleapis.com/v1/projects/zari-9f575/accounts:batchGet?maxResults=50', {
+  const res = await fetch('https://identitytoolkit.googleapis.com/v1/projects/zaripro-a7d6a/accounts:batchGet?maxResults=50', {
     method: 'GET',
     headers: {
       'Authorization': 'Bearer ' + accessToken,
@@ -17,7 +17,7 @@ async function checkAuthUsers() {
   });
 
   const json = await res.json();
-  console.log('Users in zari-9f575:');
+  console.log('Users in zaripro-a7d6a:');
   if (json.users) {
     json.users.forEach(u => {
       console.log(`- UID: ${u.localId}, Email: ${u.email}, EmailVerified: ${u.emailVerified}`);

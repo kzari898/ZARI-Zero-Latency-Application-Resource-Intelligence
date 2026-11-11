@@ -63,14 +63,20 @@ class PredictionSchedule extends Equatable {
       );
 
   // ── Helpers ─────────────────────────────────────────────────
-  /// Returns true if [now] falls inside this range.
+  /// Returns true if [now] falls inside this range (including overnight intervals).
   bool isActiveNow(DateTime now) {
     if (!isEnabled) return false;
     if (now.weekday != dayOfWeek) return false;
     final nowMinutes   = now.hour * 60 + now.minute;
     final startMinutes = startTime.hour * 60 + startTime.minute;
     final endMinutes   = endTime.hour * 60 + endTime.minute;
-    return nowMinutes >= startMinutes && nowMinutes < endMinutes;
+
+    if (startMinutes <= endMinutes) {
+      return nowMinutes >= startMinutes && nowMinutes < endMinutes;
+    } else {
+      // Crosses midnight (e.g. 22:00 to 06:00)
+      return nowMinutes >= startMinutes || nowMinutes < endMinutes;
+    }
   }
 
   String get dayName => const [

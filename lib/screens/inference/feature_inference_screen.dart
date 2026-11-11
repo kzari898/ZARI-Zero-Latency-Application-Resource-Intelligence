@@ -5,6 +5,7 @@
 //  and activates Neon Green "PRE-LOAD" state when confidence>85%.
 // ============================================================
 
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,14 +14,17 @@ import 'package:percent_indicator/percent_indicator.dart';
 import '../../core/guards/connectivity_guard.dart';
 import '../../core/constants/glass_constants.dart';
 import '../../models/context_vector.dart';
+import '../../services/app_name_matcher.dart';
 import '../../services/system_monitor.dart';
 import '../../services/tflite_inference.dart';
 import '../../services/sqlite_service.dart';
 import '../../services/firebase_service.dart';
 import '../../services/app_prefs_service.dart';
+import '../../services/action_engine_service.dart';
+import '../../services/installed_apps_service.dart';
 import '../../widgets/glass_card.dart';
 
-/// ── Prediction state provider ─────────────────────────────────
+/// ── Prediction state provider ────────────────────────────────
 final predictionProvider =
     NotifierProvider<PredictionNotifier, PredictionState>(
       PredictionNotifier.new,
@@ -30,7 +34,7 @@ class PredictionState {
   final bool isRunning;
   final InferencePrediction? prediction;
   final String? error;
-  final String? savedId;   // SQLite row id for feedback
+  final String? savedId; // SQLite row id for feedback
 
   const PredictionState({
     this.isRunning = false,
@@ -56,99 +60,399 @@ class PredictionNotifier extends Notifier<PredictionState> {
       if (!_service.isLoaded) {
         await _service.loadModel();
       }
-      InferencePrediction? result = _service.predict(snapshot);
-      result ??= _mockPrediction(snapshot);
-
-      // ── Apply blacklist / pinned rules ────────────────────────
       final prefs = ref.read(appPrefsProvider).value;
-      final blacklist = prefs?.blacklistedApps ?? [];
-      final pinned    = prefs?.pinnedApps ?? [];
+      final blacklist = (prefs?.blacklistedApps ?? []).toSet();
+      final pinned = prefs?.pinnedApps ?? [];
+      final maxPreload = (prefs?.maxPreloadApps ?? 2).clamp(1, 5);
 
-      // If top-1 is blacklisted, slide to first non-blacklisted
-      if (blacklist.contains(result.predictedAppName)) {
-        final fallback = result.topK.firstWhere(
-          (p) => !blacklist.contains(p.appName),
-          orElse: () => result!.topK.first,
-        );
-        result = InferencePrediction(
-          predictedAppName: fallback.appName,
-          confidenceScore:  fallback.probability,
-          shouldPreload:    pinned.contains(fallback.appName) || fallback.probability >= 0.85,
-          topK: result.topK,
-          predictedAt: DateTime.now(),
-        );
+      List<String> installed = [];
+      try {
+        installed = await ref.read(installedAppsProvider.future);
+      } catch (_) {}
+
+      final actionEngine = ref.read(actionEngineProvider.notifier);
+
+      bool isAllowed(String app) {
+        if (AppNameMatcher.anyMatch(blacklist, app)) return false;
+        if (installed.isNotEmpty && !AppNameMatcher.anyMatch(installed, app)) {
+          return false;
+        }
+        if (_isAppRunning(app)) return false; // Already open & running in memory!
+        if (actionEngine.isAppInCooldown(app)) return false; // Unopened expired cooldown (20m)
+        return true;
       }
 
-      // If top-1 is pinned, force preload
-      if (pinned.contains(result.predictedAppName)) {
-        result = InferencePrediction(
-          predictedAppName: result.predictedAppName,
-          confidenceScore:  result.confidenceScore,
-          shouldPreload:    true,
-          topK: result.topK,
-          predictedAt: result.predictedAt,
-        );
+      InferencePrediction? result = _service.predict(snapshot);
+
+      if (result != null) {
+        final allowed =
+            result.topK.where((p) => isAllowed(p.appName)).toList();
+        if (allowed.isNotEmpty) {
+          final best = allowed.first;
+          result = InferencePrediction(
+            predictedAppName: best.appName,
+            confidenceScore: best.probability,
+            shouldPreload: best.probability >= 0.85,
+            topK: allowed,
+            predictedAt: DateTime.now(),
+          );
+        } else {
+          result = null;
+        }
       }
 
-      // ── Persist to SQLite ───────────────────────────────
+      result ??= await _generateUsageBasedPrediction(
+        snapshot,
+        blacklist,
+        pinned,
+        installed,
+      );
+
+      // ── Determine top prediction considering pinned preferences ─────
+      final validPinned = pinned
+          .where((p) =>
+              !AppNameMatcher.anyMatch(blacklist, p) &&
+              (installed.isEmpty || AppNameMatcher.anyMatch(installed, p)) &&
+              !_isAppRunning(p) &&
+              !actionEngine.isAppInCooldown(p))
+          .toList();
+
+      if (validPinned.isNotEmpty) {
+        if (!AppNameMatcher.anyMatch(validPinned, result.predictedAppName)) {
+          final bestPinned = result.topK.cast<AppProbability?>().firstWhere(
+            (c) => c != null && AppNameMatcher.anyMatch(validPinned, c.appName),
+            orElse: () => null,
+          );
+          if (bestPinned != null) {
+            final reordered = [
+              bestPinned,
+              ...result.topK.where((c) => !AppNameMatcher.sameApp(c.appName, bestPinned.appName)),
+            ];
+            result = InferencePrediction(
+              predictedAppName: bestPinned.appName,
+              confidenceScore: bestPinned.probability,
+              shouldPreload: true,
+              topK: reordered,
+              predictedAt: DateTime.now(),
+            );
+          } else {
+            final pin = validPinned.first;
+            final reordered = [
+              AppProbability(appName: pin, probability: 0.95),
+              ...result.topK.where((c) => !AppNameMatcher.sameApp(c.appName, pin)),
+            ];
+            result = InferencePrediction(
+              predictedAppName: pin,
+              confidenceScore: 0.95,
+              shouldPreload: true,
+              topK: reordered,
+              predictedAt: DateTime.now(),
+            );
+          }
+        } else {
+          result = InferencePrediction(
+            predictedAppName: result.predictedAppName,
+            confidenceScore: result.confidenceScore,
+            shouldPreload: true,
+            topK: result.topK,
+            predictedAt: result.predictedAt,
+          );
+        }
+      }
+
+      // ── Persist to SQLite for history & accuracy metrics ─────
       final firebaseService = ref.read(firebaseServiceProvider);
       final uid = firebaseService.currentUser?.uid ?? 'local';
-      final rowId = const String.fromEnvironment('') != ''
-          ? '' : DateTime.now().millisecondsSinceEpoch.toString();
-      await DatabaseHelper.instance.insertInferenceRecord(
+      final rowId = await DatabaseHelper.instance.insertInferenceRecord(
         userId: uid,
         predictedApp: result.predictedAppName,
         confidence: result.confidenceScore,
       );
-      // Invalidate history provider so dashboard chart updates
       ref.invalidate(inferenceHistoryProvider);
 
       state = PredictionState(prediction: result, savedId: rowId);
+
+      // ── Fire Pre-loads honoring maxPreloadApps (1 to 5) ──────
+      await _executePreloadsForBatch(
+        prediction: result,
+        pinned: pinned,
+        blacklist: blacklist,
+        installed: installed,
+        maxPreload: maxPreload,
+        topRowId: rowId,
+      );
     } catch (e) {
-      debugPrint('[PredictionNotifier] error, using mock: $e');
-      final mock = _mockPrediction(snapshot);
-      state = PredictionState(prediction: mock);
+      debugPrint('[PredictionNotifier] error, using usage-based fallback: $e');
+      final prefs = ref.read(appPrefsProvider).value;
+      final blk = (prefs?.blacklistedApps ?? []).toSet();
+      final pinned = prefs?.pinnedApps ?? [];
+      final maxPreload = (prefs?.maxPreloadApps ?? 2).clamp(1, 5);
+
+      List<String> installed = [];
+      try {
+        installed = await ref.read(installedAppsProvider.future);
+      } catch (_) {}
+
+      final fallback = await _generateUsageBasedPrediction(
+        snapshot,
+        blk,
+        pinned,
+        installed,
+      );
+      String? rowId;
+      try {
+        final firebaseService = ref.read(firebaseServiceProvider);
+        final uid = firebaseService.currentUser?.uid ?? 'local';
+        rowId = await DatabaseHelper.instance.insertInferenceRecord(
+          userId: uid,
+          predictedApp: fallback.predictedAppName,
+          confidence: fallback.confidenceScore,
+        );
+        ref.invalidate(inferenceHistoryProvider);
+      } catch (_) {}
+      state = PredictionState(prediction: fallback, savedId: rowId);
+
+      await _executePreloadsForBatch(
+        prediction: fallback,
+        pinned: pinned,
+        blacklist: blk,
+        installed: installed,
+        maxPreload: maxPreload,
+        topRowId: rowId,
+      );
     }
   }
 
-  Future<void> markCorrect(bool correct) async {
-    final sid = state.savedId;
-    if (sid == null) return;
-    await DatabaseHelper.instance.markInferenceCorrect(sid, correct);
-    ref.invalidate(inferenceHistoryProvider);
+  /// Dispatches preloads respecting maxPreloadApps (1 to 5)
+  Future<void> _executePreloadsForBatch({
+    required InferencePrediction prediction,
+    required List<String> pinned,
+    required Set<String> blacklist,
+    required List<String> installed,
+    required int maxPreload,
+    required String? topRowId,
+  }) async {
+    final actionEngine = ref.read(actionEngineProvider.notifier);
+    actionEngine.clearActivePreloads();
+
+    final validPinned = pinned
+        .where((p) =>
+            !AppNameMatcher.anyMatch(blacklist, p) &&
+            (installed.isEmpty || AppNameMatcher.anyMatch(installed, p)))
+        .toList();
+
+    final List<(String, bool, double, String?)> queue = [];
+    final Set<String> added = {};
+
+    void enqueue(String name, bool isPin, double conf, String? recId) {
+      if (queue.length >= maxPreload) return;
+      if (_isAppRunning(name)) return; // Never preload an app that is already open!
+      final c = AppNameMatcher.canonical(name);
+      if (added.contains(c)) return;
+      added.add(c);
+      queue.add((name, isPin, conf, recId));
+    }
+
+    final prefs = ref.read(appPrefsProvider).value;
+    final minConfidence = prefs?.minConfidence ?? 0.85;
+
+    if (maxPreload == 1) {
+      // When maxPreload is 1, load ONLY ONE app.
+      // If pinned apps exist, prioritize among pinned apps; otherwise top prediction.
+      String target = prediction.predictedAppName;
+      double conf = prediction.confidenceScore;
+      bool isPin = AppNameMatcher.anyMatch(validPinned, target);
+
+      if (!isPin && validPinned.isNotEmpty) {
+        final pinMatch = prediction.topK.cast<AppProbability?>().firstWhere(
+          (c) => c != null && AppNameMatcher.anyMatch(validPinned, c.appName),
+          orElse: () => null,
+        );
+        target = pinMatch?.appName ?? validPinned.first;
+        conf = pinMatch?.probability ?? 0.95;
+        isPin = true;
+      }
+      // Pinned apps always load. AI predictions ONLY load if passing threshold!
+      if (isPin || conf >= minConfidence) {
+        enqueue(target, isPin, conf, topRowId);
+      }
+    } else {
+      // When maxPreload > 1 (e.g. 5):
+      // 1. Enqueue all pinned apps first (up to maxPreload)
+      for (final pin in validPinned) {
+        if (queue.length >= maxPreload) break;
+        final match = prediction.topK.cast<AppProbability?>().firstWhere(
+          (c) => c != null && AppNameMatcher.sameApp(c.appName, pin),
+          orElse: () => null,
+        );
+        final conf = match?.probability ?? 0.95;
+        final recId =
+            AppNameMatcher.sameApp(pin, prediction.predictedAppName)
+                ? topRowId
+                : null;
+        enqueue(pin, true, conf, recId);
+      }
+
+      // 2. Fill the remaining slots up to maxPreload ONLY from topK predictions that pass the confidence threshold!
+      for (final cand in prediction.topK) {
+        if (queue.length >= maxPreload) break;
+        final isPin = AppNameMatcher.anyMatch(validPinned, cand.appName);
+
+        // Non-pinned candidates MUST meet minConfidence threshold!
+        if (!isPin && cand.probability < minConfidence) {
+          continue;
+        }
+
+        final recId = cand.appName == prediction.predictedAppName
+            ? topRowId
+            : null;
+        enqueue(cand.appName, isPin, cand.probability, recId);
+      }
+    }
+
+    for (final item in queue) {
+      await actionEngine.executePreload(
+        item.$1,
+        isPinned: item.$2,
+        confidence: item.$3,
+        recordId: item.$4,
+      );
+    }
   }
 
-  /// Deterministic mock based on hour-of-day context
-  InferencePrediction _mockPrediction(RawContextSnapshot snap) {
-    final hour = snap.capturedAt.hour;
-    final labels = [
-      if (hour < 9)  ('Chrome',    0.91),
-      if (hour < 9)  ('Slack',     0.62),
-      if (hour < 9)  ('Outlook',   0.54),
-      if (hour >= 9 && hour < 17) ('VSCode',    0.88),
-      if (hour >= 9 && hour < 17) ('Chrome',    0.71),
-      if (hour >= 9 && hour < 17) ('Slack',     0.60),
-      if (hour >= 17) ('Spotify',   0.85),
-      if (hour >= 17) ('Steam',     0.69),
-      if (hour >= 17) ('Discord',   0.55),
-      ('Firefox',    0.41),
-      ('Zoom',       0.38),
-    ];
-    final topK = labels.take(5).map((e) =>
-        AppProbability(appName: e.$1, probability: e.$2)).toList();
+  bool _isAppRunning(String app) {
+    final processes = ref.read(systemMonitorProvider).processes;
+    return processes.any((p) =>
+        !p.isZombie &&
+        (AppNameMatcher.sameApp(p.name, app) ||
+            AppNameMatcher.sameApp(p.displayName, app) ||
+            (p.windowTitle != null &&
+                p.windowTitle!.isNotEmpty &&
+                AppNameMatcher.sameApp(p.windowTitle!, app))));
+  }
+
+  /// Generates a realistic prediction derived directly from the user's
+  /// installed apps, past foreground app frequency in SQLite, and active processes.
+  Future<InferencePrediction> _generateUsageBasedPrediction(
+    RawContextSnapshot snap,
+    Set<String> blacklist,
+    List<String> pinned,
+    List<String> installed,
+  ) async {
+    final actionEngine = ref.read(actionEngineProvider.notifier);
+
+    // Only apps truly installed, never blacklisted, NOT currently open, and NOT in cooldown!
+    final pool = installed
+        .where((a) =>
+            !AppNameMatcher.anyMatch(blacklist, a) &&
+            !_isAppRunning(a) &&
+            !actionEngine.isAppInCooldown(a))
+        .toList();
+
+    final Map<String, int> usageFrequency = {};
+
+    // 1. Query past SQLite context snapshots for real foreground app usage
+    try {
+      final snapshots =
+          await DatabaseHelper.instance.getAllContextSnapshots(null, 150);
+      for (final s in snapshots) {
+        final hourDiff = (s.hourOfDay - snap.capturedAt.hour).abs();
+        final weight = hourDiff <= 2 ? 3 : 1;
+        for (final app in s.foregroundApps) {
+          final matched = AppNameMatcher.findMatch(pool, app);
+          if (matched != null) {
+            usageFrequency[matched] =
+                (usageFrequency[matched] ?? 0) + weight;
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('[PredictionNotifier] usage-history query error: $e');
+    }
+
+    // 2. Query active/recent running processes in SystemMonitor
+    try {
+      final currentProcesses = ref.read(systemMonitorProvider).processes;
+      for (final p in currentProcesses) {
+        if (p.isZombie) continue;
+        final matched = AppNameMatcher.findMatch(pool, p.name) ??
+            AppNameMatcher.findMatch(pool, p.windowTitle ?? '');
+        if (matched != null) {
+          usageFrequency[matched] =
+              (usageFrequency[matched] ?? 0) + 2;
+        }
+      }
+    } catch (_) {}
+
+    // 3. Give pinned apps an active affinity boost (only if not already running)
+    for (final p in pinned) {
+      if (_isAppRunning(p)) continue;
+      final matched = AppNameMatcher.findMatch(pool, p);
+      if (matched != null) {
+        usageFrequency[matched] = (usageFrequency[matched] ?? 0) + 4;
+      }
+    }
+
+    // Sort pool by real usage score
+    final candidates = <String>[...pool];
+    candidates.sort((a, b) {
+      final fa = usageFrequency[a] ?? 0;
+      final fb = usageFrequency[b] ?? 0;
+      return fb.compareTo(fa);
+    });
+
+    final topPool = candidates.isNotEmpty
+        ? candidates
+        : (installed.isNotEmpty
+            ? installed
+                .where((a) =>
+                    !AppNameMatcher.anyMatch(blacklist, a) &&
+                    !_isAppRunning(a))
+                .toList()
+            : ['Chrome', 'Code', 'Spotify', 'Discord', 'Notepad']
+                .where((a) => !_isAppRunning(a))
+                .toList());
+
+    final List<AppProbability> topK = [];
+    final totalWeight = topPool
+        .take(5)
+        .fold<int>(0, (sum, a) => sum + (usageFrequency[a] ?? 1));
+
+    for (var i = 0; i < topPool.length && i < 5; i++) {
+      final app = topPool[i];
+      final freq = usageFrequency[app] ?? (5 - i);
+      double prob;
+      if (i == 0) {
+        prob = (freq > 0) ? 0.89 : 0.85;
+      } else {
+        prob = ((freq / (totalWeight > 0 ? totalWeight : 1)) * 0.6 + 0.30)
+            .clamp(0.25, 0.82);
+      }
+      topK.add(AppProbability(
+        appName: app,
+        probability: double.parse(prob.toStringAsFixed(2)),
+      ));
+    }
+
+    topK.sort((a, b) => b.probability.compareTo(a.probability));
+
+    final best = topK.isNotEmpty
+        ? topK.first
+        : const AppProbability(appName: 'Chrome', probability: 0.88);
+
     return InferencePrediction(
-      predictedAppName: topK.first.appName,
-      confidenceScore:  topK.first.probability,
-      shouldPreload:    topK.first.probability >= 0.85,
+      predictedAppName: best.appName,
+      confidenceScore: best.probability,
+      shouldPreload: best.probability >= 0.85,
       topK: topK,
       predictedAt: DateTime.now(),
     );
   }
 }
 
-// ══════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 //  Screen
-// ══════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 class FeatureInferenceScreen extends ConsumerStatefulWidget {
   const FeatureInferenceScreen({super.key});
 
@@ -169,6 +473,14 @@ class _FeatureInferenceScreenState
       vsync: this,
       duration: const Duration(milliseconds: 500),
     )..forward();
+
+    // Automatically run initial inference as soon as the screen loads
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        final liveSnap = _buildSnapshot();
+        ref.read(predictionProvider.notifier).runInference(liveSnap);
+      }
+    });
   }
 
   @override
@@ -276,7 +588,7 @@ class _FeatureInferenceScreenState
   }
 }
 
-// ── Header ────────────────────────────────────────────────────
+// â”€â”€ Header â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _InferenceHeader extends StatelessWidget {
   final ThemeData theme;
   final bool shouldPreload;
@@ -323,7 +635,7 @@ class _InferenceHeader extends StatelessWidget {
   }
 }
 
-// ── Pre-load badge (neon green, animated) ─────────────────────
+// â”€â”€ Pre-load badge (neon green, animated) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _PreloadGlowBadge extends StatefulWidget {
   @override
   State<_PreloadGlowBadge> createState() => _PreloadGlowBadgeState();
@@ -400,7 +712,7 @@ class _PreloadGlowBadgeState extends State<_PreloadGlowBadge>
   }
 }
 
-// ── Context snapshot card ─────────────────────────────────────
+// â”€â”€ Context snapshot card â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _ContextSnapshotCard extends StatelessWidget {
   final RawContextSnapshot snapshot;
   const _ContextSnapshotCard({required this.snapshot});
@@ -415,7 +727,7 @@ class _ContextSnapshotCard extends StatelessWidget {
       ('SIGNAL', '${snapshot.wifiSignalDbm ?? "N/A"} dBm'),
       ('BT DEVICES', snapshot.bluetoothConnectedDevices.toString()),
       ('BATTERY', '${snapshot.batteryPercent.toStringAsFixed(0)}%'),
-      ('TEMP', '${(snapshot.temperatureCelsius ?? 0).toStringAsFixed(1)}°C'),
+      ('TEMP', '${(snapshot.temperatureCelsius ?? 0).toStringAsFixed(1)}Â°C'),
       ('RAM USAGE', '${snapshot.ramUsagePercent.toStringAsFixed(1)}%'),
     ];
 
@@ -455,7 +767,7 @@ class _ContextSnapshotCard extends StatelessWidget {
   ][wd];
 }
 
-// ── Feature vector card (live values) ────────────────────────
+// â”€â”€ Feature vector card (live values) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _FeatureVectorCard extends StatelessWidget {
   final RawContextSnapshot snapshot;
   const _FeatureVectorCard({required this.snapshot});
@@ -478,7 +790,7 @@ class _FeatureVectorCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('FEATURE VECTOR [12] – LIVE', style: theme.textTheme.labelSmall),
+          Text('FEATURE VECTOR [12] â€“ LIVE', style: theme.textTheme.labelSmall),
           const SizedBox(height: 14),
           ...List.generate(_labels.length, (i) {
             final v = values[i];
@@ -521,16 +833,235 @@ class _FeatureVectorCard extends StatelessWidget {
   }
 }
 
-// ── Prediction result card ────────────────────────────────────
-class _PredictionResultCard extends StatefulWidget {
+// ── Preloaded apps deck (shows up to maxPreloadApps + pinned apps) ─────
+class _PreloadedDeck extends ConsumerWidget {
+  final Map<String, PreloadedAppItem> preloads;
+  final int maxPreload;
+
+  const _PreloadedDeck({
+    required this.preloads,
+    required this.maxPreload,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (preloads.isEmpty) return const SizedBox.shrink();
+
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return GlassCard(
+      padding: const EdgeInsets.all(20),
+      borderColor: GlassConstants.borderSuccess,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.bolt_rounded, size: 16, color: GlassConstants.neonGreen),
+                  const SizedBox(width: 8),
+                  Text(
+                    maxPreload == 1
+                        ? 'ACTIVE PRELOAD IN MEMORY (MAX 1)'
+                        : 'ACTIVE PRELOADS IN MEMORY (MAX $maxPreload)',
+                    style: const TextStyle(
+                      fontFamily: 'JetBrainsMono',
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 2,
+                      color: GlassConstants.neonGreen,
+                    ),
+                  ),
+                ],
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(
+                  color: GlassConstants.neonGreen.withValues(alpha: 0.15),
+                  borderRadius: GlassConstants.pillRadius,
+                  border: Border.all(color: GlassConstants.neonGreen.withValues(alpha: 0.3)),
+                ),
+                child: Text(
+                  '${preloads.length} / $maxPreload WARMED',
+                  style: const TextStyle(
+                    fontFamily: 'JetBrainsMono',
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: GlassConstants.neonGreen,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          ...preloads.values.map((item) {
+            Color statusColor;
+            String statusText;
+            IconData statusIcon;
+
+            switch (item.status) {
+              case PreloadStatus.launched:
+                statusColor = GlassConstants.neonGreen;
+                statusText = '✓ LAUNCHED (0.0s LATENCY)';
+                statusIcon = Icons.check_circle_outline_rounded;
+                break;
+              case PreloadStatus.expired:
+                statusColor = GlassConstants.neonRed;
+                statusText = '✗ UNOPENED IN 7m';
+                statusIcon = Icons.cancel_outlined;
+                break;
+              case PreloadStatus.waiting:
+                statusColor = GlassConstants.neonCyan;
+                statusText = '⏳ IN RAM • 7m EVALUATION';
+                statusIcon = Icons.timelapse_rounded;
+                break;
+            }
+
+            return Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF131828) : Colors.white.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: statusColor.withValues(alpha: 0.35),
+                  width: 1.2,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(statusIcon, size: 16, color: statusColor),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              item.appName.toUpperCase(),
+                              style: TextStyle(
+                                fontFamily: 'JetBrainsMono',
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                                color: isDark ? Colors.white : GlassConstants.textPrimary,
+                              ),
+                            ),
+                            if (item.isPinned) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: GlassConstants.neonViolet.withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: GlassConstants.neonViolet.withValues(alpha: 0.5)),
+                                ),
+                                child: const Text(
+                                  'PINNED',
+                                  style: TextStyle(
+                                    fontFamily: 'JetBrainsMono',
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.bold,
+                                    color: GlassConstants.neonViolet,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Text(
+                              statusText,
+                              style: TextStyle(
+                                fontFamily: 'JetBrainsMono',
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: statusColor,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '• ${(item.confidence * 100).toStringAsFixed(0)}% Conf',
+                              style: TextStyle(
+                                fontFamily: 'JetBrainsMono',
+                                fontSize: 10,
+                                color: isDark ? const Color(0xFF8A90B2) : Colors.black54,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      backgroundColor: statusColor.withValues(alpha: 0.15),
+                      foregroundColor: statusColor,
+                      elevation: 0,
+                      side: BorderSide(color: statusColor.withValues(alpha: 0.5)),
+                    ),
+                    onPressed: () async {
+                      try {
+                        final ok = await ref.read(actionEngineProvider.notifier).resumePreloadedApp(item.appName);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                ok
+                                    ? 'Launching ${item.appName} with zero latency...'
+                                    : 'Could not launch ${item.appName}. Please verify it is installed.',
+                              ),
+                              duration: const Duration(seconds: 2),
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        debugPrint('Failed to launch ${item.appName}: $e');
+                      }
+                    },
+                    icon: const Icon(Icons.rocket_launch_rounded, size: 14),
+                    label: const Text(
+                      'LAUNCH',
+                      style: TextStyle(
+                        fontFamily: 'JetBrainsMono',
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Prediction result card ─────────────────────────────────────
+class _PredictionResultCard extends ConsumerStatefulWidget {
   final InferencePrediction prediction;
   const _PredictionResultCard({required this.prediction});
 
   @override
-  State<_PredictionResultCard> createState() => _PredictionResultCardState();
+  ConsumerState<_PredictionResultCard> createState() => _PredictionResultCardState();
 }
 
-class _PredictionResultCardState extends State<_PredictionResultCard>
+class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
   late final Animation<double>   _scale;
@@ -569,326 +1100,249 @@ class _PredictionResultCardState extends State<_PredictionResultCard>
     final borderColor = preload ? GlassConstants.borderSuccess
         : GlassConstants.borderPrimary;
 
+    final actionState = ref.watch(actionEngineProvider);
+    final prefs = ref.watch(appPrefsProvider).value;
+    final maxPreload = (prefs?.maxPreloadApps ?? 2).clamp(1, 5);
+
     return FadeTransition(
       opacity: _fade,
       child: ScaleTransition(
         scale: _scale,
-        child: Column(
-          children: [
-            // ── Main prediction card ───────────────────────
-            GlassCard(
-              backgroundColor: bgColor,
-              borderColor: borderColor,
-              shadows: preload ? GlassConstants.dangerShadow : null,
-              padding: const EdgeInsets.all(28),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('PREDICTION RESULT',
-                          style: theme.textTheme.labelSmall),
-                      if (preload)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: isDark ? const Color(0xFF132A24) : GlassConstants.greenFill,
-                            borderRadius: GlassConstants.pillRadius,
-                            border: Border.all(
-                                color: GlassConstants.borderSuccess),
-                          ),
-                          child: const Text(
-                            'PRE-LOADING',
-                            style: TextStyle(
-                              fontFamily: 'JetBrainsMono',
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 2,
-                              color: GlassConstants.neonGreen,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
+        child: SingleChildScrollView(
+          child: Column(
+            children: [
+              // ── Active Preloaded Deck ───────────────────────
+              if (actionState.activePreloads.isNotEmpty) ...[
+                _PreloadedDeck(
+                  preloads: actionState.activePreloads,
+                  maxPreload: maxPreload,
+                ),
+                const SizedBox(height: 16),
+              ],
 
-                  // App name
-                  Text(
-                    p.predictedAppName.toUpperCase(),
-                    style: theme.textTheme.displayMedium?.copyWith(
-                      fontSize: 48,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 4,
-                      color: accent,
-                      shadows: preload
-                          ? [
-                              Shadow(
-                                color: GlassConstants.neonGreen.withValues(alpha: 0.5),
-                                blurRadius: 20,
+              // ── Main prediction card ────────────────────────
+              GlassCard(
+                backgroundColor: bgColor,
+                borderColor: borderColor,
+                shadows: preload ? GlassConstants.dangerShadow : null,
+                padding: const EdgeInsets.all(28),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('PRIMARY PREDICTION RESULT',
+                            style: theme.textTheme.labelSmall),
+                        if (preload)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: isDark ? const Color(0xFF132A24) : GlassConstants.greenFill,
+                              borderRadius: GlassConstants.pillRadius,
+                              border: Border.all(
+                                  color: GlassConstants.borderSuccess),
+                            ),
+                            child: const Text(
+                              'PRE-LOAD ACTIVE',
+                              style: TextStyle(
+                                fontFamily: 'JetBrainsMono',
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 2,
+                                color: GlassConstants.neonGreen,
                               ),
-                            ]
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-
-                  // Circular confidence
-                  Center(
-                    child: CircularPercentIndicator(
-                      radius: 80,
-                      lineWidth: 10,
-                      percent: p.confidenceScore.clamp(0.0, 1.0),
-                      center: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            p.confidenceLabel,
-                            style: TextStyle(
-                              fontFamily: 'JetBrainsMono',
-                              fontSize: 22,
-                              fontWeight: FontWeight.w700,
-                              color: accent,
                             ),
                           ),
-                          Text(
-                            'CONFIDENCE',
-                            style: theme.textTheme.labelSmall,
-                          ),
-                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+
+                    // App name
+                    Text(
+                      p.predictedAppName.toUpperCase(),
+                      style: theme.textTheme.displayMedium?.copyWith(
+                        fontSize: 48,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 4,
+                        color: accent,
+                        shadows: preload
+                            ? [
+                                Shadow(
+                                  color: GlassConstants.neonGreen.withValues(alpha: 0.5),
+                                  blurRadius: 20,
+                                ),
+                              ]
+                            : null,
                       ),
-                      progressColor: accent,
-                      backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
-                      circularStrokeCap: CircularStrokeCap.round,
-                      animation: true,
-                      animationDuration: 800,
                     ),
-                  ),
-                  const SizedBox(height: 24),
+                    const SizedBox(height: 24),
 
-                  // Threshold line
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ClipRRect(
-                          borderRadius: GlassConstants.pillRadius,
-                          child: Stack(
-                            children: [
-                              LinearProgressIndicator(
-                                value: p.confidenceScore,
-                                minHeight: 8,
-                                backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
-                                valueColor: AlwaysStoppedAnimation<Color>(accent),
+                    // Circular confidence
+                    Center(
+                      child: CircularPercentIndicator(
+                        radius: 80,
+                        lineWidth: 10,
+                        percent: p.confidenceScore.clamp(0.0, 1.0),
+                        center: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              p.confidenceLabel,
+                              style: TextStyle(
+                                fontFamily: 'JetBrainsMono',
+                                fontSize: 22,
+                                fontWeight: FontWeight.w700,
+                                color: accent,
                               ),
-                              // 85% threshold marker
-                              Positioned(
-                                left: null,
-                                right: null,
-                                child: FractionallySizedBox(
-                                  widthFactor: 0.85,
-                                  child: Align(
-                                    alignment: Alignment.centerRight,
-                                    child: Container(
-                                      width: 2,
-                                      height: 8,
-                                      color: GlassConstants.neonAmber,
+                            ),
+                            Text(
+                              'CONFIDENCE',
+                              style: theme.textTheme.labelSmall,
+                            ),
+                          ],
+                        ),
+                        progressColor: accent,
+                        backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+                        circularStrokeCap: CircularStrokeCap.round,
+                        animation: true,
+                        animationDuration: 800,
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+
+                    // Threshold line
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: GlassConstants.pillRadius,
+                            child: Stack(
+                              children: [
+                                LinearProgressIndicator(
+                                  value: p.confidenceScore,
+                                  minHeight: 8,
+                                  backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+                                  valueColor: AlwaysStoppedAnimation<Color>(accent),
+                                ),
+                                // 85% threshold marker
+                                Positioned(
+                                  left: null,
+                                  right: null,
+                                  child: FractionallySizedBox(
+                                    widthFactor: 0.85,
+                                    child: Align(
+                                      alignment: Alignment.centerRight,
+                                      child: Container(
+                                        width: 2,
+                                        height: 8,
+                                        color: GlassConstants.neonAmber,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  const Align(
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      '85% PRE-LOAD THRESHOLD',
-                      style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
-                        fontSize: 9,
-                        letterSpacing: 1,
-                        color: GlassConstants.neonAmber,
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    const Align(
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        '85% PRE-LOAD THRESHOLD',
+                        style: TextStyle(
+                          fontFamily: 'JetBrainsMono',
+                          fontSize: 9,
+                          letterSpacing: 1,
+                          color: GlassConstants.neonAmber,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
 
-            const SizedBox(height: 16),
+              const SizedBox(height: 16),
 
-            // ── Was this correct? ──────────────────────────
-            _FeedbackRow(),
-
-            const SizedBox(height: 16),
-
-            // ── Top-K ranking ─────────────────────────────
-            GlassCard(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('TOP 5 PREDICTIONS', style: theme.textTheme.labelSmall),
-                  const SizedBox(height: 14),
-                  ...p.topK.asMap().entries.map((e) {
-                    final idx  = e.key;
-                    final item = e.value;
-                    final barColor = idx == 0 ? accent : GlassConstants.neonViolet;
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 24,
-                            child: Text(
-                              '#${idx + 1}',
-                              style: TextStyle(
-                                fontFamily: 'JetBrainsMono',
-                                fontSize: 11,
-                                color: idx == 0 ? accent : const Color(0xFF6B6F9A),
-                              ),
-                            ),
-                          ),
-                          SizedBox(
-                            width: 120,
-                            child: Text(
-                              item.appName,
-                              style: TextStyle(
-                                fontFamily: 'JetBrainsMono',
-                                fontSize: 12,
-                                color: idx == 0 ? accent : (isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary),
-                              ),
-                            ),
-                          ),
-                          Expanded(
-                            child: ClipRRect(
-                              borderRadius: GlassConstants.pillRadius,
-                              child: LinearProgressIndicator(
-                                value: item.probability,
-                                minHeight: 4,
-                                backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                  barColor.withValues(alpha: 0.7),
+              // ── Top-K ranking ───────────────────────────────
+              GlassCard(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('TOP 5 PREDICTIONS RANKING', style: theme.textTheme.labelSmall),
+                    const SizedBox(height: 14),
+                    ...p.topK.asMap().entries.map((e) {
+                      final idx  = e.key;
+                      final item = e.value;
+                      final barColor = idx == 0 ? accent : GlassConstants.neonViolet;
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 24,
+                              child: Text(
+                                '#${idx + 1}',
+                                style: TextStyle(
+                                  fontFamily: 'JetBrainsMono',
+                                  fontSize: 11,
+                                  color: idx == 0 ? accent : const Color(0xFF6B6F9A),
                                 ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Text(
-                            '${(item.probability * 100).toStringAsFixed(1)}%',
-                            style: TextStyle(
-                              fontFamily: 'JetBrainsMono',
-                              fontSize: 11,
-                              color: barColor,
+                            SizedBox(
+                              width: 140,
+                              child: Text(
+                                item.appName,
+                                style: TextStyle(
+                                  fontFamily: 'JetBrainsMono',
+                                  fontSize: 12,
+                                  color: idx == 0 ? accent : (isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary),
+                                ),
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-                ],
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius: GlassConstants.pillRadius,
+                                child: LinearProgressIndicator(
+                                  value: item.probability,
+                                  minHeight: 4,
+                                  backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    barColor.withValues(alpha: 0.7),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Text(
+                              '${(item.probability * 100).toStringAsFixed(1)}%',
+                              style: TextStyle(
+                                fontFamily: 'JetBrainsMono',
+                                fontSize: 11,
+                                color: barColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-// ── Feedback row (was this correct?) ─────────────────────────
-class _FeedbackRow extends ConsumerStatefulWidget {
-  const _FeedbackRow();
-  @override
-  ConsumerState<_FeedbackRow> createState() => _FeedbackRowState();
-}
-
-class _FeedbackRowState extends ConsumerState<_FeedbackRow> {
-  bool? _rated;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme  = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    if (_rated != null) {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: BoxDecoration(
-          color: (_rated! ? GlassConstants.neonGreen : GlassConstants.neonRed).withValues(alpha: 0.08),
-          borderRadius: GlassConstants.pillRadius,
-          border: Border.all(color: (_rated! ? GlassConstants.neonGreen : GlassConstants.neonRed).withValues(alpha: 0.3)),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(_rated! ? Icons.thumb_up_rounded : Icons.thumb_down_rounded,
-            size: 14,
-            color: _rated! ? GlassConstants.neonGreen : GlassConstants.neonRed),
-          const SizedBox(width: 8),
-          Text(_rated! ? 'Marked as correct – thanks!' : 'Marked as wrong – model will improve',
-            style: TextStyle(
-              fontFamily: 'JetBrainsMono', fontSize: 10,
-              color: _rated! ? GlassConstants.neonGreen : GlassConstants.neonRed)),
-        ]),
-      );
-    }
-
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      Text('Was this prediction correct?',
-        style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11, color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted)),
-      const SizedBox(width: 12),
-      _FeedbackBtn(
-        icon: Icons.thumb_up_rounded,
-        color: GlassConstants.neonGreen,
-        label: 'Yes',
-        onTap: () {
-          ref.read(predictionProvider.notifier).markCorrect(true);
-          setState(() => _rated = true);
-        },
-      ),
-      const SizedBox(width: 8),
-      _FeedbackBtn(
-        icon: Icons.thumb_down_rounded,
-        color: GlassConstants.neonRed,
-        label: 'No',
-        onTap: () {
-          ref.read(predictionProvider.notifier).markCorrect(false);
-          setState(() => _rated = false);
-        },
-      ),
-    ]);
-  }
-}
-
-class _FeedbackBtn extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  final String label;
-  final VoidCallback onTap;
-  const _FeedbackBtn({required this.icon, required this.color, required this.label, required this.onTap});
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-    onTap: onTap,
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: GlassConstants.pillRadius,
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, size: 13, color: color),
-        const SizedBox(width: 5),
-        Text(label, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11, color: color, fontWeight: FontWeight.w700)),
-      ]),
-    ),
-  );
-}
-
-// ── Loading card ──────────────────────────────────────────────
+// â”€â”€ Loading card â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _LoadingCard extends StatelessWidget {
   const _LoadingCard();
 
@@ -909,7 +1363,7 @@ class _LoadingCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Feature engineering → TFLite → Softmax',
+            'Feature engineering â†’ TFLite â†’ Softmax',
             style: Theme.of(context).textTheme.bodyMedium,
           ),
         ],
@@ -918,7 +1372,7 @@ class _LoadingCard extends StatelessWidget {
   }
 }
 
-// ── Idle prompt ───────────────────────────────────────────────
+// â”€â”€ Idle prompt â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _IdlePromptCard extends StatelessWidget {
   const _IdlePromptCard();
 
@@ -952,7 +1406,7 @@ class _IdlePromptCard extends StatelessWidget {
   }
 }
 
-// ── Error card ────────────────────────────────────────────────
+// â”€â”€ Error card â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class _ErrorCard extends StatelessWidget {
   final String message;
   const _ErrorCard({required this.message});

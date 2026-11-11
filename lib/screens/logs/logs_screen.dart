@@ -77,20 +77,25 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
                 onPressed: () async {
                   final svc = ref.read(firebaseServiceProvider);
                   final uid = svc.currentUser?.uid ?? 'local_user';
-                  ContextCollectorService.instance.start(userId: uid);
+                  final snap = await ContextCollectorService.instance.captureNow(userId: uid);
                   ref.invalidate(_snapshotsProvider);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      backgroundColor: isDark ? const Color(0xFF1E2139) : GlassConstants.cardBackground,
-                      content: const Text(
-                        'Captured new live context snapshot!',
-                        style: TextStyle(
-                          fontFamily: 'JetBrainsMono',
-                          color: GlassConstants.neonCyan,
+                  if (context.mounted) {
+                    final appCount = snap?.foregroundApps.length ?? 0;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        backgroundColor: isDark ? const Color(0xFF1E2139) : GlassConstants.cardBackground,
+                        content: Text(
+                          snap != null
+                              ? 'Live snapshot captured! ($appCount active apps recorded)'
+                              : 'Captured new live context snapshot!',
+                          style: const TextStyle(
+                            fontFamily: 'JetBrainsMono',
+                            color: GlassConstants.neonCyan,
+                          ),
                         ),
                       ),
-                    ),
-                  );
+                    );
+                  }
                 },
                 icon: const Icon(Icons.camera_alt_outlined, size: 16),
                 label: const Text('CAPTURE NOW',

@@ -47,30 +47,30 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyAnAmlsqiMlFYQ0nyokCtrU683bJK-FrBY',
-    appId: '1:11237150799:web:42b5566c74db89ff265a3a',
-    messagingSenderId: '11237150799',
-    projectId: 'zari-9f575',
-    authDomain: 'zari-9f575.firebaseapp.com',
-    storageBucket: 'zari-9f575.firebasestorage.app',
-    measurementId: 'G-G4HV9WP0Q7',
+    apiKey: 'AIzaSyCdHOZM_JqThO_Gc5WQ-SEEfuJ2Qi0SMBQ',
+    appId: '1:307416462180:web:7f638248e7946150794071',
+    messagingSenderId: '307416462180',
+    projectId: 'zaripro-a7d6a',
+    authDomain: 'zaripro-a7d6a.firebaseapp.com',
+    storageBucket: 'zaripro-a7d6a.firebasestorage.app',
+    measurementId: 'G-E9WN3CVPB2',
   );
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyCODXdKAiNKG-qSL5rO__3GWA7-WoOgiAY',
-    appId: '1:11237150799:android:af2669054dd204fa265a3a',
-    messagingSenderId: '11237150799',
-    projectId: 'zari-9f575',
-    storageBucket: 'zari-9f575.firebasestorage.app',
+    apiKey: 'AIzaSyCdHOZM_JqThO_Gc5WQ-SEEfuJ2Qi0SMBQ',
+    appId: '1:307416462180:web:7f638248e7946150794071',
+    messagingSenderId: '307416462180',
+    projectId: 'zaripro-a7d6a',
+    storageBucket: 'zaripro-a7d6a.firebasestorage.app',
   );
 
   static const FirebaseOptions windows = FirebaseOptions(
-    apiKey: 'AIzaSyAnAmlsqiMlFYQ0nyokCtrU683bJK-FrBY',
-    appId: '1:11237150799:web:8e9f3aa1eb58300c265a3a',
-    messagingSenderId: '11237150799',
-    projectId: 'zari-9f575',
-    authDomain: 'zari-9f575.firebaseapp.com',
-    storageBucket: 'zari-9f575.firebasestorage.app',
-    measurementId: 'G-S9D60MN2MD',
+    apiKey: 'AIzaSyCdHOZM_JqThO_Gc5WQ-SEEfuJ2Qi0SMBQ',
+    appId: '1:307416462180:web:7f638248e7946150794071',
+    messagingSenderId: '307416462180',
+    projectId: 'zaripro-a7d6a',
+    authDomain: 'zaripro-a7d6a.firebaseapp.com',
+    storageBucket: 'zaripro-a7d6a.firebasestorage.app',
+    measurementId: 'G-E9WN3CVPB2',
   );
 }

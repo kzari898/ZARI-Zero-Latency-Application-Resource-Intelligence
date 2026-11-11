@@ -24,6 +24,7 @@ import '../../screens/safety_monitor/safety_monitor_screen.dart';
 import '../../screens/profile/profile_screen.dart';
 import '../../screens/logs/logs_screen.dart';
 import '../../screens/settings/settings_screen.dart';
+import '../../screens/settings/account_security_screen.dart';
 import '../../screens/green_mode/green_mode_screen.dart';
 import '../../screens/scheduler/scheduler_screen.dart';
 import '../../screens/not_found/not_found_screen.dart';
@@ -65,6 +66,7 @@ abstract final class AppRoutes {
   static const String scheduler      = '/scheduler';
   static const String profile        = '/profile';
   static const String settings       = '/settings';
+  static const String accountSecurity = '/settings/account-security';
   static const String chatbot        = '/chatbot';
 }
 
@@ -247,6 +249,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             pageBuilder: (context, state) => _fadeScalePage(
               key: state.pageKey,
               child: const SettingsScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.accountSecurity,
+            pageBuilder: (context, state) => _fadeScalePage(
+              key: state.pageKey,
+              child: const AccountSecurityScreen(),
             ),
           ),
           GoRoute(

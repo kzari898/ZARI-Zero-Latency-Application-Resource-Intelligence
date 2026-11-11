@@ -68,7 +68,7 @@ class EmailOtpService {
       Future<String?> tryFetchWithToken(String token) async {
         try {
           final response = await http.post(
-            Uri.parse('https://identitytoolkit.googleapis.com/v1/projects/zari-9f575/accounts:sendOobCode'),
+            Uri.parse('https://identitytoolkit.googleapis.com/v1/projects/zaripro-a7d6a/accounts:sendOobCode'),
             headers: {
               'Authorization': 'Bearer $token',
               'Content-Type': 'application/json',
@@ -360,9 +360,9 @@ class EmailOtpService {
 
     String webResetUrl;
     if (oobCode != null && oobCode.isNotEmpty) {
-      webResetUrl = 'https://zari-9f575.web.app/reset-password.html?email=$encodedEmail&oobCode=$oobCode&token=$resetToken';
+      webResetUrl = 'https://zaripro-a7d6a.web.app/reset-password.html?email=$encodedEmail&oobCode=$oobCode&token=$resetToken';
     } else {
-      webResetUrl = 'https://zari-9f575.web.app/reset-password.html?email=$encodedEmail&token=$resetToken';
+      webResetUrl = 'https://zaripro-a7d6a.web.app/reset-password.html?email=$encodedEmail&token=$resetToken';
     }
 
     debugPrint('[EmailOtpService] Generated interactive web URL: $webResetUrl');

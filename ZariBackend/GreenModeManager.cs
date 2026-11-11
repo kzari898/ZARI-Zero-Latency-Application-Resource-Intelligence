@@ -62,7 +62,8 @@ namespace ZariBackend
 
         private async Task Load()
         {
-            var setting = await _db.AppSettings
+            using var db = new ZariContext();
+            var setting = await db.AppSettings
                 .AsNoTracking()
                 .FirstOrDefaultAsync(s => s.Key == SettingKey);
 
@@ -75,20 +76,21 @@ namespace ZariBackend
             _cachedState = on;
             _loaded = true;
 
-            var existing = await _db.AppSettings
+            using var db = new ZariContext();
+            var existing = await db.AppSettings
                 .FirstOrDefaultAsync(s => s.Key == SettingKey);
 
             if (existing is null)
             {
-                _db.AppSettings.Add(new AppSetting { Key = SettingKey, Value = on ? "1" : "0" });
+                db.AppSettings.Add(new AppSetting { Key = SettingKey, Value = on ? "1" : "0" });
             }
             else
             {
                 existing.Value = on ? "1" : "0";
-                _db.AppSettings.Update(existing);
+                db.AppSettings.Update(existing);
             }
 
-            await _db.SaveChangesAsync();
+            await db.SaveChangesAsync();
         }
     }
 }

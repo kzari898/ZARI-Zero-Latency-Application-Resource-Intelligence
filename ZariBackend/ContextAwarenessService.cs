@@ -48,6 +48,13 @@ namespace ZariBackend
             "taskhostw","ctfmon","fontdrvhost","MicrosoftEdgeUpdate",
             "MsMpEng","NisSrv","spoolsv","CompatTelRunner",
             "WUDFHost","WmiPrvSE",
+            // Command shells, terminals, internal CLIs, runtime engines
+            "cmd","powershell","pwsh","WindowsTerminal","wt",
+            "conhost","wscript","cscript","bash","wsl","wslhost",
+            "dart","flutter","MSBuild","dotnet","VBCSCompiler","OpenConsole",
+            // Internal background web renderers / notification root hosts
+            "msedgewebview2","msedgewebview","webview2","microsoftedgewebview2",
+            "WhatsApp.Root",
         };
 
         public ContextAwarenessService(ZariContext db)
@@ -132,6 +139,7 @@ namespace ZariBackend
         {
             try
             {
+                using var db = new ZariContext();
                 var log = new ContextLog
                 {
                     Timestamp       = ctx.Timestamp,
@@ -141,8 +149,8 @@ namespace ZariBackend
                     SystemState     = ctx.SystemState,
                     RunningApps     = string.Join(",", ctx.RunningApps),
                 };
-                _db.ContextLogs.Add(log);
-                await _db.SaveChangesAsync();
+                db.ContextLogs.Add(log);
+                await db.SaveChangesAsync();
             }
             catch (Exception ex)
             {

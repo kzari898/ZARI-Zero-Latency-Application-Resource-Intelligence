@@ -18,13 +18,6 @@ using ZariBackend;
 
 try
 {
-// ── Single-instance guard (prevents duplicate processes) ─────
-using var mutex = new Mutex(true, "Global\\ZARI_BackgroundCollector", out bool isNew);
-if (!isNew)
-{
-    // Another instance is already running — exit silently
-    Environment.Exit(0);
-}
 
 // ── CLI Command Handling ─────────────────────────────────────
 if (args.Length > 0)
@@ -69,16 +62,14 @@ Console.WriteLine();
 //  Bootstrap
 // ─────────────────────────────────────────────────────────────
 
-var db = new ZariContext();                 // SQLite via EF Core
-
 // ── Module 1: Green Mode Manager ────────────────────────────
-var greenMode = new GreenModeManager(db);
+var greenMode = new GreenModeManager(new ZariContext());
 
 // ── Module 2: Prediction Scheduler ──────────────────────────
-var scheduler = new PredictionScheduler(db);
+var scheduler = new PredictionScheduler(new ZariContext());
 
 // ── Module 3: Context Awareness Service ─────────────────────
-var context   = new ContextAwarenessService(db);
+var context   = new ContextAwarenessService(new ZariContext());
 
 // ── Module 4: Prediction Engine ─────────────────────────────
 var engine    = new PredictionEngine();
@@ -91,16 +82,16 @@ var safety    = new ResourceSafetyGuard();
 var action    = new ZARIActionEngine(greenMode, scheduler, safety);
 
 // ── Module 8: Local Data Manager ────────────────────────────
-var localData = new LocalDataManager(db);
+var localData = new LocalDataManager(new ZariContext());
 
 // ── Module 9: Cloud Sync Manager ────────────────────────────
-var cloud     = new CloudSyncManager(db, localData);
+var cloud     = new CloudSyncManager(new ZariContext(), localData);
 
 // ── Module 10: Energy Monitor ────────────────────────────────
 var energy    = new EnergyMonitor();
 
 // ── Module 7: Dashboard Manager ─────────────────────────────
-var dashboard = new DashboardManager(db, safety, engine, greenMode, energy);
+var dashboard = new DashboardManager(new ZariContext(), safety, engine, greenMode, energy);
 
 // ─────────────────────────────────────────────────────────────
 //  Log file
@@ -115,16 +106,116 @@ Console.WriteLine();
 // ─────────────────────────────────────────────────────────────
 //  Background Data Collector – runs in parallel, no Flutter needed
 // ─────────────────────────────────────────────────────────────
-var cts       = new CancellationTokenSource();
-// IMPORTANT: DbContext is NOT thread-safe — the collector runs on a
-// separate thread (Task.Run), so it MUST have its own ZariContext.
-var collectorDb = new ZariContext();
-var collector   = new BackgroundDataCollector(collectorDb);
-var collectorTask = Task.Run(() => collector.RunAsync(cts.Token));
+var cts = new CancellationTokenSource();
+
+// Console errors from broken pipe / no attached console — suppress them
+try { Console.OutputEncoding = System.Text.Encoding.UTF8; } catch { }
+
+// ── Self-restarting collector supervisor ─────────────────────
+// If RunAsync ever exits for ANY reason, this restarts it immediately.
+var collectorTask = Task.Run(async () =>
+{
+    while (!cts.Token.IsCancellationRequested)
+    {
+        try
+        {
+            var db        = new ZariContext();
+            var collector = new BackgroundDataCollector(db);
+            await collector.RunAsync(cts.Token);
+        }
+        catch (OperationCanceledException) { break; }
+        catch (Exception ex)
+        {
+            try { File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "zariengine.log"),
+                $"[{DateTime.Now:HH:mm:ss}] [Supervisor] Collector crashed, restarting: {ex.Message}\n"); } catch { }
+        }
+        // Brief pause before restart to avoid tight crash loop
+        try { await Task.Delay(TimeSpan.FromSeconds(5), cts.Token); } catch { break; }
+    }
+});
 
 // Graceful shutdown on Ctrl+C or process exit
-Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+try { Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); }; } catch { }
 AppDomain.CurrentDomain.ProcessExit += (_, _) => cts.Cancel();
+
+// ─────────────────────────────────────────────────────────────
+//  Weekly Auto-Retrain Checker
+//  Every 24 hours: reads training_status.json.
+//  If last training was 7+ days ago → fires auto_retrain_service.py
+// ─────────────────────────────────────────────────────────────
+_ = Task.Run(async () =>
+{
+    // Wait 5 minutes after startup before first check
+    await Task.Delay(TimeSpan.FromMinutes(5), cts.Token).ContinueWith(_ => { });
+
+    while (!cts.Token.IsCancellationRequested)
+    {
+        try
+        {
+            string statusPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                "ZARI_Data", "training_status.json");
+
+            bool shouldRetrain = true;
+            if (File.Exists(statusPath))
+            {
+                string json = await File.ReadAllTextAsync(statusPath);
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("trained_at", out var ta) &&
+                    DateTime.TryParse(ta.GetString(), out DateTime trainedAt))
+                {
+                    double daysSince = (DateTime.Now - trainedAt).TotalDays;
+                    shouldRetrain = daysSince >= 7.0;
+                    Console.WriteLine($"[WeeklyRetrain] Last trained {daysSince:F1} days ago. " +
+                                      $"Retrain: {shouldRetrain}");
+                }
+            }
+            else
+            {
+                Console.WriteLine("[WeeklyRetrain] No training_status.json found — triggering initial train.");
+            }
+
+            if (shouldRetrain)
+            {
+                // Find script relative to the binary
+                string scriptDir  = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
+                    "..", "..", "..", "..", "..", "..", "scripts"));
+                string scriptPath = Path.Combine(scriptDir, "auto_retrain_service.py");
+
+                if (File.Exists(scriptPath))
+                {
+                    Console.ForegroundColor = ConsoleColor.Magenta;
+                    Console.WriteLine($"[WeeklyRetrain] Launching: {scriptPath}");
+                    Console.ResetColor();
+
+                    var psi = new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName               = "python",
+                        Arguments              = $"\"{scriptPath}\" --no-multiuser",
+                        UseShellExecute        = false,
+                        RedirectStandardOutput = false,
+                        RedirectStandardError  = false,
+                        CreateNoWindow         = true,
+                    };
+                    System.Diagnostics.Process.Start(psi);
+                    // Fire-and-forget — let the training script run independently
+                }
+                else
+                {
+                    Console.WriteLine($"[WeeklyRetrain] Script not found at: {scriptPath}");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[WeeklyRetrain] Error: {ex.Message}");
+        }
+
+        // Check again in 24 hours
+        try { await Task.Delay(TimeSpan.FromHours(24), cts.Token); }
+        catch (OperationCanceledException) { break; }
+    }
+});
 
 
 // ─────────────────────────────────────────────────────────────
@@ -148,25 +239,27 @@ catch (Exception ex)
 }
 
 Console.WriteLine();
-Console.WriteLine("[ZARI] Starting main intelligence loop…");
+Console.WriteLine("[ZARI] Collector running. Intelligence loop starting in background.");
 Console.WriteLine("─────────────────────────────────────────────────────────");
 
 // ─────────────────────────────────────────────────────────────
-//  Main Intelligence Loop
+//  Main Intelligence Loop — runs as fire-and-forget background task
+//  so any crash inside it does NOT kill the process or the collector
 // ─────────────────────────────────────────────────────────────
 int tick = 0;
 
-while (true)
+_ = Task.Run(async () =>
 {
+  while (!cts.Token.IsCancellationRequested)
+  {
     tick++;
     try
     {
         DateTime now = DateTime.Now;
 
-        // ── Determine polling interval ────────────────────────
-        //    Module 1: Green Mode slows the pulse.
-        TimeSpan interval = await greenMode.GetPollInterval();
-        bool     isGreen  = await greenMode.IsGreenModeActive();
+        TimeSpan interval = TimeSpan.FromSeconds(10);
+        bool isGreen = false;
+        try { interval = await greenMode.GetPollInterval(); isGreen = await greenMode.IsGreenModeActive(); } catch { }
 
         Console.WriteLine();
         SafeColor(ConsoleColor.DarkGray);
@@ -180,20 +273,23 @@ while (true)
         {
             Console.WriteLine($"[{now:HH:mm:ss}] No user apps detected – skipping inference.");
             await Task.Delay(interval);
-            continue;
+            continue;  // Keep looping, collector still runs in background
         }
 
         Console.WriteLine($"[Context] Apps: {string.Join(", ", ctx.RunningApps)}");
         Console.WriteLine($"[Context] Active: {ctx.ActiveApplication} | WiFi: {ctx.WifiSsid}");
 
         // ── Save to training store ────────────────────────────
-        db.AppSnapshots.Add(new AppSnapshot
+        using (var snapDb = new ZariContext())
         {
-            Timestamp   = now,
-            WifiSsid    = ctx.WifiSsid,
-            RunningApps = string.Join(",", ctx.RunningApps),
-        });
-        await db.SaveChangesAsync();
+            snapDb.AppSnapshots.Add(new AppSnapshot
+            {
+                Timestamp   = now,
+                WifiSsid    = ctx.WifiSsid,
+                RunningApps = string.Join(",", ctx.RunningApps),
+            });
+            await snapDb.SaveChangesAsync();
+        }
 
         // ══════════════════════════════════════════════════════
         //  FINAL INTEGRATION LOGIC
@@ -283,8 +379,21 @@ while (true)
         LogLine($"[ERROR] {ex.Message}");
     }
 
-    await Task.Delay(await greenMode.GetPollInterval());
-}
+    try { await Task.Delay(await greenMode.GetPollInterval(), cts.Token).ConfigureAwait(false); }
+    catch { await Task.Delay(TimeSpan.FromSeconds(10)); }
+  }  // end while
+}); // end Task.Run
+
+// ── Keep process alive forever ────────────────────────────────
+// collectorTask is a supervisor loop (never ends), but as extra safety
+// we also await an infinite task — process can only exit via cts.Cancel()
+var neverTask = new TaskCompletionSource<bool>().Task;
+cts.Token.Register(() => { /* cancelled — let process exit cleanly */ });
+await Task.WhenAny(collectorTask, neverTask);
+// If collectorTask somehow ended, keep spinning
+while (!cts.Token.IsCancellationRequested) { await Task.Delay(TimeSpan.FromSeconds(30)); }
+
+
 
 // ─────────────────────────────────────────────────────────────
 //  Helper

@@ -6,6 +6,12 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
+try {
+  require("dotenv").config();
+} catch (_) {
+  // dotenv optional in production if passed via process.env
+}
+
 const app = express();
 app.use(cors());
 app.use(express.json());

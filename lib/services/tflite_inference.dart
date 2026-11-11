@@ -154,7 +154,10 @@ class TFLiteInferenceService {
   }
 
   // ── Init ───────────────────────────────────────────────────
+  bool _loadFailed = false;
+
   Future<void> loadModel({List<String> appLabels = const []}) async {
+    if (_loadFailed) return; // native library unavailable; don't retry
     try {
       final modelFile = await _customModelFile;
       final labelsFile = await _customLabelsFile;
@@ -183,8 +186,11 @@ class TFLiteInferenceService {
       }
       debugPrint('[TFLite] Model loaded. Input: '
           '${_interpreter!.getInputTensors().first.shape}');
-    } on Exception catch (e) {
-      debugPrint('[TFLite] Load failed: $e');
+    } catch (e) {
+      // Includes ArgumentError from a missing libtensorflowlite_c-win.dll.
+      _interpreter = null;
+      _loadFailed = true;
+      debugPrint('[TFLite] Load failed (using fallback predictor): $e');
     }
   }
 

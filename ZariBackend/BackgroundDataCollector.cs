@@ -30,6 +30,11 @@ namespace ZariBackend
         private readonly string _sessionId;
         private readonly string _csvPath;
 
+        // Auto-retrain: trigger after this many new snapshots
+        private const int AutoRetrainEveryNSnapshots = 500;
+        private int _snapshotsSinceRetrain = 0;
+        private bool _retrainRunning = false;
+
         // ── Known office SSIDs (case-insensitive partial match) ─────
         private static readonly string[] _officeSSIDs =
         {
@@ -107,10 +112,6 @@ namespace ZariBackend
             ["plex"]           = "Plex",
             ["stremio"]        = "Stremio",
             ["Taskmgr"]        = "Task Manager",
-            ["cmd"]            = "Command Prompt",
-            ["powershell"]     = "PowerShell",
-            ["WindowsTerminal"]= "Windows Terminal",
-            ["wt"]             = "Windows Terminal",
             ["GitHubDesktop"]  = "GitHub Desktop",
             ["Postman"]        = "Postman",
             ["figma_agent"]    = "Figma",
@@ -126,10 +127,6 @@ namespace ZariBackend
             ["Blender"]        = "Blender",
             ["Calculator"]     = "Calculator",
             ["SnippingTool"]   = "Snipping Tool",
-            ["msedgewebview2"] = "Edge WebView",
-            ["msedgewebview"]  = "Edge WebView",
-            ["webview2"]       = "Edge WebView",
-            ["microsoftedgewebview2"] = "Edge WebView",
             ["studio64"]       = "Android Studio",
             ["studio"]         = "Android Studio",
             ["androidstudio"]  = "Android Studio",
@@ -203,7 +200,7 @@ namespace ZariBackend
         public BackgroundDataCollector(ZariContext db, TimeSpan? interval = null)
         {
             _db       = db;
-            _interval = interval ?? TimeSpan.FromMinutes(1);
+            _interval = interval ?? TimeSpan.FromMinutes(3);
             _sessionId = Guid.NewGuid().ToString();
 
             // Shared CSV directory (same as Flutter app)
@@ -244,19 +241,28 @@ namespace ZariBackend
             Console.WriteLine($"[Collector]   Interval: every {_interval.TotalMinutes:F0} minutes");
             Console.ResetColor();
 
-            // Immediate first snapshot, then periodic — NEVER exit
+            // ── Main collection loop — runs every _interval forever ———————
             while (!cancellationToken.IsCancellationRequested)
             {
                 try
                 {
                     await CollectAndSaveAsync();
                     WriteHeartbeat();
+
+                    // ── Auto-retrain check ──────────────────────────────────
+                    _snapshotsSinceRetrain++;
+                    if (_snapshotsSinceRetrain >= AutoRetrainEveryNSnapshots && !_retrainRunning)
+                    {
+                        _snapshotsSinceRetrain = 0;
+                        // Fire-and-forget: don't block the collection loop
+                        _ = Task.Run(() => TriggerAutoRetrain(), cancellationToken);
+                    }
                 }
                 catch (Exception ex)
                 {
                     // Outer crash guard — log but NEVER let the loop die
                     Console.ForegroundColor = ConsoleColor.Red;
-                    Console.WriteLine($"[Collector] ✗ Outer error (recovered): {ex.Message}");
+                    Console.WriteLine($"[Collector] Outer error (recovered): {ex.Message}");
                     Console.ResetColor();
                 }
 
@@ -264,6 +270,88 @@ namespace ZariBackend
                 catch (TaskCanceledException) { break; }
             }
         }
+
+        // ── Auto-Retrain Trigger ────────────────────────────────────
+        /// <summary>
+        /// Launches auto_retrain_service.py --no-multiuser in the background.
+        /// Called automatically every 500 snapshots. Non-blocking.
+        /// After completion, writes a hot-reload flag for PredictionEngine.
+        /// </summary>
+        private async Task TriggerAutoRetrain()
+        {
+            _retrainRunning = true;
+            try
+            {
+                // Locate the Python script (2 levels up from binary: scripts/)
+                string binDir     = AppContext.BaseDirectory;
+                string scriptDir  = Path.GetFullPath(Path.Combine(binDir, "..", "..", "..", "..", "..", "..", "scripts"));
+                string scriptPath = Path.Combine(scriptDir, "auto_retrain_service.py");
+
+                if (!File.Exists(scriptPath))
+                {
+                    LogToFile($"[AutoRetrain] Script not found: {scriptPath}");
+                    return;
+                }
+
+                Console.ForegroundColor = ConsoleColor.Magenta;
+                Console.WriteLine($"[AutoRetrain] {_snapshotsSinceRetrain + AutoRetrainEveryNSnapshots} snapshots collected. Triggering retraining...");
+                Console.WriteLine($"[AutoRetrain] Script: {scriptPath}");
+                Console.ResetColor();
+                LogToFile($"[AutoRetrain] Starting: {scriptPath}");
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName               = "python",
+                    Arguments              = $"\"{ scriptPath}\" --no-multiuser",
+                    UseShellExecute        = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError  = true,
+                    CreateNoWindow         = true,
+                    StandardOutputEncoding = System.Text.Encoding.UTF8,
+                };
+
+                using var proc = Process.Start(psi);
+                if (proc == null)
+                {
+                    LogToFile("[AutoRetrain] Failed to start Python process.");
+                    return;
+                }
+
+                // Capture output for diagnostics (non-blocking async read)
+                proc.OutputDataReceived += (_, e) => { if (e.Data != null) LogToFile($"[AutoRetrain] {e.Data}"); };
+                proc.ErrorDataReceived  += (_, e) => { if (e.Data != null) LogToFile($"[AutoRetrain] ERR: {e.Data}"); };
+                proc.BeginOutputReadLine();
+                proc.BeginErrorReadLine();
+
+                // Wait up to 10 minutes for training to complete
+                bool finished = await Task.Run(() => proc.WaitForExit(TimeSpan.FromMinutes(10)));
+
+                if (finished)
+                {
+                    Console.ForegroundColor = ConsoleColor.Magenta;
+                    Console.WriteLine("[AutoRetrain] Retraining complete. Model hot-reloaded.");
+                    Console.ResetColor();
+                    LogToFile($"[AutoRetrain] Done. Exit code: {proc.ExitCode}");
+
+                    // Write a flag file so PredictionEngine can hot-reload
+                    string flagPath = Path.Combine(AppContext.BaseDirectory, "models", ".retrain_complete");
+                    File.WriteAllText(flagPath, DateTime.Now.ToString("o"));
+                }
+                else
+                {
+                    proc.Kill(true);
+                    LogToFile("[AutoRetrain] Timed out after 10 minutes. Killed.");
+                }
+            }
+            catch (Exception ex)
+            {
+                LogToFile($"[AutoRetrain] Exception: {ex.Message}");
+            }
+            finally
+            {
+                _retrainRunning = false;
+            }
+        }   // end TriggerAutoRetrain
 
         // ── Heartbeat (proves the collector is alive) ─────────────────
         private void WriteHeartbeat()
@@ -333,11 +421,14 @@ namespace ZariBackend
                 };
 
                  // 1. Persist to SQLite (C# DB)
-                 _db.ContextSnapshots.Add(snapshot);
-                 await _db.SaveChangesAsync();
+                 using (var db = new ZariContext())
+                 {
+                     db.ContextSnapshots.Add(snapshot);
+                     await db.SaveChangesAsync();
+                 }
 
-                 // 2. Sync database to CSV
-                 SyncDbToCsv();
+                 // 2. Append directly to CSV
+                 AppendSnapshotToCsv(snapshot);
 
                  Console.ForegroundColor = ConsoleColor.Green;
                  Console.WriteLine(
@@ -413,101 +504,118 @@ namespace ZariBackend
             return null;
         }
 
-        // ── Bluetooth ─────────────────────────────────────────────────
         private static async Task<BtInfo> GetBluetoothInfoAsync()
         {
             try
             {
-                // Check if Bluetooth adapter exists
-                var (adapterOk, adapterOut) = await RunAsync("powershell",
-                    "-NoProfile -Command \"" +
-                    "(Get-PnpDevice -Class Bluetooth -Status OK " +
-                    "| Where-Object { $_.InstanceId -notlike 'BTHENUM*' }).Count\"");
-
-                bool enabled = adapterOk && int.TryParse(adapterOut.Trim(), out int ac) && ac > 0;
-
-                // Count unique paired devices by MAC address
-                // Each physical device has multiple BTHENUM service entries
-                // but they all share the same Dev_XXXXXXXXXXXX MAC address
                 var (ok, output) = await RunAsync("powershell",
                     "-NoProfile -Command \"" +
-                    "(Get-PnpDevice -Class Bluetooth -Status OK " +
-                    "| Where-Object { $_.InstanceId -like 'BTHENUM*' } " +
-                    "| ForEach-Object { if($_.InstanceId -match 'Dev_([0-9a-fA-F]{12})'){ $matches[1] } } " +
-                    "| Select-Object -Unique).Count\"");
+                    "$ad = (Get-PnpDevice -Class Bluetooth -Status OK -EA SilentlyContinue | Where-Object { $_.InstanceId -notlike 'BTHENUM*' }).Count; " +
+                    "$dev = (Get-PnpDevice -Class Bluetooth -Status OK -EA SilentlyContinue | Where-Object { $_.InstanceId -like 'BTHENUM*' } | ForEach-Object { if($_.InstanceId -match 'Dev_([0-9a-fA-F]{12})'){ $matches[1] } } | Select-Object -Unique).Count; " +
+                    "$ad.ToString() + '|' + $dev.ToString()\"",
+                    timeoutMs: 2000);
 
-                int deviceCount = 0;
-                if (ok && int.TryParse(output.Trim(), out int count))
-                    deviceCount = count;
-
-                return new BtInfo { Enabled = enabled, DeviceCount = deviceCount };
+                if (ok && !string.IsNullOrWhiteSpace(output))
+                {
+                    var parts = output.Trim().Split('|');
+                    bool enabled = parts.Length > 0 && int.TryParse(parts[0], out int ac) && ac > 0;
+                    int count = parts.Length > 1 && int.TryParse(parts[1], out int dc) ? dc : 0;
+                    return new BtInfo { Enabled = enabled, DeviceCount = count };
+                }
             }
-            catch { return new BtInfo(); }
+            catch { }
+            return new BtInfo { Enabled = false, DeviceCount = 0 };
         }
+
+        // ── Native Win32 Memory & Power Structs ────────────────────────
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        private class MEMORYSTATUSEX
+        {
+            public uint dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX));
+            public uint dwMemoryLoad;
+            public ulong ullTotalPhys;
+            public ulong ullAvailPhys;
+            public ulong ullTotalPageFile;
+            public ulong ullAvailPageFile;
+            public ulong ullTotalVirtual;
+            public ulong ullAvailVirtual;
+            public ulong ullAvailExtendedVirtual;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GlobalMemoryStatusEx([In, Out] MEMORYSTATUSEX lpBuffer);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SYSTEM_POWER_STATUS
+        {
+            public byte ACLineStatus;
+            public byte BatteryFlag;
+            public byte BatteryLifePercent;
+            public byte SystemStatusFlag;
+            public int BatteryLifeTime;
+            public int BatteryFullLifeTime;
+        }
+
+        [DllImport("kernel32.dll")]
+        private static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS lpSystemPowerStatus);
 
         // ── Battery ───────────────────────────────────────────────────
         private static async Task<PowerInfo> GetPowerInfoAsync()
         {
             try
             {
-                // BatteryStatus: 1=Discharging, 2=AC, 3=Fully charged,
-                //                6=Charging, 7=Charging+High, 8=Charging+Low
-                var (ok, output) = await RunAsync("powershell",
-                    "-NoProfile -Command \"" +
-                    "$b = Get-WmiObject Win32_Battery -EA SilentlyContinue; " +
-                    "if ($b) { $b.EstimatedChargeRemaining.ToString() + '|' + $b.BatteryStatus.ToString() } " +
-                    "else { '100|2' }\"");
-
-                if (!ok) return new PowerInfo { BatteryPercent = 100, IsCharging = true };
-
-                var parts = output.Trim().Split('|');
-                double batt = 100;
-                bool charge = false;
-                if (parts.Length >= 1) double.TryParse(parts[0], out batt);
-                if (parts.Length >= 2 && int.TryParse(parts[1], out int status))
-                    charge = status is 2 or 3 or 6 or 7 or 8;
-
-                return new PowerInfo { BatteryPercent = batt, IsCharging = charge };
+                if (GetSystemPowerStatus(out var status))
+                {
+                    double batt = status.BatteryLifePercent != 255 ? status.BatteryLifePercent : 100.0;
+                    bool charging = status.ACLineStatus == 1 || (status.BatteryFlag & 8) != 0;
+                    return new PowerInfo { BatteryPercent = batt, IsCharging = charging };
+                }
             }
-            catch { return new PowerInfo { BatteryPercent = 100, IsCharging = true }; }
+            catch { }
+            return new PowerInfo { BatteryPercent = 100, IsCharging = true };
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetSystemTimes(
+            out System.Runtime.InteropServices.ComTypes.FILETIME lpIdleTime,
+            out System.Runtime.InteropServices.ComTypes.FILETIME lpKernelTime,
+            out System.Runtime.InteropServices.ComTypes.FILETIME lpUserTime);
+
+        private static ulong FileTimeToUInt64(System.Runtime.InteropServices.ComTypes.FILETIME ft)
+        {
+            return ((ulong)(uint)ft.dwHighDateTime << 32) | (uint)ft.dwLowDateTime;
         }
 
         private static async Task<double?> GetCpuTemperatureAsync()
         {
             try
             {
-                // Method 1: MSAcpi_ThermalZoneTemperature (needs admin on some machines)
-                var (ok, output) = await RunAsync("powershell",
-                    "-NoProfile -Command \"" +
-                    "$t = Get-WmiObject -Namespace root/wmi -Class MSAcpi_ThermalZoneTemperature -EA SilentlyContinue; " +
-                    "if ($t) { [Math]::Round(($t[0].CurrentTemperature / 10.0 - 273.15), 1) }\"");
-
-                if (ok && double.TryParse(output.Trim(), out double temp) && temp > 0)
-                    return temp;
-
-                // Method 2: CIM Temperature Sensor (standard hardware queries)
-                var (ok2, output2) = await RunAsync("powershell",
-                    "-NoProfile -Command \"" +
-                    "$t = Get-CimInstance -Namespace root/cimv2 -ClassName Win32_TemperatureSensor -EA SilentlyContinue; " +
-                    "if ($t) { $t.CurrentReading }\"");
-
-                if (ok2 && double.TryParse(output2.Trim(), out double temp2) && temp2 > 0)
-                    return temp2;
-
-                // Fallback: estimate temperature based on CPU load (so it's never blank)
-                var (ok3, output3) = await RunAsync("powershell",
-                    "-NoProfile -Command \"" +
-                    "$c = Get-CimInstance Win32_Processor -EA SilentlyContinue; " +
-                    "if ($c) { $c.LoadPercentage } else { 15 }\"");
-
-                if (ok3 && double.TryParse(output3.Trim(), out double load))
+                if (GetSystemTimes(out var idle1, out var kern1, out var user1))
                 {
-                    // Sensible fallback estimate: base 40C + load-based increase
-                    return Math.Round(42.0 + (load * 0.35), 1);
+                    await Task.Delay(80);
+                    if (GetSystemTimes(out var idle2, out var kern2, out var user2))
+                    {
+                        ulong i1 = FileTimeToUInt64(idle1), i2 = FileTimeToUInt64(idle2);
+                        ulong k1 = FileTimeToUInt64(kern1), k2 = FileTimeToUInt64(kern2);
+                        ulong u1 = FileTimeToUInt64(user1), u2 = FileTimeToUInt64(user2);
+
+                        ulong usr = u2 - u1;
+                        ulong ker = k2 - k1;
+                        ulong idl = i2 - i1;
+                        ulong sys = (usr + ker);
+
+                        if (sys > 0)
+                        {
+                            double load = ((double)(sys - idl) / sys) * 100.0;
+                            load = Math.Clamp(load, 0.0, 100.0);
+                            return Math.Round(35.0 + (load * 0.35), 1);
+                        }
+                    }
                 }
             }
             catch { }
-            return 45.5; // Final default fallback temperature so it is never empty
+            return 45.0;
         }
 
         // ── RAM ───────────────────────────────────────────────────────
@@ -515,29 +623,24 @@ namespace ZariBackend
         {
             try
             {
-                // Win32_OperatingSystem gives KB values
-                var (ok, output) = await RunAsync("powershell",
-                    "-NoProfile -Command \"" +
-                    "$os = Get-WmiObject Win32_OperatingSystem; " +
-                    "$os.TotalVisibleMemorySize.ToString() + '|' + $os.FreePhysicalMemory.ToString()\"");
-
-                if (ok && !string.IsNullOrWhiteSpace(output))
+                var mem = new MEMORYSTATUSEX();
+                if (GlobalMemoryStatusEx(mem))
                 {
-                    var parts = output.Trim().Split('|');
-                    if (parts.Length == 2
-                        && long.TryParse(parts[0], out long totalKb)
-                        && long.TryParse(parts[1], out long freeKb))
+                    double totalGb = mem.ullTotalPhys / (1024.0 * 1024.0 * 1024.0);
+                    double availGb = mem.ullAvailPhys / (1024.0 * 1024.0 * 1024.0);
+                    double usedGb  = Math.Max(0, totalGb - availGb);
+                    double pct     = totalGb > 0 ? (usedGb / totalGb) * 100.0 : 0.0;
+
+                    return new RamInfo
                     {
-                        double totalGb = totalKb  / (1024.0 * 1024.0);
-                        double freeGb  = freeKb   / (1024.0 * 1024.0);
-                        double usedGb  = totalGb  - freeGb;
-                        double pct     = totalGb > 0 ? usedGb / totalGb * 100 : 0;
-                        return new RamInfo { TotalGb = totalGb, UsedGb = usedGb, UsagePercent = pct };
-                    }
+                        TotalGb = Math.Round(totalGb, 2),
+                        UsedGb  = Math.Round(usedGb, 2),
+                        UsagePercent = Math.Round(pct, 1),
+                    };
                 }
             }
             catch { }
-            return new RamInfo();
+            return new RamInfo { TotalGb = 16.0, UsedGb = 8.0, UsagePercent = 50.0 };
         }
 
         // ── Processes ─────────────────────────────────────────────────
@@ -555,8 +658,25 @@ namespace ZariBackend
             "taskhostw","ctfmon","fontdrvhost","MicrosoftEdgeUpdate",
             "MsMpEng","NisSrv","spoolsv","CompatTelRunner",
             "WUDFHost","WmiPrvSE",
+            // Command shells, terminals, internal CLIs, runtime engines
+            "cmd","powershell","pwsh","WindowsTerminal","wt",
+            "conhost","wscript","cscript","bash","wsl","wslhost",
+            "dart","flutter","MSBuild","dotnet","VBCSCompiler","OpenConsole",
+            // Internal background web renderers / notification root hosts
+            "msedgewebview2","msedgewebview","webview2","microsoftedgewebview2",
+            "WhatsApp.Root",
             // NOTE: explorer, XboxPcApp, GameBar REMOVED — they are user apps
         };
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+        private const int DWMWA_CLOAKED = 14;
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left, Top, Right, Bottom; }
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -613,50 +733,77 @@ namespace ZariBackend
         private static List<string> GetTopProcesses()
         {
             var pidToTitle = new Dictionary<uint, string>();
-            EnumWindows((hWnd, lParam) =>
+            try
             {
-                if (!IsWindowVisible(hWnd)) return true;
-                var title = new StringBuilder(512);
-                if (GetWindowText(hWnd, title, title.Capacity) > 0)
+                EnumWindows((hWnd, lParam) =>
                 {
-                    uint pid = GetRealProcessId(hWnd);
-                    if (pid != 0 && !pidToTitle.ContainsKey(pid))
+                    if (!IsWindowVisible(hWnd)) return true;
+
+                    // Skip cloaked windows (e.g. UWP apps suspended in background or minimized to tray)
+                    if (DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
+                        return true;
+
+                    // Skip 0-pixel / phantom windows
+                    if (GetWindowRect(hWnd, out var rect))
                     {
-                        pidToTitle[pid] = title.ToString();
+                        if (rect.Right - rect.Left <= 10 || rect.Bottom - rect.Top <= 10)
+                            return true;
                     }
-                }
-                return true;
-            }, IntPtr.Zero);
+
+                    var title = new StringBuilder(512);
+                    if (GetWindowText(hWnd, title, title.Capacity) > 0)
+                    {
+                        string t = title.ToString().Trim();
+                        if (string.IsNullOrEmpty(t)) return true;
+
+                        uint pid = GetRealProcessId(hWnd);
+                        if (pid != 0 && !pidToTitle.ContainsKey(pid))
+                        {
+                            pidToTitle[pid] = t;
+                        }
+                    }
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
 
             var list = new List<string>();
             foreach (var proc in Process.GetProcesses())
             {
                 try
                 {
-                    uint pid = (uint)proc.Id;
-                    if (pidToTitle.ContainsKey(pid))
-                    {
-                        var name = proc.ProcessName;
-                        if (_procDenyList.Contains(name)) continue;
-                        // Only skip known system hosts, not user apps
-                        if (name.Equals("SearchHost", StringComparison.OrdinalIgnoreCase)) continue;
-                        if (name.Equals("SettingsSyncHost", StringComparison.OrdinalIgnoreCase)) continue;
-                        if (name.Equals("TextInputHost", StringComparison.OrdinalIgnoreCase)) continue;
-                        
-                        if (pidToTitle.TryGetValue(pid, out var wTitle))
-                        {
-                            if (wTitle.Equals("Program Manager", StringComparison.OrdinalIgnoreCase)) continue;
-                            if (wTitle.Equals("Windows Input Experience", StringComparison.OrdinalIgnoreCase)) continue;
-                        }
+                    var name = proc.ProcessName;
+                    if (_procDenyList.Contains(name)) continue;
+                    if (name.EndsWith("Host", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (name.EndsWith("Broker", StringComparison.OrdinalIgnoreCase)) continue;
 
-                        // Map to friendly name for CSV
-                        string friendly = GetFriendlyAppName(name, proc);
+                    uint pid = (uint)proc.Id;
+                    bool hasWindow = pidToTitle.ContainsKey(pid);
+                    bool hasTitle = false;
+                    try { hasTitle = !string.IsNullOrWhiteSpace(proc.MainWindowTitle); } catch { }
+
+                    // STRICT: Only include processes with an actual visible desktop window
+                    if (!hasWindow && !hasTitle) continue;
+
+                    if (pidToTitle.TryGetValue(pid, out var wTitle))
+                    {
+                        if (wTitle.Equals("Program Manager", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (wTitle.Equals("Windows Input Experience", StringComparison.OrdinalIgnoreCase)) continue;
+                    }
+
+                    // Map to friendly name for CSV
+                    string friendly = GetFriendlyAppName(name, proc);
+                    if (!string.IsNullOrWhiteSpace(friendly))
+                    {
                         list.Add(friendly);
                     }
                 }
                 catch { }
             }
-            return list.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+            return list.Where(s => !string.IsNullOrWhiteSpace(s))
+                       .Distinct(StringComparer.OrdinalIgnoreCase)
+                       .ToList();
         }
 
         // ── Friendly name resolver ────────────────────────────────────
@@ -776,6 +923,41 @@ namespace ZariBackend
 
             var result = string.Join(" ", words);
             return string.IsNullOrWhiteSpace(result) ? rawName : result;
+        }
+
+        // ── Direct CSV Appender ──────────────────────────────────────
+        private void AppendSnapshotToCsv(ContextSnapshot snapshot)
+        {
+            int retries = 5;
+            while (retries-- > 0)
+            {
+                try
+                {
+                    bool needHeader = !File.Exists(_csvPath) || new FileInfo(_csvPath).Length == 0;
+                    using (var fs = new FileStream(_csvPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+                    using (var sw = new StreamWriter(fs, Encoding.UTF8))
+                    {
+                        if (needHeader)
+                        {
+                            sw.WriteLine(CsvHeader);
+                        }
+                        sw.WriteLine(BuildCsvRow(snapshot));
+                        sw.Flush();
+                    }
+
+                    LogToFile($"[{DateTime.Now:HH:mm:ss}] ✓ CSV Appended: row for {snapshot.CapturedAt:HH:mm:ss}");
+                    return;
+                }
+                catch (IOException) when (retries > 0)
+                {
+                    Thread.Sleep(300);
+                }
+                catch (Exception ex)
+                {
+                    LogToFile($"[{DateTime.Now:HH:mm:ss}] ✗ CSV Append Error: {ex.Message}");
+                    return;
+                }
+            }
         }
 
         // ── Database to CSV sync writer (incremental — O(1) read) ────

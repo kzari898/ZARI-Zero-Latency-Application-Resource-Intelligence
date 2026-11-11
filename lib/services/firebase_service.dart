@@ -50,6 +50,54 @@ class FirebaseService {
   Future<void> sendPasswordReset(String email) =>
       _auth.sendPasswordResetEmail(email: email);
 
+  /// Securely re-authenticates the current user and updates their password
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final user = _auth.currentUser;
+    if (user == null || user.email == null) {
+      throw FirebaseAuthException(
+        code: 'user-not-found',
+        message: 'No active signed-in user with email found.',
+      );
+    }
+
+    // 1. Re-authenticate user with current password
+    final cred = EmailAuthProvider.credential(
+      email: user.email!,
+      password: currentPassword,
+    );
+    await user.reauthenticateWithCredential(cred);
+
+    // 2. Update password
+    await user.updatePassword(newPassword);
+  }
+
+  /// Securely re-authenticates the current user and updates email address
+  Future<void> updateEmailAddress({
+    required String currentPassword,
+    required String newEmail,
+  }) async {
+    final user = _auth.currentUser;
+    if (user == null || user.email == null) {
+      throw FirebaseAuthException(
+        code: 'user-not-found',
+        message: 'No active signed-in user with email found.',
+      );
+    }
+
+    // 1. Re-authenticate user with current password
+    final cred = EmailAuthProvider.credential(
+      email: user.email!,
+      password: currentPassword,
+    );
+    await user.reauthenticateWithCredential(cred);
+
+    // 2. Request email verification and update
+    await user.verifyBeforeUpdateEmail(newEmail);
+  }
+
   /// Requests real Nodemailer + SMTP activation email dispatch via Cloud Functions
   Future<void> sendActivationEmail(String email) async {
     try {
@@ -166,23 +214,48 @@ class FirebaseService {
     int pushed = 0;
     int merged = 0;
     try {
-      // 1. Push local → cloud
+      // 1. Push local → cloud (filtered to enforce strict 3-minute cadence)
       final unsynced =
           await DatabaseHelper.instance.getUnsyncedSnapshots(userId);
       if (unsynced.isNotEmpty) {
-        final batch = _fs.batch();
-        for (final ContextSnapshot s in unsynced) {
-          final docRef = _fs
-              .collection('users')
-              .doc(userId)
-              .collection('context_snapshots')
-              .doc(s.id);
-          batch.set(docRef, s.toMap(), SetOptions(merge: true));
+        final sortedUnsynced = List<ContextSnapshot>.from(unsynced)
+          ..sort((a, b) => a.capturedAt.compareTo(b.capturedAt));
+        final filteredUnsynced = <ContextSnapshot>[];
+        DateTime? lastUploaded;
+        for (final s in sortedUnsynced) {
+          if (lastUploaded == null ||
+              s.capturedAt.difference(lastUploaded).inSeconds >= 170) {
+            filteredUnsynced.add(s);
+            lastUploaded = s.capturedAt;
+          }
         }
-        await batch.commit();
+
+        const int chunkSize = 400;
+        for (int i = 0; i < filteredUnsynced.length; i += chunkSize) {
+          final end = (i + chunkSize < filteredUnsynced.length)
+              ? i + chunkSize
+              : filteredUnsynced.length;
+          final chunk = filteredUnsynced.sublist(i, end);
+          final batch = _fs.batch();
+
+          for (final ContextSnapshot s in chunk) {
+            final docRef = _fs
+                .collection('users')
+                .doc(userId)
+                .collection('context_snapshots')
+                .doc(s.id);
+            final map = s.toMap();
+            map['user_id'] = userId; // ensure attributed to this user in cloud
+            batch.set(docRef, map, SetOptions(merge: true));
+          }
+
+          await batch.commit();
+          pushed += chunk.length;
+        }
+
+        // Mark all examined snapshots as synced locally
         await DatabaseHelper.instance
             .markSnapshotsSynced(unsynced.map((s) => s.id).toList());
-        pushed = unsynced.length;
       }
 
       // 2. Pull cloud → local (last 500 entries)
@@ -238,7 +311,9 @@ class FirebaseService {
     DateTime? trainedAt,
   }) async {
     const String baseUrl = "https://zari-f2030-default-rtdb.firebaseio.com";
-    final url = Uri.parse('$baseUrl/users/$userId/model.json');
+    final idToken = await _auth.currentUser?.getIdToken();
+    final authParam = idToken != null && idToken.isNotEmpty ? '?auth=$idToken' : '';
+    final url = Uri.parse('$baseUrl/users/$userId/model.json$authParam');
 
     try {
       if (!await modelFile.exists() || !await labelsFile.exists()) {
@@ -282,7 +357,9 @@ class FirebaseService {
   /// and labels files into the local user ZARI_Data/models directory.
   Future<bool> downloadLatestModel(String userId) async {
     const String baseUrl = "https://zari-f2030-default-rtdb.firebaseio.com";
-    final url = Uri.parse('$baseUrl/users/$userId/model.json');
+    final idToken = await _auth.currentUser?.getIdToken();
+    final authParam = idToken != null && idToken.isNotEmpty ? '?auth=$idToken' : '';
+    final url = Uri.parse('$baseUrl/users/$userId/model.json$authParam');
 
     try {
       debugPrint('[FirebaseService] Fetching model for user $userId from $url...');

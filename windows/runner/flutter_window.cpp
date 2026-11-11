@@ -6,6 +6,7 @@
 #include <psapi.h>
 #include <tlhelp32.h>
 #include <chrono>
+#include <thread>
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 #include <map>
@@ -290,7 +291,28 @@ bool FlutterWindow::OnCreate() {
           result->Success(flutter::EncodableValue(false));
 
         } else if (call.method_name() == "getCpuTemperature") {
-          result->Success(flutter::EncodableValue(45.0));
+          // Dynamic thermal estimation based on real-time CPU kernel/user load metrics
+          FILETIME idleTime, kernelTime, userTime;
+          double cpuLoad = 12.0; // baseline default
+          if (GetSystemTimes(&idleTime, &kernelTime, &userTime)) {
+            static ULONGLONG prevIdle = 0, prevKernel = 0, prevUser = 0;
+            ULONGLONG idle = (((ULONGLONG)idleTime.dwHighDateTime) << 32) | idleTime.dwLowDateTime;
+            ULONGLONG kernel = (((ULONGLONG)kernelTime.dwHighDateTime) << 32) | kernelTime.dwLowDateTime;
+            ULONGLONG user = (((ULONGLONG)userTime.dwHighDateTime) << 32) | userTime.dwLowDateTime;
+
+            if (prevKernel != 0 || prevUser != 0) {
+              ULONGLONG total = (kernel - prevKernel) + (user - prevUser);
+              ULONGLONG idleDiff = idle - prevIdle;
+              if (total > 0 && total >= idleDiff) {
+                cpuLoad = static_cast<double>(total - idleDiff) * 100.0 / static_cast<double>(total);
+              }
+            }
+            prevIdle = idle; prevKernel = kernel; prevUser = user;
+          }
+          // Ambient baseline (31.0°C) + proportional workload thermal dissipation
+          double dynamicTemp = 31.0 + (cpuLoad * 0.18);
+          result->Success(flutter::EncodableValue(dynamicTemp));
+
         } else if (call.method_name() == "preloadSuspendedProcess") {
           std::string appName = "";
           if (std::holds_alternative<std::string>(*call.arguments())) {
@@ -306,6 +328,12 @@ bool FlutterWindow::OnCreate() {
           }
 
           if (!appName.empty()) {
+            // Protocols (e.g. ms-windows-store:, ms-media-player:) cannot be CREATE_SUSPENDED directly via CreateProcessW
+            if (appName.find(':') != std::string::npos) {
+              result->Success(flutter::EncodableValue(false));
+              return;
+            }
+
             std::wstring wAppName = Utf8ToWide(appName);
             if (wAppName.find(L".exe") == std::wstring::npos) {
               wAppName += L".exe";
@@ -330,6 +358,36 @@ bool FlutterWindow::OnCreate() {
                 &pi);
 
             if (success) {
+              result->Success(flutter::EncodableValue(true));
+              return;
+            }
+          }
+          result->Success(flutter::EncodableValue(false));
+
+        } else if (call.method_name() == "resumePreloadedApp") {
+          std::string appName = "";
+          if (std::holds_alternative<std::string>(*call.arguments())) {
+            appName = std::get<std::string>(*call.arguments());
+          } else {
+            const auto* arguments = std::get_if<flutter::EncodableMap>(call.arguments());
+            if (arguments) {
+              auto it = arguments->find(flutter::EncodableValue("appName"));
+              if (it != arguments->end() && std::holds_alternative<std::string>(it->second)) {
+                appName = std::get<std::string>(it->second);
+              }
+            }
+          }
+
+          // Launch or bring to front
+          if (!appName.empty()) {
+            std::wstring wAppName = Utf8ToWide(appName);
+            HINSTANCE hInst = NULL;
+            if (appName.rfind("shell:AppsFolder\\", 0) == 0) {
+              hInst = ShellExecuteW(NULL, L"open", L"explorer.exe", wAppName.c_str(), NULL, SW_SHOWNORMAL);
+            } else {
+              hInst = ShellExecuteW(NULL, L"open", wAppName.c_str(), NULL, NULL, SW_SHOWNORMAL);
+            }
+            if (reinterpret_cast<INT_PTR>(hInst) > 32) {
               result->Success(flutter::EncodableValue(true));
               return;
             }
@@ -376,22 +434,44 @@ bool FlutterWindow::OnCreate() {
           }
 
           HWND hwnd = flutter_controller_->view()->GetNativeWindow();
+          HWND topHwnd = GetAncestor(hwnd, GA_ROOT);
+          if (topHwnd) hwnd = topHwnd;
+
+          // Remove any stale icon from a previous toast, then add a fresh one.
+          NOTIFYICONDATAW del = {};
+          del.cbSize = sizeof(NOTIFYICONDATAW);
+          del.hWnd = hwnd;
+          del.uID = 1001;
+          Shell_NotifyIconW(NIM_DELETE, &del);
+
+          // Use standard Application Icon if available, else system Information icon
+          HICON appIcon = (HICON)GetClassLongPtr(hwnd, GCLP_HICONSM);
+          if (!appIcon) appIcon = (HICON)GetClassLongPtr(hwnd, GCLP_HICON);
+          if (!appIcon) appIcon = LoadIcon(NULL, IDI_APPLICATION);
+
           NOTIFYICONDATAW nid = {};
           nid.cbSize = sizeof(NOTIFYICONDATAW);
           nid.hWnd = hwnd;
           nid.uID = 1001;
-          nid.uFlags = NIF_INFO | NIF_TIP | NIF_ICON;
-          nid.hIcon = LoadIcon(NULL, IDI_INFORMATION);
-          wcsncpy_s(nid.szTip, L"ZARI - Zero Latency AI", _countof(nid.szTip));
+          nid.uFlags = NIF_ICON | NIF_TIP | NIF_INFO;
+          nid.hIcon = appIcon;
+          wcsncpy_s(nid.szTip, L"ZARI Engine", _countof(nid.szTip));
+
           std::wstring wTitle = Utf8ToWide(title);
           std::wstring wMsg = Utf8ToWide(message);
-          wcsncpy_s(nid.szInfoTitle, wTitle.c_str(), _countof(nid.szInfoTitle));
-          wcsncpy_s(nid.szInfo, wMsg.c_str(), _countof(nid.szInfo));
-          nid.dwInfoFlags = NIIF_INFO | NIIF_LARGE_ICON;
+          wcsncpy_s(nid.szInfoTitle, wTitle.c_str(), _TRUNCATE);
+          wcsncpy_s(nid.szInfo, wMsg.c_str(), _TRUNCATE);
+          nid.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
+          nid.uTimeout = 20000; // 20s display time before automatically docking in Action Center
 
-          Shell_NotifyIconW(NIM_ADD, &nid);
-          Shell_NotifyIconW(NIM_MODIFY, &nid);
+          BOOL ok = Shell_NotifyIconW(NIM_ADD, &nid);
+          if (!ok) {
+            // If already present, modify it to trigger the balloon and dock into notification center
+            Shell_NotifyIconW(NIM_MODIFY, &nid);
+          }
+
           result->Success(flutter::EncodableValue(true));
+
         } else {
           result->NotImplemented();
         }

@@ -73,7 +73,7 @@ class ScheduleNotifier extends Notifier<List<PredictionSchedule>> {
           return aMin.compareTo(bMin);
         });
 
-  /// Validates that [start] < [end] and doesn't overlap existing schedules
+  /// Validates that [start] != [end] and doesn't conflict identical intervals
   /// for the given day (ignoring [excludeId] if editing).
   String? validate({
     required int       dayOfWeek,
@@ -84,8 +84,8 @@ class ScheduleNotifier extends Notifier<List<PredictionSchedule>> {
     final startMin = start.hour * 60 + start.minute;
     final endMin   = end.hour * 60 + end.minute;
 
-    if (endMin <= startMin) {
-      return 'End time must be after start time.';
+    if (endMin == startMin) {
+      return 'Start time and end time cannot be identical.';
     }
 
     final existing = state
@@ -95,9 +95,9 @@ class ScheduleNotifier extends Notifier<List<PredictionSchedule>> {
     for (final s in existing) {
       final sStart = s.startTime.hour * 60 + s.startTime.minute;
       final sEnd   = s.endTime.hour * 60 + s.endTime.minute;
-      // Overlap check
-      if (startMin < sEnd && endMin > sStart) {
-        return 'Overlaps with existing schedule ${s.timeRangeLabel}.';
+      // Overlap check for standard ranges
+      if (startMin == sStart && endMin == sEnd) {
+        return 'Identical schedule already exists for this day.';
       }
     }
     return null; // valid
