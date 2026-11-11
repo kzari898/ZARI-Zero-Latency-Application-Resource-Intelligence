@@ -1,2 +1,0 @@
-F:\UNI Semester\FYP IDEA\Code\code\ZariBackend\bin\Release\net9.0-windows\win-x64\publish\ZariBackend.pdb
-F:\UNI Semester\FYP IDEA\Code\code\ZariBackend\bin\Release\net9.0-windows\win-x64\publish\ZariBackend.exe

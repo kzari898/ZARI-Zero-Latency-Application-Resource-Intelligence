@@ -56,3 +56,22 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# SSH keys must never be committed
+Downloads
+Downloads.pub
+id_*
+*.pub
+
+# Build output / dependencies
+**/node_modules/
+ZariBackend/bin/
+ZariBackend/obj/
+ZariBackend/.vs/
+
+# .dev: logs are tracked, rough files stay local
+.dev/rough/
+
+# graphify output (local knowledge graph)
+graphify-out/
+!functions/.env.example
