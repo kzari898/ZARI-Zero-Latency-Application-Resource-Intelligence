@@ -230,13 +230,14 @@ def load_csv(path: Path, tag: str) -> pd.DataFrame:
         return pd.DataFrame()
 
 
-def load_all(db_dir: Path, multiuser: bool) -> pd.DataFrame:
+def load_all(db_dir: Path, multiuser: bool, personal_csv: bool = True) -> pd.DataFrame:
     log.info("=" * 62)
     log.info("PHASE 1 - LOADING DATA")
     log.info("=" * 62)
     frames = []
     frames.append(load_sqlite(PERSONAL_DB))
-    frames.append(load_csv(PERSONAL_CSV, 'csv_personal'))
+    if personal_csv:
+        frames.append(load_csv(PERSONAL_CSV, 'csv_personal'))
     if multiuser and db_dir.exists():
         for f in list(db_dir.glob('*.csv')) + [db_dir / 'context_snapshots haseeb']:
             if f.exists():
@@ -449,56 +450,146 @@ def build_features(df: pd.DataFrame) -> np.ndarray:
 # PHASE 9-10 - TRAIN + DISTIL
 # ==========================================================================
 
-def train_and_distil(df: pd.DataFrame):
-    from sklearn.ensemble import RandomForestClassifier
+TEST_FRACTION = 0.2
+RF_PARAMS = dict(n_estimators=200, max_depth=15, min_samples_leaf=2,
+                 max_features='sqrt', class_weight='balanced', random_state=42)
+
+
+def split_train_test(df: pd.DataFrame, test_frac: float = TEST_FRACTION):
+    """
+    Hold out the most recent `test_frac` of rows (by captured_at) as the test set.
+
+    Snapshots taken minutes apart are near-identical, so a random split puts
+    copies of the same moment in both sets and inflates accuracy. Training on
+    the past and testing on the future matches how the model is used.
+    Falls back to a stratified random split only when timestamps are missing,
+    and says so in the returned method name.
+    """
     from sklearn.model_selection import train_test_split
-    from sklearn.metrics import accuracy_score, classification_report
-    import tensorflow as tf
+
+    if len(df) < 50:
+        return df.copy(), df.iloc[0:0].copy(), 'none'
+
+    ts = pd.Series(pd.NaT, index=df.index)
+    if 'captured_at' in df.columns:
+        ts = pd.to_datetime(df['captured_at'], errors='coerce', format='mixed', utc=True)
+
+    if ts.notna().mean() >= 0.8:
+        order = ts.fillna(ts.min()).sort_values(kind='stable').index
+        cut = int(round(len(order) * (1 - test_frac)))
+        return df.loc[order[:cut]].copy(), df.loc[order[cut:]].copy(), 'chronological'
+
+    counts = df['label'].value_counts()
+    strat = df['label'] if counts.min() >= 2 and len(counts) > 1 else None
+    tr, te = train_test_split(df, test_size=test_frac, random_state=42, stratify=strat)
+    return tr.copy(), te.copy(), 'random'
+
+
+def evaluate_proba(proba: np.ndarray, classes: np.ndarray, y_true: np.ndarray, k: int = 3) -> dict:
+    """Top-1, top-k and macro-F1 for a probability matrix whose columns are `classes`."""
+    from sklearn.metrics import f1_score
+    if len(y_true) == 0:
+        return {'top1': None, 'top3': None, 'macro_f1': None, 'n': 0}
+    order = np.argsort(-proba, axis=1)[:, :k]
+    top = classes[order]
+    pred = top[:, 0]
+    return {
+        'top1':     round(float(np.mean(pred == y_true)), 4),
+        'top3':     round(float(np.mean([t in row for t, row in zip(y_true, top)])), 4),
+        'macro_f1': round(float(f1_score(y_true, pred, average='macro', zero_division=0)), 4),
+        'n':        int(len(y_true)),
+    }
+
+
+def hour_baseline(train_df: pd.DataFrame, test_df: pd.DataFrame) -> dict:
+    """Trivial predictor: the app most used at this hour in the training data."""
+    if test_df.empty:
+        return {'top1': None, 'n': 0}
+    overall = train_df['label'].value_counts().idxmax()
+    by_hour = (train_df.groupby(train_df['hour_of_day'].astype(int))['label']
+               .agg(lambda s: s.value_counts().idxmax()).to_dict())
+    pred = test_df['hour_of_day'].astype(int).map(by_hour).fillna(overall)
+    return {'top1': round(float(np.mean(pred.values == test_df['label'].values)), 4),
+            'n': int(len(test_df))}
+
+
+def centroid_scores(train_X12, train_y, test_X12, classes):
+    """Legacy C# method (cosine similarity to class means), evaluated for comparison."""
+    cents = np.stack([train_X12[train_y == c].mean(axis=0) if np.any(train_y == c)
+                      else np.zeros(train_X12.shape[1]) for c in classes])
+    a = test_X12 / np.maximum(np.linalg.norm(test_X12, axis=1, keepdims=True), 1e-9)
+    b = cents / np.maximum(np.linalg.norm(cents, axis=1, keepdims=True), 1e-9)
+    return a @ b.T
+
+
+def train_and_distil(df: pd.DataFrame, skip_keras: bool = False):
+    """
+    Split by time FIRST, balance only the training part, then train and score
+    every model on the untouched future rows. Balancing before the split (the
+    old order) copied upsampled rows into both sets.
+    """
+    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.metrics import classification_report
 
     label_list = sorted(df['label'].unique())
     label2idx  = {l: i for i, l in enumerate(label_list)}
     idx2label  = {i: l for l, i in label2idx.items()}
-    y = df['label'].map(label2idx).values
     n = len(label_list)
 
+    train_df, test_df, split_method = split_train_test(df)
     log.info("=" * 62)
-    log.info(f"PHASE 9 - RANDOM FOREST  ({n} classes, {len(df):,} samples)")
+    log.info(f"PHASE 8b - SPLIT: {split_method}  train={len(train_df):,}  test={len(test_df):,}")
     log.info("=" * 62)
+    if split_method == 'random':
+        log.warning("  captured_at missing for >20% of rows - using a random split; "
+                    "accuracy will be optimistic.")
 
-    X14 = build_features(df)
+    train_bal = balance(train_df)
 
-    ts = 0.2 if len(X14) >= 100 else 0.0
-    if ts > 0:
-        X14tr, X14te, y_tr, y_te = train_test_split(
-            X14, y, test_size=ts, random_state=42,
-            stratify=y if n > 1 else None)
-        X12tr = X14tr[:, :12]
-        X12te = X14te[:, :12]
-    else:
-        X14tr = X14te = X14
-        X12tr = X12te = X14[:, :12]
-        y_tr = y_te = y
+    X14tr = build_features(train_bal)
+    y_tr  = train_bal['label'].map(label2idx).values
+    X14te = build_features(test_df) if len(test_df) else np.zeros((0, 14), np.float32)
+    y_te  = test_df['label'].map(label2idx).values if len(test_df) else np.zeros(0, int)
+    X12tr, X12te = X14tr[:, :12], X14te[:, :12]
 
-    clf = RandomForestClassifier(
-        n_estimators=300, max_depth=15, min_samples_leaf=2,
-        max_features='sqrt', class_weight='balanced',
-        random_state=42, n_jobs=-1)
+    log.info("=" * 62)
+    log.info(f"PHASE 9 - RANDOM FOREST  ({n} classes, {len(train_bal):,} training rows)")
+    log.info("=" * 62)
+    clf = RandomForestClassifier(n_jobs=-1, **RF_PARAMS)
     clf.fit(X14tr, y_tr)
-    rf_acc = accuracy_score(y_te, clf.predict(X14te))
-    log.info(f"  RandomForest accuracy: {rf_acc:.1%}")
-    if ts > 0:
+
+    metrics = {'split': split_method,
+               'train_rows': int(len(train_df)), 'test_rows': int(len(test_df)),
+               'unseen_test_labels': int(np.sum(~np.isin(y_te, clf.classes_)))}
+    if len(test_df):
+        metrics['rf'] = evaluate_proba(clf.predict_proba(X14te), clf.classes_, y_te)
+        metrics['baseline_hour'] = hour_baseline(train_df, test_df)
+        metrics['centroid_legacy'] = evaluate_proba(
+            centroid_scores(X12tr, y_tr, X12te, clf.classes_), clf.classes_, y_te)
+        log.info(f"  RF (deployed)     top-1 {metrics['rf']['top1']:.1%}  "
+                 f"top-3 {metrics['rf']['top3']:.1%}  macro-F1 {metrics['rf']['macro_f1']:.3f}")
+        log.info(f"  Hour baseline     top-1 {metrics['baseline_hour']['top1']:.1%}")
+        log.info(f"  Centroid (legacy) top-1 {metrics['centroid_legacy']['top1']:.1%}")
+        present = sorted(set(y_te) & set(clf.classes_))
         log.info("\n" + classification_report(
-            y_te, clf.predict(X14te),
-            target_names=[idx2label[i] for i in range(n)],
-            zero_division=0))
+            y_te, clf.predict(X14te), labels=present,
+            target_names=[idx2label[i] for i in present], zero_division=0))
+    else:
+        log.warning("  Too few rows for a held-out test set - no accuracy reported.")
+
+    rf_acc = metrics.get('rf', {}).get('top1') or 0.0
+
+    if skip_keras:
+        return clf, None, idx2label, n, rf_acc, rf_acc, metrics, X14te
 
     log.info("=" * 62)
     log.info("PHASE 10 - KERAS DISTILLATION (12 features for TFLite)")
     log.info("=" * 62)
+    import tensorflow as tf
 
-    # Use RF predictions on X14tr for soft labels (RF trained on 14 features).
-    # Keras is then trained on X12tr (12 features) with those soft labels.
-    y_soft = clf.predict_proba(X14tr).astype(np.float32)
+    # Soft labels from the RF over ALL n classes (RF may not have seen every class).
+    y_soft = np.zeros((len(X14tr), n), np.float32)
+    y_soft[:, clf.classes_] = clf.predict_proba(X14tr)
 
     inp = tf.keras.Input(shape=(12,), name='context_input')
     x   = tf.keras.layers.Dense(128, activation='relu')(inp)
@@ -520,78 +611,146 @@ def train_and_distil(df: pd.DataFrame):
                tf.keras.callbacks.ReduceLROnPlateau(patience=5, factor=0.5, min_lr=1e-5),
            ])
 
-    if ts > 0:
-        k_acc = accuracy_score(y_te, np.argmax(km.predict(X12te, verbose=0), axis=1))
-        log.info(f"  Keras distilled accuracy: {k_acc:.1%}")
-        final_acc = max(rf_acc, k_acc)
-    else:
-        final_acc = rf_acc
+    if len(X12te):
+        metrics['keras_tflite'] = evaluate_proba(
+            km.predict(X12te, verbose=0), np.arange(n), y_te)
+        log.info(f"  Keras/TFLite (Flutter) top-1 {metrics['keras_tflite']['top1']:.1%}")
 
-    return clf, km, idx2label, n, final_acc, rf_acc
+    # Reported accuracy = the model the C# engine actually runs (the RF),
+    # not the best of several models.
+    return clf, km, idx2label, n, rf_acc, rf_acc, metrics, X14te
 
 
 # ==========================================================================
 # PHASE 11 - EXPORT
 # ==========================================================================
 
-def export_model(km, clf_ref, df_ref, idx2label_ref, idx2label, n_classes, rows, accuracy, rf_acc, src, dry_run) -> bool:
-    import tensorflow as tf
+FOREST_FORMAT = 'zari-forest-v1'
+PARITY_ROWS   = 64
+
+
+def forest_to_dict(clf, idx2label, metrics, parity_X=None) -> dict:
+    """
+    Serialise a fitted RandomForestClassifier for the pure-C# ForestModel.
+
+    Per tree, node arrays mirror sklearn's tree_: feature (-1 = leaf),
+    threshold, left, right; `values[i]` is a flat [class, prob, class, prob...]
+    list for leaves (empty for split nodes). sklearn sends a row left when
+    float32(x[feature]) <= threshold; C# does the same.
+    `parity` holds sample inputs with sklearn's predict_proba so the C# loader
+    can refuse a file it does not reproduce exactly.
+    """
+    trees = []
+    for est in clf.estimators_:
+        t = est.tree_
+        vals = t.value[:, 0, :]
+        sums = vals.sum(axis=1, keepdims=True)
+        probs = vals / np.where(sums == 0, 1, sums)
+        leaf_vals = []
+        for i in range(t.node_count):
+            if t.children_left[i] == -1:
+                nz = np.nonzero(probs[i] > 0)[0]
+                leaf_vals.append([v for c in nz for v in (int(c), round(float(probs[i][c]), 7))])
+            else:
+                leaf_vals.append([])
+        is_leaf = t.children_left == -1
+        trees.append({
+            'feature':   np.where(is_leaf, -1, t.feature).astype(int).tolist(),
+            'threshold': np.where(is_leaf, 0.0, t.threshold).astype(float).tolist(),
+            'left':      t.children_left.astype(int).tolist(),
+            'right':     t.children_right.astype(int).tolist(),
+            'values':    leaf_vals,
+        })
+
+    parity = []
+    if parity_X is not None and len(parity_X):
+        px = np.asarray(parity_X[:PARITY_ROWS], dtype=np.float32)
+        for x, p in zip(px, clf.predict_proba(px)):
+            parity.append({'x': [float(v) for v in x], 'proba': [round(float(v), 7) for v in p]})
+
+    return {
+        'format':     FOREST_FORMAT,
+        'n_features': int(clf.n_features_in_),
+        'labels':     [idx2label[int(c)] for c in clf.classes_],
+        'trees':      trees,
+        'metrics':    metrics,
+        'trained_at': datetime.now().isoformat(timespec='seconds'),
+        'parity':     parity,
+    }
+
+
+def export_model(km, clf_ref, df_ref, idx2label_ref, idx2label, n_classes, rows, accuracy,
+                 rf_acc, src, dry_run, metrics=None, test_X14=None,
+                 model_dir=None, status_path=None, sync=True) -> bool:
+    model_dir   = Path(model_dir) if model_dir else MODEL_DIR
+    status_path = Path(status_path) if status_path else STATUS_JSON_PATH
     log.info("=" * 62)
     log.info("PHASE 11 - EXPORT")
     log.info("=" * 62)
 
-    conv = tf.lite.TFLiteConverter.from_keras_model(km)
-    conv.optimizations = [tf.lite.Optimize.DEFAULT]
-    tflite_bytes = conv.convert()
+    tflite_bytes = None
+    if km is not None:
+        import tensorflow as tf
+        conv = tf.lite.TFLiteConverter.from_keras_model(km)
+        conv.optimizations = [tf.lite.Optimize.DEFAULT]
+        tflite_bytes = conv.convert()
+
+    parity_src = test_X14 if test_X14 is not None and len(test_X14) else build_features(df_ref)
+    forest = forest_to_dict(clf_ref, idx2label, metrics or {}, parity_src)
 
     if dry_run:
-        log.info("  [DRY RUN] Nothing written to disk.")
+        size_kb = len(json.dumps(forest, separators=(',', ':'))) / 1024
+        log.info(f"  [DRY RUN] Nothing written. Forest JSON would be {size_kb:,.0f} KB.")
         return True
 
-    MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    mp = MODEL_DIR / 'zari_rf.tflite'
-    lp = MODEL_DIR / 'zari_labels.txt'
-    wp = MODEL_DIR / 'zari_weights.json'
+    model_dir.mkdir(parents=True, exist_ok=True)
+    mp = model_dir / 'zari_rf.tflite'
+    lp = model_dir / 'zari_labels.txt'
+    wp = model_dir / 'zari_weights.json'
+    fp = model_dir / 'zari_forest.json'
     try:
-        mp.write_bytes(tflite_bytes)
+        if tflite_bytes is not None:
+            mp.write_bytes(tflite_bytes)
+            log.info(f"  [OK] TFLite : {mp}  ({mp.stat().st_size / 1024:.1f} KB)")
         lp.write_text('\n'.join(idx2label[i] for i in range(n_classes)), encoding='utf-8')
-        log.info(f"  [OK] Model : {mp}  ({mp.stat().st_size / 1024:.1f} KB)")
-        log.info(f"  [OK] Labels: {lp}  ({n_classes} classes)")
+        # Write to a temp file and rename, so the C# engine never reads half a file.
+        tmp = fp.with_suffix('.json.tmp')
+        tmp.write_text(json.dumps(forest, separators=(',', ':')), encoding='utf-8')
+        os.replace(tmp, fp)
+        log.info(f"  [OK] Forest : {fp}  ({fp.stat().st_size / 1024:.0f} KB, "
+                 f"{len(forest['trees'])} trees)  <- used by C# PredictionEngine")
+        log.info(f"  [OK] Labels : {lp}  ({n_classes} classes)")
     except Exception as e:
         log.error(f"  [FAIL] Write error: {e}")
         return False
 
-    # ── Phase 12: Export zari_weights.json (C# real inference) ────────────
-    log.info("=" * 62)
-    log.info("PHASE 12 - EXPORTING CENTROID WEIGHTS FOR C# INFERENCE")
-    log.info("=" * 62)
+    # Legacy centroid file, kept as the C# fallback when no forest is present.
     try:
         export_centroids(clf_ref, df_ref, idx2label_ref, n_classes, accuracy, wp)
     except Exception as e:
         log.warning(f"  [WARN] Centroid export failed (non-fatal): {e}")
 
-    # Synchronize models to Flutter assets and runtime shared directories
-    sync_targets = [
-        PROJECT_ROOT / 'assets' / 'models',
-        ONEDRIVE / 'Documents' / 'ZARI_Data' / 'models',
-        Path('C:/ZARI/models'),
-    ]
-    for target in sync_targets:
-        try:
-            target.mkdir(parents=True, exist_ok=True)
-            import shutil
-            for f in [mp, lp, wp]:
-                if f.exists():
-                    shutil.copy2(f, target / f.name)
-            log.info(f"  [SYNC] Synchronized models to: {target}")
-        except Exception as se:
-            log.debug(f"  [SYNC-SKIP] Could not sync to {target}: {se}")
+    if sync:
+        sync_targets = [
+            PROJECT_ROOT / 'assets' / 'models',
+            ONEDRIVE / 'Documents' / 'ZARI_Data' / 'models',
+            Path('C:/ZARI/models'),
+        ]
+        import shutil
+        for target in sync_targets:
+            try:
+                target.mkdir(parents=True, exist_ok=True)
+                for f in [mp, lp, wp, fp]:
+                    if f.exists():
+                        shutil.copy2(f, target / f.name)
+                log.info(f"  [SYNC] Synchronized models to: {target}")
+            except Exception as se:
+                log.debug(f"  [SYNC-SKIP] Could not sync to {target}: {se}")
 
-    # Increment version number from previous status
     ver = '1.1'
     try:
-        if STATUS_JSON_PATH.exists():
-            p = json.loads(STATUS_JSON_PATH.read_text(encoding='utf-8')) \
+        if status_path.exists():
+            p = json.loads(status_path.read_text(encoding='utf-8')) \
                     .get('version', '1.0').split('.')
             ver = f"{p[0]}.{int(p[1]) + 1}"
     except Exception:
@@ -599,19 +758,21 @@ def export_model(km, clf_ref, df_ref, idx2label_ref, idx2label, n_classes, rows,
 
     status = {
         'version':      ver,
-        'accuracy':     round(float(accuracy), 4),
+        'accuracy':     round(float(accuracy), 4),   # RF top-1 on held-out future rows
         'rf_accuracy':  round(float(rf_acc), 4),
+        'metrics':      metrics or {},
         'trained_at':   datetime.now().isoformat(timespec='seconds'),
         'dataset_rows': rows,
         'num_classes':  n_classes,
         'model_type':   src,
         'exit_code':    0,
         'model_path':   str(mp),
+        'forest_path':  str(fp),
         'weights_path': str(wp),
     }
-    STATUS_JSON_PATH.parent.mkdir(parents=True, exist_ok=True)
-    STATUS_JSON_PATH.write_text(json.dumps(status, indent=2), encoding='utf-8')
-    log.info(f"  [OK] Status: {STATUS_JSON_PATH}")
+    status_path.parent.mkdir(parents=True, exist_ok=True)
+    status_path.write_text(json.dumps(status, indent=2), encoding='utf-8')
+    log.info(f"  [OK] Status: {status_path}")
     return True
 
 
@@ -678,7 +839,23 @@ def main():
                    help='Run full pipeline but do not write any files')
     p.add_argument('--min-class-rows', type=int, default=10,
                    help='Min occurrences per class label (default: 10)')
+    p.add_argument('--sqlite',         type=str, default=None,
+                   help='Read snapshots from this zari.db instead of the default')
+    p.add_argument('--model-dir',      type=str, default=None,
+                   help='Write models here instead of the ZariBackend bin folder')
+    p.add_argument('--status-path',    type=str, default=None,
+                   help='Write training_status.json here')
+    p.add_argument('--no-sync',        action='store_true',
+                   help='Do not copy models to assets/, ZARI_Data/ or C:/ZARI/')
+    p.add_argument('--skip-keras',     action='store_true',
+                   help='Skip the Keras/TFLite model (Flutter); forest only')
     args = p.parse_args()
+
+    global PERSONAL_DB, STATUS_JSON_PATH
+    if args.sqlite:
+        PERSONAL_DB = Path(args.sqlite)
+    if args.status_path:
+        STATUS_JSON_PATH = Path(args.status_path)
 
     src = 'personal_only' if args.no_multiuser else 'hybrid_multiuser'
 
@@ -689,7 +866,9 @@ def main():
     log.info("=" * 62)
 
     try:
-        df = load_all(Path(args.db_dir), not args.no_multiuser)
+        # An explicit --sqlite means "train on exactly this database".
+        df = load_all(Path(args.db_dir), not args.no_multiuser,
+                      personal_csv=args.sqlite is None)
         if df.empty:
             log.error("No data loaded from any source.")
             _write_fail_status(1, 'No data loaded')
@@ -705,22 +884,23 @@ def main():
             _write_fail_status(1, f'Not enough data: {len(df)} < {args.min_rows}')
             sys.exit(1)
 
-        df = balance(df)
-        clf, km, idx2label, n_classes, accuracy, rf_acc = train_and_distil(df)
+        # Balancing now happens inside train_and_distil, on the training split only.
+        clf, km, idx2label, n_classes, accuracy, rf_acc, metrics, test_X14 = \
+            train_and_distil(df, skip_keras=args.skip_keras)
 
         log.info("=" * 62)
-        log.info(f"  FINAL ACCURACY: {accuracy:.1%}  (RF: {rf_acc:.1%})")
-        if accuracy >= 0.90:
-            log.info("  [PASS] 90%+ accuracy target achieved!")
-        elif accuracy >= 0.75:
-            log.info(f"  [OK] {accuracy:.1%} - good baseline. "
-                     f"Use --no-multiuser for personalized 90%+ model.")
-        else:
-            log.warning(f"  [LOW] {accuracy:.1%} - try --no-multiuser or collect more data.")
+        log.info(f"  HELD-OUT ACCURACY ({metrics['split']} split, deployed RF): {accuracy:.1%}")
+        if 'rf' in metrics:
+            log.info(f"  top-3: {metrics['rf']['top3']:.1%}  |  "
+                     f"hour baseline: {metrics['baseline_hour']['top1']:.1%}")
+            if accuracy <= metrics['baseline_hour']['top1']:
+                log.warning("  [LOW] The model does not beat the 'most common app this hour' baseline.")
         log.info("=" * 62)
 
         ok = export_model(km, clf, df, idx2label, idx2label, n_classes, len(df),
-                          accuracy, rf_acc, src, args.dry_run)
+                          accuracy, rf_acc, src, args.dry_run, metrics=metrics,
+                          test_X14=test_X14, model_dir=args.model_dir,
+                          status_path=args.status_path, sync=not args.no_sync)
         if not ok:
             _write_fail_status(3, 'Model write failed')
             sys.exit(3)

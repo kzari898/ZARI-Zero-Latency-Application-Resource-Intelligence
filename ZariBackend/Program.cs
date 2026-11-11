@@ -28,6 +28,22 @@ if (args.Length > 0)
     int tokenIdx = Array.IndexOf(args, "--token");
     string? cliToken = tokenIdx >= 0 && tokenIdx + 1 < args.Length ? args[tokenIdx + 1] : null;
 
+    // --check-model [baseDir]: load models/ like the live engine and report.
+    if (args[0] == "--check-model")
+    {
+        string baseDir = args.Length > 1 ? args[1] : AppContext.BaseDirectory;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var probe = new PredictionEngine(baseDir);
+        probe.LoadModel();
+        Console.WriteLine($"[check-model] {probe.ActiveModel} loaded in {sw.ElapsedMilliseconds} ms from {Path.Combine(baseDir, "models")}");
+        if (probe.Forest?.Metrics is { } m) Console.WriteLine($"[check-model] metrics: {m}");
+        var sample = probe.PredictNextApp(
+            new UserActivityContext { RunningApps = new() { "probe" }, Timestamp = DateTime.Now },
+            new RawContext { Timestamp = DateTime.Now, WifiConnected = true, ForegroundAppCount = 4 });
+        Console.WriteLine($"[check-model] sample prediction: {sample}");
+        Environment.Exit(probe.ActiveModel == ModelKind.Forest ? 0 : 2);
+    }
+
     if (args[0] == "--upload-model" && args.Length > 1)
     {
         string userId = args[1];
@@ -89,6 +105,7 @@ var action    = new ZARIActionEngine(greenMode, scheduler, safety);
 
 // ── Module 8: Local Data Manager ────────────────────────────
 var localData = new LocalDataManager(new ZariContext());
+var outcomes  = new PredictionOutcomeTracker();   // live hit/miss scoring
 
 // ── Module 9: Cloud Sync Manager ────────────────────────────
 var cloud     = new CloudSyncManager(new ZariContext(), localData);
@@ -275,6 +292,11 @@ _ = Task.Run(async () =>
         // ── Module 3: Capture context ─────────────────────────
         var ctx = await context.CaptureUserActivity();
 
+        // ── Score earlier predictions against what the user actually opened ──
+        // Runs before the guards so blocked ticks still resolve hits/misses.
+        try { await localData.UpdateOutcomes(outcomes.Observe(ctx.ActiveApplication, now)); }
+        catch (Exception ex) { LogLine($"[{now:HH:mm:ss}] [Outcome] update failed: {ex.Message}"); }
+
         if (ctx.RunningApps.Count == 0)
         {
             Console.WriteLine($"[{now:HH:mm:ss}] No user apps detected – skipping inference.");
@@ -342,7 +364,12 @@ _ = Task.Run(async () =>
         }
 
         // ── Module 4: Run Prediction Engine ───────────────────
-        var prediction = engine.PredictNextApp(ctx);
+        engine.ReloadIfChanged();   // picks up a new model after auto-retrain
+        RawContext? raw = null;
+        try { raw = await BackgroundDataCollector.CaptureRawContextAsync(); }
+        catch (Exception ex) { LogLine($"[{now:HH:mm:ss}] [Context] live probe failed: {ex.Message}"); }
+
+        var prediction = engine.PredictNextApp(ctx, raw);
 
         if (prediction is null)
         {
@@ -351,9 +378,11 @@ _ = Task.Run(async () =>
             continue;
         }
 
-        // ── Persist inference result ──────────────────────────
-        await localData.SaveInferenceResult(prediction);
-        energy.RecordPrediction(prediction.ConfidenceScore >= 0.85);
+        // ── Persist inference result + start tracking its outcome ──
+        string predId = Guid.NewGuid().ToString();
+        int initial   = outcomes.OnPrediction(predId, prediction.PredictedApp, ctx.ActiveApplication, now);
+        await localData.SaveInferenceResult(prediction, initial, predId);
+        energy.RecordPrediction(prediction.ShouldPreload);
 
         // ── Module 5: Execute preload if threshold met ────────
         if (prediction.ShouldPreload)
@@ -370,7 +399,14 @@ _ = Task.Run(async () =>
         if (isGreen) energy.CalculateEnergySavings(interval.TotalHours);
 
         // ── Module 7: Dashboard summary (every 5 ticks) ───────
-        if (tick % 5 == 0) await dashboard.PrintSummary();
+        if (tick % 5 == 0)
+        {
+            await dashboard.PrintSummary();
+            var (hits, misses, rate) = await localData.GetHitRate();
+            Console.WriteLine(rate is double r
+                ? $"[Outcome] 7-day hit rate: {r:P1} ({hits} hits / {hits + misses} scored) | model: {engine.ActiveModel}"
+                : $"[Outcome] No scored predictions yet | model: {engine.ActiveModel}");
+        }
 
         // ── Log line ──────────────────────────────────────────
         LogLine($"[{now:HH:mm:ss}] Apps: {string.Join(",", ctx.RunningApps)} | " +

@@ -643,6 +643,43 @@ namespace ZariBackend
             return new RamInfo { TotalGb = 16.0, UsedGb = 8.0, UsagePercent = 50.0 };
         }
 
+        // ── Live context for inference ────────────────────────────────
+        // Uses the SAME probes as the training snapshots so the model sees
+        // the same kind of numbers at prediction time as it was trained on.
+        // Bluetooth runs a PowerShell query (~1-2 s), so it is cached.
+        private static BtInfo? _btCache;
+        private static DateTime _btCachedAt = DateTime.MinValue;
+        private static readonly TimeSpan BtCacheTtl = TimeSpan.FromMinutes(3);
+
+        public static async Task<RawContext> CaptureRawContextAsync()
+        {
+            var wifiTask  = GetWifiInfoAsync();
+            var powerTask = GetPowerInfoAsync();
+            var cpuTask   = GetCpuTemperatureAsync();
+            var ramTask   = GetRamInfoAsync();
+
+            if (_btCache == null || DateTime.Now - _btCachedAt > BtCacheTtl)
+            {
+                _btCache    = await GetBluetoothInfoAsync();
+                _btCachedAt = DateTime.Now;
+            }
+            await Task.WhenAll(wifiTask, powerTask, cpuTask, ramTask);
+
+            return new RawContext
+            {
+                Timestamp            = DateTime.Now,
+                WifiConnected        = wifiTask.Result.Connected,
+                WifiSignalDbm        = wifiTask.Result.SignalDbm,
+                BluetoothEnabled     = _btCache.Enabled,
+                BluetoothDeviceCount = _btCache.DeviceCount,
+                BatteryPercent       = powerTask.Result.BatteryPercent,
+                IsCharging           = powerTask.Result.IsCharging,
+                CpuTemperatureC      = cpuTask.Result,
+                RamUsagePercent      = ramTask.Result.UsagePercent,
+                ForegroundAppCount   = GetTopProcesses().Count,
+            };
+        }
+
         // ── Processes ─────────────────────────────────────────────────
         private static readonly HashSet<string> _procDenyList = new(StringComparer.OrdinalIgnoreCase)
         {

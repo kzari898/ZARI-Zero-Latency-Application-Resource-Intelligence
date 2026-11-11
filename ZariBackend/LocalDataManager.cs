@@ -50,17 +50,41 @@ namespace ZariBackend
         }
 
         /// <summary>Save a prediction result to inference_history.</summary>
-        public async Task SaveInferenceResult(PredictionResult result, bool? wasCorrect = null)
+        /// <returns>The new row's Id, for <see cref="UpdateOutcomes"/>.</returns>
+        public async Task<string> SaveInferenceResult(PredictionResult result, int outcome = Outcome.Pending, string? id = null)
         {
+            id ??= Guid.NewGuid().ToString();
             _db.InferenceHistory.Add(new InferenceRecord
             {
-                Id           = Guid.NewGuid().ToString(),
+                Id           = id,
                 PredictedApp = result.PredictedApp,
                 Confidence   = result.ConfidenceScore,
-                WasCorrect   = wasCorrect.HasValue ? (wasCorrect.Value ? 1 : 0) : -1,
+                WasCorrect   = outcome,
                 PredictedAt  = result.PredictedAt,
             });
             await _db.SaveChangesAsync();
+            return id;
+        }
+
+        /// <summary>Writes resolved hit/miss outcomes (see PredictionOutcomeTracker).</summary>
+        public async Task UpdateOutcomes(IReadOnlyCollection<(string Id, int Outcome)> outcomes)
+        {
+            if (outcomes.Count == 0) return;
+            var ids  = outcomes.Select(o => o.Id).ToList();
+            var rows = await _db.InferenceHistory.Where(r => ids.Contains(r.Id)).ToListAsync();
+            foreach (var row in rows)
+                row.WasCorrect = outcomes.First(o => o.Id == row.Id).Outcome;
+            await _db.SaveChangesAsync();
+        }
+
+        /// <summary>Live hit rate over the last <paramref name="days"/> days (hits / (hits + misses)).</summary>
+        public async Task<(int Hits, int Misses, double? Rate)> GetHitRate(int days = 7)
+        {
+            var since = DateTime.Now.AddDays(-days);
+            var q = _db.InferenceHistory.AsNoTracking().Where(r => r.PredictedAt >= since);
+            int hits   = await q.CountAsync(r => r.WasCorrect == Outcome.Hit);
+            int misses = await q.CountAsync(r => r.WasCorrect == Outcome.Miss);
+            return (hits, misses, hits + misses > 0 ? (double)hits / (hits + misses) : null);
         }
 
         // ── Model storage ────────────────────────────────────────

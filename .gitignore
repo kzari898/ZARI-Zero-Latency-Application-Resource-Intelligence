@@ -76,3 +76,6 @@ ZariBackend/.vs/
 graphify-out/
 !functions/.env.example
 !database.rules.json
+!ZariBackend.Tests/Fixtures/*.json
+ZariBackend.Tests/bin/
+ZariBackend.Tests/obj/
