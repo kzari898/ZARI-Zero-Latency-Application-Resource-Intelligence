@@ -1,6 +1,6 @@
 ---
 title: Secure password reset - server-only OTP, locked Firestore rules, remove client secrets
-status: blocked
+status: done
 created: 2026-11-11
 updated: 2026-11-12
 area: backend
