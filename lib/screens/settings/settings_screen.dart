@@ -1274,9 +1274,9 @@ class _ModelInfoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final trainedTime = modelInfo?.trainedAtLabel ?? '17 Aug 2026, 21:00';
-    final acc = modelInfo?.accuracyLabel ?? '94.8%';
-    final rows = modelInfo?.datasetLabel ?? '5.0K';
+    final trainedTime = modelInfo?.trainedAtLabel ?? 'Not trained yet';
+    final acc = modelInfo?.accuracyLabel ?? '--';
+    final rows = modelInfo?.datasetLabel ?? '--';
 
     return GlassCard(
       padding: const EdgeInsets.all(24),

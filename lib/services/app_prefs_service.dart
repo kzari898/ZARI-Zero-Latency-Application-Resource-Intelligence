@@ -228,6 +228,10 @@ class ModelInfo {
   final String    version;
   final int       numClasses;
   final String?   modelType;
+  /// Held-out metrics from training_status.json `metrics` (null if absent).
+  final double?   top3Accuracy;
+  final double?   baselineAccuracy;   // "most-used app this hour"
+  final String?   splitMethod;        // chronological | random
 
   const ModelInfo({
     this.trainedAt,
@@ -236,10 +240,14 @@ class ModelInfo {
     this.version = '1.2.0',
     this.numClasses = 7,
     this.modelType,
+    this.top3Accuracy,
+    this.baselineAccuracy,
+    this.splitMethod,
   });
 
+  /// No invented numbers: '--' until a model has actually been trained.
   String get trainedAtLabel {
-    if (trainedAt == null) return '13 Oct 2026, 22:26';
+    if (trainedAt == null) return 'Not trained yet';
     final d = trainedAt!;
     return '${d.day.toString().padLeft(2, '0')} '
         '${_monthName(d.month)} ${d.year}  '
@@ -247,11 +255,18 @@ class ModelInfo {
         '${d.minute.toString().padLeft(2, '0')}';
   }
 
-  String get accuracyLabel =>
-      accuracy == null ? '97.1%' : '${(accuracy! * 100).toStringAsFixed(1)}%';
+  String get accuracyLabel => _pct(accuracy);
 
   String get datasetLabel =>
-      datasetRows == null ? '517' : _formatNumber(datasetRows!);
+      datasetRows == null ? '--' : _formatNumber(datasetRows!);
+
+  /// e.g. "top-3 92.4% · baseline 90.8%" (empty when not available).
+  String get heldOutSummary => [
+        if (top3Accuracy != null) 'top-3 ${_pct(top3Accuracy)}',
+        if (baselineAccuracy != null) 'baseline ${_pct(baselineAccuracy)}',
+      ].join(' · ');
+
+  static String _pct(double? v) => v == null ? '--' : '${(v * 100).toStringAsFixed(1)}%';
 
   static String _monthName(int m) => const [
     '', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -387,6 +402,65 @@ final inferenceHistoryProvider =
 });
 
 // ══════════════════════════════════════════════════════════════
+//  Live hit rate (scored by the C# PredictionOutcomeTracker)
+//  WasCorrect: 1 = hit (app opened within 10 min), 0 = miss,
+//  2 = not scored (already in front / repeat), -1 = pending.
+// ══════════════════════════════════════════════════════════════
+class LiveHitRate {
+  final int hits;
+  final int misses;
+  final int days;
+  const LiveHitRate({required this.hits, required this.misses, required this.days});
+
+  int get scored => hits + misses;
+  double? get rate => scored == 0 ? null : hits / scored;
+  String get label => rate == null ? '--' : '${(rate! * 100).toStringAsFixed(1)}%';
+}
+
+final liveHitRateProvider = FutureProvider.autoDispose<LiveHitRate>((ref) async {
+  const days = 7;
+  if (!Platform.isWindows) return const LiveHitRate(hits: 0, misses: 0, days: days);
+  final since = DateTime.now().subtract(const Duration(days: days));
+  // EF Core stores DateTime as 'yyyy-MM-dd HH:mm:ss.FFFFFFF' text, so a
+  // string comparison against the same prefix format is correct.
+  final sinceText = '${since.year.toString().padLeft(4, '0')}-'
+      '${since.month.toString().padLeft(2, '0')}-${since.day.toString().padLeft(2, '0')} '
+      '${since.hour.toString().padLeft(2, '0')}:${since.minute.toString().padLeft(2, '0')}:00';
+
+  final userProfile = Platform.environment['USERPROFILE'];
+  final candidates = [
+    if (userProfile != null) '$userProfile\\OneDrive\\Documents\\ZARI_Data\\zari.db',
+    if (userProfile != null) '$userProfile\\Documents\\ZARI_Data\\zari.db',
+    'C:\\ZARI\\zari.db',
+  ];
+  for (final path in candidates) {
+    if (!File(path).existsSync()) continue;
+    Database? db;
+    try {
+      db = await openReadOnlyDatabase(path);
+      final rows = await db.rawQuery(
+        'SELECT '
+        'COALESCE(SUM(CASE WHEN WasCorrect = 1 THEN 1 ELSE 0 END), 0) AS hits, '
+        'COALESCE(SUM(CASE WHEN WasCorrect = 0 THEN 1 ELSE 0 END), 0) AS misses '
+        'FROM InferenceHistory WHERE PredictedAt >= ?',
+        [sinceText],
+      );
+      final r = rows.first;
+      return LiveHitRate(
+        hits: (r['hits'] as int?) ?? 0,
+        misses: (r['misses'] as int?) ?? 0,
+        days: days,
+      );
+    } catch (e) {
+      debugPrint('[liveHitRateProvider] $path: $e');
+    } finally {
+      await db?.close();
+    }
+  }
+  return const LiveHitRate(hits: 0, misses: 0, days: days);
+});
+
+// ══════════════════════════════════════════════════════════════
 //  AppPrefsNotifier
 // ══════════════════════════════════════════════════════════════
 class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
@@ -453,6 +527,9 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
     String    version   = versionStr   ?? '1.2.0';
     int       numClasses = 7;
     String?   modelType;
+    double?   top3;
+    double?   baseline;
+    String?   split;
 
     if (Platform.isWindows) {
       final userProfile = Platform.environment['USERPROFILE'] ?? '';
@@ -484,6 +561,14 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
             if (json['model_type'] != null) {
               modelType = json['model_type'] as String;
             }
+            final metrics = json['metrics'];
+            if (metrics is Map<String, dynamic>) {
+              split = metrics['split'] as String?;
+              final rf = metrics['rf'];
+              if (rf is Map && rf['top3'] is num) top3 = (rf['top3'] as num).toDouble();
+              final base = metrics['baseline_hour'];
+              if (base is Map && base['top1'] is num) baseline = (base['top1'] as num).toDouble();
+            }
             break;
           } catch (e) {
             debugPrint('[AppPrefs] Status json read warning: $e');
@@ -492,13 +577,17 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
       }
     }
 
+    // Null stays null: the UI shows '--' rather than a made-up accuracy.
     final ModelInfo info = ModelInfo(
-      trainedAt:   trainedAt ?? DateTime.now(),
-      accuracy:    accuracy ?? 0.9712,
-      datasetRows: rows ?? 517,
-      version:     version,
-      numClasses:  numClasses,
-      modelType:   modelType,
+      trainedAt:        trainedAt,
+      accuracy:         accuracy,
+      datasetRows:      rows,
+      version:          version,
+      numClasses:       numClasses,
+      modelType:        modelType,
+      top3Accuracy:     top3,
+      baselineAccuracy: baseline,
+      splitMethod:      split,
     );
 
     double timeSaved = double.tryParse(timeSavedStr ?? '0.0') ?? 0.0;

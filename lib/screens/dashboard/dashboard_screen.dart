@@ -381,15 +381,16 @@ class _StatusPillState extends State<_StatusPill>
 }
 
 // ── Metrics row ───────────────────────────────────────────────
-class _MetricsRow extends StatelessWidget {
+class _MetricsRow extends ConsumerWidget {
   final SystemMonitorState monitor;
   final AppPrefs? prefs;
   const _MetricsRow({required this.monitor, this.prefs});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ram = monitor.ramMetrics;
     final modelInfo = prefs?.modelInfo;
+    final hit = ref.watch(liveHitRateProvider).value;
 
     return Row(
       children: [
@@ -407,17 +408,31 @@ class _MetricsRow extends StatelessWidget {
         )),
         const SizedBox(width: 12),
         Expanded(child: MetricTile(
-          label: 'Time Saved', icon: Icons.bolt_rounded,
+          // Estimated from a per-preload constant; not a measured launch time.
+          label: 'Time Saved (est.)', icon: Icons.bolt_rounded,
           value: prefs?.timeSavedLabel ?? '0.0s', unit: '',
           valueColor: GlassConstants.neonAmber,
           subtitle: '${prefs?.preloadCount ?? 0} preloads',
         )),
         const SizedBox(width: 12),
         Expanded(child: MetricTile(
+          // Measured: predicted app opened within 10 min (backend-scored).
+          label: 'Hit Rate (7d)', icon: Icons.track_changes_rounded,
+          value: hit?.label ?? '--', unit: '',
+          valueColor: GlassConstants.neonGreen,
+          subtitle: hit == null || hit.scored == 0
+              ? 'no scored predictions yet'
+              : '${hit.hits}/${hit.scored} opened ≤10 min',
+        )),
+        const SizedBox(width: 12),
+        Expanded(child: MetricTile(
+          // Held-out accuracy on the most recent data, from training_status.json.
           label: 'Model Accuracy', icon: Icons.psychology_rounded,
-          value: modelInfo?.accuracyLabel ?? '94.5%', unit: '',
+          value: modelInfo?.accuracyLabel ?? '--', unit: '',
           valueColor: GlassConstants.neonCyan,
-          subtitle: '${modelInfo?.datasetLabel ?? "5.0K"} samples',
+          subtitle: (modelInfo?.heldOutSummary.isNotEmpty ?? false)
+              ? modelInfo!.heldOutSummary
+              : '${modelInfo?.datasetLabel ?? "--"} samples',
         )),
         const SizedBox(width: 12),
         Expanded(child: MetricTile(
