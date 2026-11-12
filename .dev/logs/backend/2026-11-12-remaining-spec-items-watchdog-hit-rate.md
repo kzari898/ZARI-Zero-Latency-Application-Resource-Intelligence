@@ -34,6 +34,8 @@ Do the remaining spec items; change the temperature limit from 40 to 50 °C; che
 - Engine stable since the fix (no 3-minute restarts). First scored outcomes: engine DB 0 hits / 1 miss (edge), model_health forest 1/2, network 1/2. Not enough data for a hit rate yet.
 - With the 50 °C limit, preloading is paused most of the time on this PC (CPU 54-65 °C).
 
+- Pushed: secret scan clean; branch feature/engine-preload-spec-completion fast-forwarded into main (3c91365..ac98a9a) and pushed. GitHub CI run 43258316374: all 4 jobs passed. functions/.env still on disk (untracked).
+
 ## Follow-ups
 - Open the Flutter app once so it publishes the new settings keys (schedules, thresholds, triggers) to the engine.
 - Consider ~75 °C as the limit if preloading should run on this laptop.
