@@ -5,11 +5,12 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'app_prefs_service.dart';
 import 'sqlite_service.dart';
 
 // ── Model ─────────────────────────────────────────────────────
 class SafetySettings {
-  final double tempThresholdC;    // default 40
+  final double tempThresholdC;    // default 50 (spec said 40; raised to 50)
   final double batteryThresholdPct; // default 20
 
   const SafetySettings({
@@ -31,6 +32,8 @@ class SafetySettingsNotifier extends AsyncNotifier<SafetySettings> {
 
   @override
   Future<SafetySettings> build() async {
+    // Thresholds also apply to the background engine (zari_settings.json).
+    listenSelf((_, __) => AppPrefsNotifier.republish());
     final db = DatabaseHelper.instance;
     final tempStr    = await db.getSetting(_keyTemp);
     final batteryStr = await db.getSetting(_keyBattery);

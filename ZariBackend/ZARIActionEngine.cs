@@ -1,6 +1,7 @@
 // ============================================================
 //  ZARIActionEngine.cs  –  Module 7 (ZARI Action Engine)
-//  Executes preload actions with Win32 CREATE_SUSPENDED,
+//  Preloads predicted apps (AppLocator finds the executable,
+//  AppWarmer loads its files into the Windows file cache),
 //  detects active gaming sessions, snoozes notifications,
 //  and locks display brightness for optimal gaming experience.
 // ============================================================
@@ -13,16 +14,6 @@ using System.Threading.Tasks;
 
 namespace ZariBackend
 {
-    public class PreloadedProcessInfo
-    {
-        public string AppName { get; set; } = string.Empty;
-        public uint ProcessId { get; set; }
-        public IntPtr ProcessHandle { get; set; }
-        public IntPtr ThreadHandle { get; set; }
-        public DateTime PreloadedAt { get; set; } = DateTime.Now;
-        public bool IsSuspended { get; set; } = true;
-    }
-
     public class GamingSessionState
     {
         public bool IsGameRunning { get; set; }
@@ -35,25 +26,50 @@ namespace ZariBackend
 
     public class ZARIActionEngine
     {
-        private string? _currentPreloadTarget;
-        private bool    _isPreloading;
-
         // Injected dependencies
         private readonly GreenModeManager    _greenMode;
         private readonly PredictionScheduler _scheduler;
         private readonly ResourceSafetyGuard _safety;
+        private readonly AppLocator          _locator;
+        private readonly AppWarmer           _warmer;
 
-        // Preloaded suspended process table
-        private readonly ConcurrentDictionary<string, PreloadedProcessInfo> _preloadedApps =
-            new(StringComparer.OrdinalIgnoreCase);
+        // Last warm result per app (shown on the dashboard / logs)
+        private readonly ConcurrentDictionary<string, WarmResult> _warmed = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, DateTime> _notified = new(StringComparer.Ordinal);
 
         // Gaming state tracking
         private readonly GamingSessionState _gamingState = new();
 
-        // ── Win32 Native Constants & Structures ───────────────────
-        private const uint CREATE_SUSPENDED = 0x00000004;
-        private const uint CREATE_NO_WINDOW = 0x08000000;
-        private const uint DETACHED_PROCESS = 0x00000008;
+        private readonly HeavyAppPrelauncher _prelauncher = new();
+
+        public AppLocator Locator => _locator;
+
+        // Gaming-mode switches (Settings, spec FR7.2).
+        public bool GamingSnoozeNotifications { get; set; } = true;
+        public bool GamingKeepScreenOn { get; set; } = true;
+
+        // "RAM Managed" (spec FR2.1): bytes loaded into the file cache and RAM
+        // freed by zombie cleanup, today.
+        private DateTime _ramDay = DateTime.Today;
+        private long _warmedBytesToday, _freedBytesToday;
+        private int _zombiesToday;
+        public (long WarmedBytes, long FreedBytes, int Zombies) RamManagedToday()
+        {
+            RollDay();
+            return (_warmedBytesToday, _freedBytesToday, _zombiesToday);
+        }
+        private void RollDay()
+        {
+            if (_ramDay == DateTime.Today) return;
+            _ramDay = DateTime.Today; _warmedBytesToday = 0; _freedBytesToday = 0; _zombiesToday = 0;
+        }
+
+        /// <summary>Call every tick: tracks / closes unused pre-launched IDEs.</summary>
+        public void MaintainPrelaunches()
+        {
+            foreach (var line in _prelauncher.Maintain(DateTime.Now)) Console.WriteLine(line);
+        }
+        public IReadOnlyDictionary<string, WarmResult> WarmedApps => _warmed;
 
         [Flags]
         private enum ExecutionState : uint
@@ -63,57 +79,6 @@ namespace ZariBackend
             ES_DISPLAY_REQUIRED  = 0x00000002,
             ES_SYSTEM_REQUIRED   = 0x00000001
         }
-
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        private struct STARTUPINFO
-        {
-            public int cb;
-            public string? lpReserved;
-            public string? lpDesktop;
-            public string? lpTitle;
-            public int dwX;
-            public int dwY;
-            public int dwXSize;
-            public int dwYSize;
-            public int dwXCountChars;
-            public int dwYCountChars;
-            public int dwFillAttribute;
-            public int dwFlags;
-            public short wShowWindow;
-            public short cbReserved2;
-            public IntPtr lpReserved2;
-            public IntPtr hStdInput;
-            public IntPtr hStdOutput;
-            public IntPtr hStdError;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct PROCESS_INFORMATION
-        {
-            public IntPtr hProcess;
-            public IntPtr hThread;
-            public uint dwProcessId;
-            public uint dwThreadId;
-        }
-
-        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern bool CreateProcessW(
-            string? lpApplicationName,
-            string? lpCommandLine,
-            IntPtr lpProcessAttributes,
-            IntPtr lpThreadAttributes,
-            bool bInheritHandles,
-            uint dwCreationFlags,
-            IntPtr lpEnvironment,
-            string? lpCurrentDirectory,
-            ref STARTUPINFO lpStartupInfo,
-            out PROCESS_INFORMATION lpProcessInformation);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern uint ResumeThread(IntPtr hThread);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool CloseHandle(IntPtr hObject);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern ExecutionState SetThreadExecutionState(ExecutionState esFlags);
@@ -185,114 +150,79 @@ namespace ZariBackend
         public ZARIActionEngine(
             GreenModeManager    greenMode,
             PredictionScheduler scheduler,
-            ResourceSafetyGuard safety)
+            ResourceSafetyGuard safety,
+            AppLocator?         locator = null,
+            AppWarmer?          warmer  = null)
         {
             _greenMode = greenMode;
             _scheduler = scheduler;
             _safety    = safety;
+            _locator   = locator ?? new AppLocator();
+            _warmer    = warmer  ?? new AppWarmer();
         }
 
         // ── Public Pre-load API (FE-1, FE-2) ─────────────────────
 
         /// <summary>
-        /// Attempt to preload <paramref name="appName"/> using Win32 CREATE_SUSPENDED.
+        /// Preloads every pick of the plan (in order), after the Green Mode,
+        /// schedule and safety guards. Returns the warm results.
         /// </summary>
-        public async Task<bool> ExecutePreload(string appName)
+        public async Task<List<WarmResult>> ExecutePreloads(PreloadPlan plan, double notifyConfidence, CancellationToken ct = default,
+                                                            bool prelaunchHeavyApps = false)
         {
-            // ── Guard 1: Green Mode ──────────────────────────────
+            var results = new List<WarmResult>();
+            if (plan.Picks.Count == 0) return results;
+
             if (await _greenMode.IsGreenModeActive())
             {
-                Console.WriteLine($"[ActionEngine] 🌿 Green Mode active – skipping preload of '{appName}'.");
-                return false;
+                Console.WriteLine("[ActionEngine] 🌿 Green Mode active – skipping preloads.");
+                return results;
             }
-
-            // ── Guard 2: Scheduler ───────────────────────────────
             if (!await _scheduler.IsPredictionAllowed(DateTime.Now))
             {
-                Console.WriteLine($"[ActionEngine] 🕐 Schedule block active – skipping preload of '{appName}'.");
-                return false;
+                Console.WriteLine("[ActionEngine] 🕐 Schedule block active – skipping preloads.");
+                return results;
             }
 
-            // ── Guard 3: Safety ──────────────────────────────────
-            if (!_safety.IsSafeToExecute())
+            foreach (var pick in plan.Picks)
             {
-                Console.WriteLine($"[ActionEngine] 🛡️ System load too high – preload of '{appName}' cancelled.");
-                _safety.BlockIfUnsafe();
-                return false;
-            }
-
-            // Check if already preloaded
-            if (_preloadedApps.TryGetValue(appName, out var existing) && existing.IsSuspended)
-            {
-                Console.WriteLine($"[ActionEngine] ⚡ '{appName}' is already preloaded and suspended in RAM.");
-                return true;
-            }
-
-            _currentPreloadTarget = appName;
-            _isPreloading = true;
-
-            Console.WriteLine($"[ActionEngine] ⚡ PRELOADING WITH CREATE_SUSPENDED: {appName}");
-
-            try
-            {
-                bool success = CreateSuspendedProcess(appName);
-                if (success)
+                if (ct.IsCancellationRequested) break;
+                if (!_safety.IsSafeToExecute())
                 {
-                    Console.WriteLine($"[ActionEngine] ✅ Preload successful: {appName} mapped in RAM (Suspended).");
-                    ShowToastNotification("Z.A.R.I. Intelligence", $"⚡ '{appName}' preloaded into RAM for instant launch.");
+                    Console.WriteLine($"[ActionEngine] 🛡️ System load too high – preload of '{pick.App}' cancelled.");
+                    _safety.BlockIfUnsafe();
+                    break;
                 }
-                else
+                var r = await ExecutePreload(pick.App, ct);
+                results.Add(r);
+                Console.WriteLine($"[ActionEngine] ⚡ [{pick.Source}, {pick.Probability:P0}] {r}");
+
+                // Java IDEs: warm files are not enough for < 1 s; optionally pre-launch.
+                if (r.Exe != null)
                 {
-                    Console.WriteLine($"[ActionEngine] ⚠️ Silent warmup executed for: {appName}");
+                    string? line = await _prelauncher.MaybePrelaunchAsync(prelaunchHeavyApps, pick, r.Exe, notifyConfidence, ct);
+                    if (line != null) Console.WriteLine(line);
                 }
-                return success;
+
+                if (r.Warmed && pick.Probability >= notifyConfidence &&
+                    (!_notified.TryGetValue(pick.App, out var t) || DateTime.UtcNow - t > TimeSpan.FromMinutes(30)))
+                {
+                    _notified[pick.App] = DateTime.UtcNow;
+                    ShowToastNotification("Z.A.R.I. Intelligence", $"⚡ {pick.App} is ready for an instant launch.");
+                }
             }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[ActionEngine] ❌ Preload failed for '{appName}': {ex.Message}");
-                return false;
-            }
-            finally
-            {
-                _isPreloading = false;
-            }
+            return results;
         }
 
-        /// <summary>
-        /// Resumes a previously suspended pre-loaded application when the user opens it.
-        /// </summary>
-        public bool ResumePreloadedApp(string appName)
+        /// <summary>Preloads one app: find its executable, warm its files into the OS cache.</summary>
+        public async Task<WarmResult> ExecutePreload(string appName, CancellationToken ct = default)
         {
-            if (_preloadedApps.TryRemove(appName, out var info))
-            {
-                try
-                {
-                    if (info.ThreadHandle != IntPtr.Zero)
-                    {
-                        ResumeThread(info.ThreadHandle);
-                        CloseHandle(info.ThreadHandle);
-                        CloseHandle(info.ProcessHandle);
-                        Console.WriteLine($"[ActionEngine] 🚀 Resumed preloaded app: {appName} (PID {info.ProcessId})");
-                        return true;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"[ActionEngine] Error resuming app '{appName}': {ex.Message}");
-                }
-            }
-            return false;
-        }
-
-        /// <summary>Cancel any in-progress preload.</summary>
-        public void CancelPreload()
-        {
-            if (_isPreloading && _currentPreloadTarget is not null)
-            {
-                Console.WriteLine($"[ActionEngine] 🚫 Preload cancelled: {_currentPreloadTarget}");
-                _isPreloading = false;
-                _currentPreloadTarget = null;
-            }
+            string app = AppName.Normalize(appName);
+            string? exe = _locator.Resolve(app);
+            var r = await _warmer.WarmAsync(app, exe, ct);
+            if (r.Warmed || !_warmed.ContainsKey(app)) _warmed[app] = r;
+            if (r.Warmed) { RollDay(); _warmedBytesToday += r.Bytes; }
+            return r;
         }
 
         /// <summary>
@@ -395,31 +325,25 @@ namespace ZariBackend
         {
             Console.WriteLine($"[ActionEngine] 🎮 GAMING DETECTED: '{gameName}'. Activating ZARI Game Booster!");
 
-            // 1. Lock screen brightness & prevent sleep/dimming
-            try
+            // 1. Keep the screen on: no dimming or sleep while the game runs (switchable).
+            if (GamingKeepScreenOn)
             {
-                SetThreadExecutionState(ExecutionState.ES_CONTINUOUS | ExecutionState.ES_DISPLAY_REQUIRED | ExecutionState.ES_SYSTEM_REQUIRED);
-                _gamingState.BrightnessLocked = true;
-                Console.WriteLine("[ActionEngine] 💡 Display brightness locked & sleep disabled.");
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[ActionEngine] Brightness lock warning: {ex.Message}");
+                try
+                {
+                    SetThreadExecutionState(ExecutionState.ES_CONTINUOUS | ExecutionState.ES_DISPLAY_REQUIRED | ExecutionState.ES_SYSTEM_REQUIRED);
+                    _gamingState.BrightnessLocked = true;
+                    Console.WriteLine("[ActionEngine] 💡 Screen kept on (no dimming / sleep) during the game.");
+                }
+                catch (Exception ex) { Console.WriteLine($"[ActionEngine] Keep-screen-on warning: {ex.Message}"); }
             }
 
-            // 2. Snooze notifications (Focus Assist / Do Not Disturb)
-            try
-            {
-                _gamingState.NotificationsSnoozed = true;
-                Console.WriteLine("[ActionEngine] 🔕 Notifications snoozed (Focus Assist active).");
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[ActionEngine] Focus assist warning: {ex.Message}");
-            }
+            // 2. Snooze ZARI's own notifications during the game (switchable). Windows
+            //    Focus Assist has no public API, so other apps' toasts are not affected.
+            _gamingState.NotificationsSnoozed = GamingSnoozeNotifications;
+            if (GamingSnoozeNotifications) Console.WriteLine("[ActionEngine] 🔕 ZARI notifications snoozed during the game.");
 
             // 3. Trim memory of non-gaming background apps
-            ManageAppState();
+            ManageAppState(PinnedApps);
         }
 
         private void DisableGamingModeBooster()
@@ -434,44 +358,6 @@ namespace ZariBackend
             catch { /* silent */ }
         }
 
-        // ── Preload Lifecycle & Expiry Cleanup (15-min guard) ────
-
-        /// <summary>
-        /// Cleans up any preloaded suspended processes older than maxAge to prevent memory leaks.
-        /// </summary>
-        public void CleanupExpiredPreloads(TimeSpan? maxAge = null)
-        {
-            var limit = maxAge ?? TimeSpan.FromMinutes(15);
-            var now = DateTime.Now;
-
-            foreach (var kvp in _preloadedApps)
-            {
-                if (now - kvp.Value.PreloadedAt > limit)
-                {
-                    if (_preloadedApps.TryRemove(kvp.Key, out var expired))
-                    {
-                        try
-                        {
-                            if (expired.ProcessHandle != IntPtr.Zero)
-                            {
-                                TerminateProcess(expired.ProcessHandle, 0);
-                                CloseHandle(expired.ThreadHandle);
-                                CloseHandle(expired.ProcessHandle);
-                                Console.WriteLine($"[ActionEngine] 🧹 Reclaimed expired preloaded app: {expired.AppName} (PID {expired.ProcessId})");
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            Console.WriteLine($"[ActionEngine] Note on preload cleanup: {ex.Message}");
-                        }
-                    }
-                }
-            }
-        }
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
-
         // ── Memory Management (Module 5 FE-2) ─────────────────────
 
         private static readonly HashSet<string> _criticalSystemProcesses = new(StringComparer.OrdinalIgnoreCase)
@@ -485,14 +371,15 @@ namespace ZariBackend
         /// Manage running app states – kills zombie processes,
         /// protecting system-critical and pinned applications.
         /// </summary>
+        /// <summary>User-pinned apps (Settings); never terminated as zombies (spec FR2.3).</summary>
+        public IReadOnlyList<string> PinnedApps { get; set; } = Array.Empty<string>();
+
         public void ManageAppState(IEnumerable<string>? pinnedApps = null)
         {
             Console.WriteLine("[ActionEngine] 🔧 Managing app states…");
 
-            // Clean expired preloads first
-            CleanupExpiredPreloads();
-
-            var pinnedSet = new HashSet<string>(pinnedApps ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+            // Match both the process name and its canonical name ("Code" / "vs code").
+            var pinnedSet = new HashSet<string>((pinnedApps ?? PinnedApps).Select(AppName.Normalize), StringComparer.OrdinalIgnoreCase);
             var processes = Process.GetProcesses();
             int zombiesKilled = 0;
 
@@ -503,7 +390,7 @@ namespace ZariBackend
                     var name = proc.ProcessName;
 
                     // Exclude critical OS services and pinned user apps
-                    if (_criticalSystemProcesses.Contains(name) || pinnedSet.Contains(name))
+                    if (_criticalSystemProcesses.Contains(name) || pinnedSet.Contains(AppName.Normalize(name)))
                     {
                         continue;
                     }
@@ -512,8 +399,10 @@ namespace ZariBackend
                     if (!proc.HasExited && proc.Responding == false
                         && proc.WorkingSet64 < 1024 * 1024) // < 1 MB
                     {
+                        long ws = proc.WorkingSet64;
                         proc.Kill();
                         zombiesKilled++;
+                        RollDay(); _zombiesToday++; _freedBytesToday += ws;
                         Console.WriteLine($"[ActionEngine] 🪲 Killed zombie: {proc.ProcessName} (PID {proc.Id})");
                     }
                 }
@@ -521,51 +410,6 @@ namespace ZariBackend
             }
 
             Console.WriteLine($"[ActionEngine] App state managed – {zombiesKilled} zombie(s) terminated.");
-        }
-
-        // ── Private Win32 Helpers ─────────────────────────────────
-
-        private bool CreateSuspendedProcess(string appName)
-        {
-            try
-            {
-                string targetExe = appName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? appName : $"{appName}.exe";
-                
-                var si = new STARTUPINFO();
-                si.cb = Marshal.SizeOf(si);
-
-                bool success = CreateProcessW(
-                    lpApplicationName: null,
-                    lpCommandLine: targetExe,
-                    lpProcessAttributes: IntPtr.Zero,
-                    lpThreadAttributes: IntPtr.Zero,
-                    bInheritHandles: false,
-                    dwCreationFlags: CREATE_SUSPENDED | CREATE_NO_WINDOW,
-                    lpEnvironment: IntPtr.Zero,
-                    lpCurrentDirectory: null,
-                    lpStartupInfo: ref si,
-                    lpProcessInformation: out var pi);
-
-                if (success)
-                {
-                    var info = new PreloadedProcessInfo
-                    {
-                        AppName = appName,
-                        ProcessId = pi.dwProcessId,
-                        ProcessHandle = pi.hProcess,
-                        ThreadHandle = pi.hThread,
-                        IsSuspended = true
-                    };
-                    _preloadedApps[appName] = info;
-                    return true;
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[ActionEngine] Native CreateProcessW note: {ex.Message}");
-            }
-
-            return false;
         }
     }
 }

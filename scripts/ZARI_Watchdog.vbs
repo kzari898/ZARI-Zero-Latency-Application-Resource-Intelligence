@@ -29,9 +29,13 @@ If Not fso.FileExists(exePath) Then WScript.Quit
 Dim workDir
 workDir = fso.GetParentFolderName(exePath)
 
-' Heartbeat file lives next to the CSV
+' Heartbeat file lives next to the CSV, in the REAL Documents folder.
+' SpecialFolders follows OneDrive / folder redirection, exactly like the
+' engine's Environment.SpecialFolder.MyDocuments. (v2 used %USERPROFILE%\Documents:
+' with Documents redirected to OneDrive it never saw the heartbeat and killed
+' the healthy engine every 3 minutes.)
 Dim docsPath, heartbeatPath
-docsPath      = shell.ExpandEnvironmentStrings("%USERPROFILE%") & "\Documents\ZARI_Data"
+docsPath      = shell.SpecialFolders("MyDocuments") & "\ZARI_Data"
 heartbeatPath = docsPath & "\.heartbeat"
 
 ' Max age in minutes before we consider the process "hung"

@@ -77,6 +77,15 @@ namespace ZariBackend
             await _db.SaveChangesAsync();
         }
 
+        /// <summary>Pending predictions newer than <paramref name="window"/> (to restore after a restart).</summary>
+        public async Task<List<InferenceRecord>> GetRecentPending(TimeSpan window)
+        {
+            var since = DateTime.Now - window;
+            return await _db.InferenceHistory.AsNoTracking()
+                .Where(r => r.WasCorrect == Outcome.Pending && r.PredictedAt >= since)
+                .OrderBy(r => r.PredictedAt).ToListAsync();
+        }
+
         /// <summary>Live hit rate over the last <paramref name="days"/> days (hits / (hits + misses)).</summary>
         public async Task<(int Hits, int Misses, double? Rate)> GetHitRate(int days = 7)
         {
@@ -144,6 +153,27 @@ namespace ZariBackend
                 .AsNoTracking()
                 .FirstOrDefaultAsync(s => s.Key == "active_model_path");
             return setting?.Value;
+        }
+
+        /// <summary>
+        /// Daily clean-up (spec FR8.1 business rule: drop outdated rows, keep the recent
+        /// rolling data). Removes predictions that were never scored and are older than
+        /// 2 days, all predictions and context logs older than <paramref name="keepDays"/>,
+        /// and old AppSnapshots. Scored hits/misses inside the window are kept for the
+        /// hit rate. Training data (ContextSnapshots) is never touched.
+        /// </summary>
+        public async Task<int> Maintain(int keepDays = 30)
+        {
+            var oldCut = DateTime.Now.AddDays(-keepDays);
+            var unscoredCut = DateTime.Now.AddDays(-2);
+            int n = 0;
+            n += await _db.InferenceHistory
+                .Where(r => r.PredictedAt < oldCut ||
+                            (r.PredictedAt < unscoredCut && (r.WasCorrect == Outcome.Pending || r.WasCorrect == Outcome.NotScored)))
+                .ExecuteDeleteAsync();
+            n += await _db.ContextLogs.Where(l => l.Timestamp < oldCut).ExecuteDeleteAsync();
+            n += await _db.AppSnapshots.Where(a => a.Timestamp < oldCut).ExecuteDeleteAsync();
+            return n;
         }
 
         /// <summary>Delete context logs older than <paramref name="days"/> days.</summary>

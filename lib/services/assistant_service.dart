@@ -348,7 +348,7 @@ $liveContext
 ### 📚 MASTER ZARI ARCHITECTURE & KNOWLEDGE:
 - **Core Concept**: ZARI (Zero-latency Application Resource Intelligence) predicts which Windows application the user will open next and pre-loads its processes before click, eliminating startup delay.
 - **12-Feature Context Vector**: Hour, Day, WiFi SSID hash (location), Bluetooth count, Battery %, Charging state, CPU Temp, RAM load %, Screen duration, Foreground App Category, Process count.
-- **AI Model**: On-device TFLite Random Forest Classifier with >85% confidence threshold for pre-loading.
+- **AI Model**: Random Forest (background engine) checked by a neural network (TFLite in the app); preloads your chosen number of apps, never apps already open.
 - **RAM Manager**: Real-time memory visualization and 1-click Standby RAM flushing to free memory.
 - **Zombie Detector**: Flags and terminates unresponsive background ghost processes.
 - **Green Mode**: Throttles polling to 15s (~80% compute saving), Eco Goals, and Achievement Badges.
@@ -453,7 +453,7 @@ class _ZariOfflineKnowledgeEngine {
           '**ZARI** stands for *Zero-latency Application Resource Intelligence*.\n\n'
           'It is an AI-powered Windows desktop assistant that **predicts which app you will open next** and pre-loads its working sets before you click — eliminating cold-start delays.\n\n'
           '✨ **Key Modules:**\n'
-          '• 🧠 **AI Pre-loading**: Uses an on-device TFLite Random Forest with 12 context features.\n'
+          '• 🧠 **AI Pre-loading**: Uses an on-device Random Forest + neural network with 12 context features.\n'
           '• 💾 **RAM Manager**: Real-time memory graphs and 1-click Standby RAM flushing.\n'
           '• 🧟 **Zombie Detector**: Finds and kills ghost background processes.\n'
           '• 🌿 **Green Mode**: Throttles polling (3s → 15s) to save ~80% CPU power on battery.\n'
@@ -465,11 +465,11 @@ class _ZariOfflineKnowledgeEngine {
       if (isRomanUrdu) {
         return '🧠 **ZARI AI Prediction Kaise Karta Hai?**\n\n'
             'ZARI 12 environmental features collect karta hai (Waqt, Din, WiFi location, Bluetooth devices, Battery %, Charging state, CPU Temp, RAM load, chalne wale apps).\n\n'
-            'Ye vector on-device **TFLite Random Forest Model** mein jaata hai. Confidence **>85%** hone par app background mein pre-load ho jata hai!';
+            'Ye vector on-device **Random Forest model (checked by a neural network)** mein jaata hai. Jo apps khuli nahi hain unmein se sab se zyada mumkin apps (Settings mein chuni gayi tadaad) background mein pre-load hoti hain!';
       }
       return '🧠 **How ZARI AI Prediction Works:**\n\n'
           'ZARI gathers a real-time **12-feature context vector** (Time, Day, WiFi SSID hash, Bluetooth count, Battery %, Charging state, CPU Temp, RAM %, Active App count).\n\n'
-          'An on-device **TFLite Random Forest Classifier** computes probabilities. When confidence exceeds **85%**, ZARI executes zero-latency process pre-loading.';
+          'An on-device **Random Forest + Neural Network (TFLite)** computes probabilities. ZARI preloads the most likely apps that are not already open (as many as you set in Settings) and notifies you above your chosen confidence.';
     }
 
     if (_any(q, ['ram', 'memory', 'standby', 'clear ram', 'ram kaise', 'clean ram'])) {

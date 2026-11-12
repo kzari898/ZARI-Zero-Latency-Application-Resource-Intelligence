@@ -4,6 +4,8 @@
 //  v4: adds context_snapshots table for model-training data.
 // ============================================================
 
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
@@ -403,6 +405,13 @@ class DatabaseHelper {
     return rows.first['value'] as String?;
   }
 
+  /// Every app setting (for the encrypted profile backup).
+  Future<Map<String, String>> getAllSettings() async {
+    final db = await database;
+    final rows = await db.query('app_settings');
+    return {for (final r in rows) r['key'] as String: r['value'] as String};
+  }
+
   Future<void> setSetting(String key, String value) async {
     final db = await database;
     await db.insert(
@@ -410,6 +419,53 @@ class DatabaseHelper {
       {'key': key, 'value': value},
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+  }
+
+  // ── Database stats + optimisation (spec FR8.1) ─────────────
+  static const _timedTables = {
+    'behavioral_logs': 'occurred_at',
+    'ram_snapshots': 'snapshot_at',
+    'inference_history': 'predicted_at',
+    'context_snapshots': 'captured_at',
+  };
+
+  /// Row count per table and the database file size in bytes.
+  Future<({Map<String, int> rows, int sizeBytes, String path})> getStats() async {
+    final db = await database;
+    final rows = <String, int>{};
+    for (final t in [..._timedTables.keys, 'app_settings', 'prediction_schedules']) {
+      rows[t] = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM $t')) ?? 0;
+    }
+    var size = 0;
+    try {
+      size = await File(db.path).length();
+      final wal = File('${db.path}-wal');
+      if (await wal.exists()) size += await wal.length();
+    } catch (_) {}
+    return (rows: rows, sizeBytes: size, path: db.path);
+  }
+
+  /// Deletes rows older than [keepDays] from the log tables, always keeping the
+  /// newest [keepAtLeast] rows of each (business rule: never delete the recent
+  /// rolling behavioural data), then VACUUMs. Returns the number of rows removed.
+  Future<int> optimize({int keepDays = 30, int keepAtLeast = 500}) async {
+    final db = await database;
+    final cutoff = DateTime.now().subtract(Duration(days: keepDays)).millisecondsSinceEpoch;
+    var removed = 0;
+    for (final e in _timedTables.entries) {
+      removed += await db.rawDelete(
+        'DELETE FROM ${e.key} WHERE ${e.value} < ? AND rowid NOT IN '
+        '(SELECT rowid FROM ${e.key} ORDER BY ${e.value} DESC LIMIT ?)',
+        [cutoff, keepAtLeast],
+      );
+    }
+    try {
+      await db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+      await db.execute('VACUUM');
+    } catch (e) {
+      debugPrint('[SQLite] VACUUM skipped: $e');
+    }
+    return removed;
   }
 
   // ── Prediction schedules ───────────────────────────────────
@@ -555,11 +611,11 @@ class DatabaseHelper {
     final successfulInferences = historyRows.where((r) => r['was_correct'] == 1).length;
     final evaluatedCount = historyRows.where((r) => r['was_correct'] != null && (r['was_correct'] as int) >= 0).length;
 
+    // Real hit rate only. (It used to show an invented 94.5% when nothing had been
+    // scored yet.) 0 with evaluatedCount 0 means "not measured yet".
     double accuracy = 0.0;
     if (evaluatedCount > 0) {
       accuracy = (successfulInferences / evaluatedCount) * 100.0;
-    } else if (totalInferences > 0) {
-      accuracy = 94.5;
     }
 
     final preloadStr = await getSetting('preloads_count');
@@ -676,7 +732,7 @@ class PredictionSummary {
   const PredictionSummary({
     this.totalInferences = 0,
     this.successfulInferences = 0,
-    this.accuracy = 94.5,
+    this.accuracy = 0.0,
     this.preloadsCount = 0,
     this.totalLogs = 0,
     this.totalSchedules = 0,

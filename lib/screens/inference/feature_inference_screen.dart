@@ -30,6 +30,21 @@ final predictionProvider =
       PredictionNotifier.new,
     );
 
+
+/// Below this (after removing open apps) the model effectively rules an app
+/// out, so it is not preloaded. Same value as PreloadPlanner.NoiseFloor (C#).
+const double preloadNoiseFloor = 0.05;
+
+/// Rescales probabilities so they sum to 1, best first.
+List<AppProbability> renormaliseProbabilities(List<AppProbability> ps) {
+  final total = ps.fold<double>(0, (a, p) => a + p.probability);
+  if (total <= 0) return ps;
+  return ps
+      .map((p) => AppProbability(appName: p.appName, probability: p.probability / total))
+      .toList()
+    ..sort((a, b) => b.probability.compareTo(a.probability));
+}
+
 class PredictionState {
   final bool isRunning;
   final InferencePrediction? prediction;
@@ -63,7 +78,7 @@ class PredictionNotifier extends Notifier<PredictionState> {
       final prefs = ref.read(appPrefsProvider).value;
       final blacklist = (prefs?.blacklistedApps ?? []).toSet();
       final pinned = prefs?.pinnedApps ?? [];
-      final maxPreload = (prefs?.maxPreloadApps ?? 2).clamp(1, 5);
+      final maxPreload = (prefs?.maxPreloadApps ?? 3).clamp(1, 5);
 
       List<String> installed = [];
       try {
@@ -85,14 +100,17 @@ class PredictionNotifier extends Notifier<PredictionState> {
       InferencePrediction? result = _service.predict(snapshot);
 
       if (result != null) {
-        final allowed =
-            result.topK.where((p) => isAllowed(p.appName)).toList();
+        // Drop apps that are open (or blacklisted / not installed / cooling
+        // down) and renormalise the rest: with Edge open, the question is
+        // "which OTHER app comes next", so Edge's share is removed.
+        final allowed = renormaliseProbabilities(
+            result.topK.where((p) => isAllowed(p.appName)).toList());
         if (allowed.isNotEmpty) {
           final best = allowed.first;
           result = InferencePrediction(
             predictedAppName: best.appName,
             confidenceScore: best.probability,
-            shouldPreload: best.probability >= 0.85,
+            shouldPreload: best.probability >= preloadNoiseFloor,
             topK: allowed,
             predictedAt: DateTime.now(),
           );
@@ -186,7 +204,7 @@ class PredictionNotifier extends Notifier<PredictionState> {
       final prefs = ref.read(appPrefsProvider).value;
       final blk = (prefs?.blacklistedApps ?? []).toSet();
       final pinned = prefs?.pinnedApps ?? [];
-      final maxPreload = (prefs?.maxPreloadApps ?? 2).clamp(1, 5);
+      final maxPreload = (prefs?.maxPreloadApps ?? 3).clamp(1, 5);
 
       List<String> installed = [];
       try {
@@ -253,61 +271,24 @@ class PredictionNotifier extends Notifier<PredictionState> {
       queue.add((name, isPin, conf, recId));
     }
 
-    final prefs = ref.read(appPrefsProvider).value;
-    final minConfidence = prefs?.minConfidence ?? 0.85;
-
-    if (maxPreload == 1) {
-      // When maxPreload is 1, load ONLY ONE app.
-      // If pinned apps exist, prioritize among pinned apps; otherwise top prediction.
-      String target = prediction.predictedAppName;
-      double conf = prediction.confidenceScore;
-      bool isPin = AppNameMatcher.anyMatch(validPinned, target);
-
-      if (!isPin && validPinned.isNotEmpty) {
-        final pinMatch = prediction.topK.cast<AppProbability?>().firstWhere(
-          (c) => c != null && AppNameMatcher.anyMatch(validPinned, c.appName),
-          orElse: () => null,
-        );
-        target = pinMatch?.appName ?? validPinned.first;
-        conf = pinMatch?.probability ?? 0.95;
-        isPin = true;
-      }
-      // Pinned apps always load. AI predictions ONLY load if passing threshold!
-      if (isPin || conf >= minConfidence) {
-        enqueue(target, isPin, conf, topRowId);
-      }
-    } else {
-      // When maxPreload > 1 (e.g. 5):
-      // 1. Enqueue all pinned apps first (up to maxPreload)
-      for (final pin in validPinned) {
-        if (queue.length >= maxPreload) break;
-        final match = prediction.topK.cast<AppProbability?>().firstWhere(
-          (c) => c != null && AppNameMatcher.sameApp(c.appName, pin),
-          orElse: () => null,
-        );
-        final conf = match?.probability ?? 0.95;
-        final recId =
-            AppNameMatcher.sameApp(pin, prediction.predictedAppName)
-                ? topRowId
-                : null;
-        enqueue(pin, true, conf, recId);
-      }
-
-      // 2. Fill the remaining slots up to maxPreload ONLY from topK predictions that pass the confidence threshold!
-      for (final cand in prediction.topK) {
-        if (queue.length >= maxPreload) break;
-        final isPin = AppNameMatcher.anyMatch(validPinned, cand.appName);
-
-        // Non-pinned candidates MUST meet minConfidence threshold!
-        if (!isPin && cand.probability < minConfidence) {
-          continue;
-        }
-
-        final recId = cand.appName == prediction.predictedAppName
-            ? topRowId
-            : null;
-        enqueue(cand.appName, isPin, cand.probability, recId);
-      }
+    // The user's "Max pre-loaded applications" is the number preloaded:
+    // pinned apps first, then the model's ranking (open apps already removed),
+    // skipping only candidates the model rules out (< preloadNoiseFloor).
+    for (final pin in validPinned) {
+      if (queue.length >= maxPreload) break;
+      final match = prediction.topK.cast<AppProbability?>().firstWhere(
+        (c) => c != null && AppNameMatcher.sameApp(c.appName, pin),
+        orElse: () => null,
+      );
+      final recId = AppNameMatcher.sameApp(pin, prediction.predictedAppName) ? topRowId : null;
+      enqueue(pin, true, match?.probability ?? 0.0, recId);
+    }
+    for (final cand in prediction.topK) {
+      if (queue.length >= maxPreload) break;
+      if (cand.probability < preloadNoiseFloor) break; // sorted: nothing further qualifies
+      final isPin = AppNameMatcher.anyMatch(validPinned, cand.appName);
+      final recId = cand.appName == prediction.predictedAppName ? topRowId : null;
+      enqueue(cand.appName, isPin, cand.probability, recId);
     }
 
     for (final item in queue) {
@@ -1102,7 +1083,7 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
 
     final actionState = ref.watch(actionEngineProvider);
     final prefs = ref.watch(appPrefsProvider).value;
-    final maxPreload = (prefs?.maxPreloadApps ?? 2).clamp(1, 5);
+    final maxPreload = (prefs?.maxPreloadApps ?? 3).clamp(1, 5);
 
     return FadeTransition(
       opacity: _fade,

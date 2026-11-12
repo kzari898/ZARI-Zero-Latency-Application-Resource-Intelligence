@@ -31,6 +31,17 @@ namespace ZariBackend
         public int OpenCount => _open.Count;
 
         /// <summary>
+        /// Re-opens a prediction saved before an engine restart, so it is still
+        /// scored (otherwise every restart left its open predictions pending forever).
+        /// </summary>
+        public void Restore(string id, string predictedApp, DateTime at)
+        {
+            string app = AppName.Normalize(predictedApp);
+            if (app.Length == 0 || _open.Any(o => o.Id == id)) return;
+            _open.Add((id, app, at));
+        }
+
+        /// <summary>
         /// Registers a new prediction. Returns the outcome to store right away
         /// (<see cref="Outcome.NotScored"/>) or <see cref="Outcome.Pending"/> if it is now being tracked.
         /// </summary>

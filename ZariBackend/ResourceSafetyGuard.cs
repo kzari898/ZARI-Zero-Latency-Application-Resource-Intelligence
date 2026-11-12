@@ -1,7 +1,8 @@
 // ============================================================
 //  ResourceSafetyGuard.cs  –  Module 6
-//  Monitors CPU and RAM usage.  Prevents ZARI action
-//  execution when the system is under high load.
+//  Blocks preloading when the PC is low on battery (< 20%), hot
+//  (CPU >= 90 °C), or under high CPU/RAM load. RAM is the real
+//  system-wide figure (GlobalMemoryStatusEx).
 // ============================================================
 
 using System.Diagnostics;
@@ -52,42 +53,80 @@ namespace ZariBackend
 
         // ── Public API ───────────────────────────────────────────
 
-        /// <summary>Samples CPU and RAM and returns a snapshot.</summary>
+        // Spec FR6.1 / LI-1: no preloading below 20% battery.
+        // Temperature: the spec's 40 °C was raised to 50 °C (user decision, 2026-11-12).
+        // Both are user settings (Safety Monitor screen), pushed via zari_settings.json.
+        // Note: this PC's CPU sensor reads 44-70 °C in normal use (>= 50 °C in 99% of
+        // the last 3 days), so a 50 °C limit blocks preloading most of the time.
+        public const double DefaultMinBatteryPercent = 20.0;
+        public const double DefaultMaxCpuTemperatureC = 50.0;
+        public double MinBatteryPercent { get; set; } = DefaultMinBatteryPercent;
+        public double MaxCpuTemperatureC { get; set; } = DefaultMaxCpuTemperatureC;
+
+        /// <summary>Latest CPU temperature reported by the collector (null = no sensor).</summary>
+        public double? CpuTemperatureC => _cpuTempC;
+
+        private double? _cpuTempC;
+
+        /// <summary>Latest real CPU temperature from the collector (null = no sensor).</summary>
+        public void ReportCpuTemperature(double? celsius) => _cpuTempC = celsius;
+
+        /// <summary>Why the last <see cref="IsSafeToExecute"/> returned false (null when safe).</summary>
+        public string? LastBlockReason { get; private set; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MEMORYSTATUSEX
+        {
+            public uint dwLength, dwMemoryLoad;
+            public ulong ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile,
+                         ullTotalVirtual, ullAvailVirtual, ullAvailExtendedVirtual;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SYSTEM_POWER_STATUS
+        {
+            public byte ACLineStatus, BatteryFlag, BatteryLifePercent, SystemStatusFlag;
+            public int BatteryLifeTime, BatteryFullLifeTime;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX m);
+        [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS s);
+
+        /// <summary>Battery percent (null on desktops / unknown) and whether on AC power.</summary>
+        public static (double? Percent, bool OnAc) GetBattery()
+        {
+            if (!GetSystemPowerStatus(out var s)) return (null, true);
+            bool noBattery = (s.BatteryFlag & 128) != 0 || s.BatteryLifePercent == 255;
+            return (noBattery ? null : s.BatteryLifePercent, s.ACLineStatus == 1);
+        }
+
+        /// <summary>Samples CPU and system-wide RAM (GlobalMemoryStatusEx) and returns a snapshot.</summary>
         public SystemResources GetSystemResources()
         {
             double cpu = GetCpuUsage();
-
-            var info = GC.GetGCMemoryInfo();
-            double totalRamGb  = info.TotalAvailableMemoryBytes / (1024.0 * 1024 * 1024);
-
-            // Use WorkingSet of current process as a proxy for used RAM
-            // (Works without admin rights; replace with PerformanceCounter for global RAM)
-            long   usedBytes   = GC.GetTotalMemory(false)
-                                 + Environment.WorkingSet;
-            double usedRamGb   = usedBytes / (1024.0 * 1024 * 1024);
-
-            // Clamp to plausible machine values
-            if (totalRamGb < 4)  totalRamGb  = 16.0;
-            if (usedRamGb  > totalRamGb) usedRamGb = totalRamGb * 0.65;
-
-            double availGb = totalRamGb - usedRamGb;
-            double ramPct  = (usedRamGb / totalRamGb) * 100.0;
+            var m = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+            double totalGb = 0, availGb = 0, pct = 0;
+            if (GlobalMemoryStatusEx(ref m))
+            {
+                totalGb = m.ullTotalPhys / (1024.0 * 1024 * 1024);
+                availGb = m.ullAvailPhys / (1024.0 * 1024 * 1024);
+                pct     = m.dwMemoryLoad;
+            }
 
             _lastSnapshot = new SystemResources
             {
                 CpuUsagePercent    = cpu,
-                MemoryUsagePercent = ramPct,
+                MemoryUsagePercent = pct,
                 AvailableRamGb     = availGb,
-                TotalRamGb         = totalRamGb,
+                TotalRamGb         = totalGb,
                 SampledAt          = DateTime.Now,
             };
-
             return _lastSnapshot;
         }
 
         /// <summary>
-        /// Returns true only when CPU AND RAM are below safety thresholds.
-        /// Uses cached snapshot if sampled within the last 5 seconds.
+        /// True only when CPU, RAM, battery and temperature are all inside the
+        /// safety limits. Uses a snapshot sampled within the last 5 seconds.
         /// </summary>
         public bool IsSafeToExecute()
         {
@@ -97,9 +136,14 @@ namespace ZariBackend
                 GetSystemResources();
             }
 
-            bool cpuOk = _lastSnapshot!.CpuUsagePercent < MaxCpuPercent;
-            bool ramOk = _lastSnapshot!.MemoryUsagePercent < MaxRamPercent;
-            return cpuOk && ramOk;
+            var (battery, _) = GetBattery();
+            LastBlockReason =
+                battery is double b && b < MinBatteryPercent ? $"battery {b:F0}% < {MinBatteryPercent:F0}%"
+              : _cpuTempC is double t && t >= MaxCpuTemperatureC ? $"CPU {t:F0} °C ≥ {MaxCpuTemperatureC:F0} °C"
+              : _lastSnapshot!.CpuUsagePercent >= MaxCpuPercent ? $"CPU load {_lastSnapshot.CpuUsagePercent:F0}%"
+              : _lastSnapshot!.MemoryUsagePercent >= MaxRamPercent ? $"RAM {_lastSnapshot.MemoryUsagePercent:F0}% used"
+              : null;
+            return LastBlockReason == null;
         }
 
         /// <summary>Logs a warning and sets a brief cooldown if system is unsafe.</summary>

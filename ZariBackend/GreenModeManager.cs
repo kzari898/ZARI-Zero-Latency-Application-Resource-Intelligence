@@ -42,21 +42,29 @@ namespace ZariBackend
         /// <summary>Returns true if Green Mode is currently active.</summary>
         public async Task<bool> IsGreenModeActive()
         {
+            if (ExternalState is bool fromApp) return fromApp;
             if (!_loaded) await Load();
             return _cachedState;
         }
 
         /// <summary>
         /// Returns the polling interval based on current mode.
-        /// Green Mode ON  → 30 seconds (eco-friendly)
-        /// Green Mode OFF → 10 seconds (standard)
+        /// Green Mode ON  → 15 seconds (eco-friendly)
+        /// Green Mode OFF → 3 seconds (standard)
         /// </summary>
         public async Task<TimeSpan> GetPollInterval()
         {
+            // Spec FR10.2: predictions every 3 s in Normal Mode, every 15 s in Green Mode.
             return await IsGreenModeActive()
-                ? TimeSpan.FromSeconds(30)
-                : TimeSpan.FromSeconds(10);
+                ? TimeSpan.FromSeconds(15)
+                : TimeSpan.FromSeconds(3);
         }
+
+        /// <summary>
+        /// Green Mode as set in the Flutter app (zari_settings.json). When set, it
+        /// wins over the engine's own stored value, so one toggle drives both.
+        /// </summary>
+        public bool? ExternalState { get; set; }
 
         // ── Private helpers ──────────────────────────────────────
 

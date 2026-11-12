@@ -1,17 +1,23 @@
 // ============================================================
 //  PredictionEngine.cs  –  Module 4
-//  Predicts the app the user is about to use.
+//  Predicts the app the user is about to open.
 //
-//  Model order (first that loads wins):
-//    1. zari_forest.json  – the RandomForest from auto_retrain_service.py,
-//                           run by ForestModel and verified against sklearn
-//                           on load. Its held-out accuracy is the one reported.
-//    2. zari_weights.json – legacy class-centroid model (cosine similarity).
-//    3. frequency heuristic over running apps.
+//  Models (all optional, each verified on load):
+//    1. zari_forest.json  – RandomForest from auto_retrain_service.py,
+//                           parity-checked against sklearn. Primary model.
+//    2. zari_mlp.json     – the deep neural network (same network as the
+//                           Flutter TFLite model), parity-checked against
+//                           Keras. Checks the forest and is its backup.
+//    3. zari_weights.json – legacy class-centroid model, only if neither
+//                           of the above loads.
+//    4. frequency heuristic over running apps, if no model file exists.
 //
-//  The model files are watched: after a retrain writes a new file, the next
-//  prediction reloads it (no restart needed). A broken new file is rejected
-//  and the previous model keeps running.
+//  Apps that are already open are never predicted: their probability is
+//  removed and the rest renormalised (PreloadPlanner.RankClosedApps).
+//
+//  Model files are watched: after a retrain writes a new file, the next
+//  prediction reloads it. A broken new file is rejected and the previous
+//  model keeps running.
 // ============================================================
 
 using System.Text.Json;
@@ -26,33 +32,41 @@ namespace ZariBackend
         public string               TrainedAt { get; set; } = "";
     }
 
-    public enum ModelKind { None, Forest, Centroid, Frequency }
+    public enum ModelKind { None, Forest, Network, Centroid, Frequency }
+
+    /// <summary>One model's probabilities over its labels.</summary>
+    public sealed record ModelScores(ModelKind Model, IReadOnlyList<string> Labels, double[] Probs);
 
     public class PredictionResult
     {
-        public const double PreloadThreshold = 0.85;
-
         public string   PredictedApp    { get; set; } = string.Empty;
         public double   ConfidenceScore { get; set; }
-        public bool     ShouldPreload   => ConfidenceScore >= PreloadThreshold;
+        /// <summary>True when the planner chose at least one app to preload this tick.</summary>
+        public bool     ShouldPreload   { get; set; }
         public DateTime PredictedAt     { get; set; }
         public ModelKind Model          { get; set; }
-        /// <summary>Top-3 (app, probability), best first.</summary>
+        /// <summary>Top-3 (app, probability) among apps that are not open, best first.</summary>
         public IReadOnlyList<(string App, double P)> Top { get; set; } = Array.Empty<(string, double)>();
+        /// <summary>The neural network's best app, when it ran (null otherwise).</summary>
+        public string?  VerifierApp     { get; set; }
+        public bool     Verified        { get; set; }
 
         public override string ToString() =>
-            $"{PredictedApp} ({ConfidenceScore:P1}, {Model}) – {(ShouldPreload ? "PRELOAD" : "watch")}";
+            $"{PredictedApp} ({ConfidenceScore:P1}, {Model})" +
+            (VerifierApp == null ? "" : Verified ? " – confirmed by network" : $" – network says {VerifierApp}");
     }
 
     public class PredictionEngine
     {
         private const string ForestPath  = "models/zari_forest.json";
+        private const string MlpPath     = "models/zari_mlp.json";
         private const string WeightsPath = "models/zari_weights.json";
 
         private readonly string _baseDir;
         private ForestModel?      _forest;
+        private MlpModel?         _mlp;
         private ZariModelWeights? _weights;
-        private DateTime _forestStamp, _weightsStamp;
+        private DateTime _forestStamp, _mlpStamp, _weightsStamp;
         private double _lastConfidence;
         private string _lastPrediction = string.Empty;
 
@@ -61,17 +75,21 @@ namespace ZariBackend
         public PredictionEngine(string? baseDir = null) => _baseDir = baseDir ?? AppContext.BaseDirectory;
 
         public ModelKind ActiveModel =>
-            _forest != null ? ModelKind.Forest : _weights != null ? ModelKind.Centroid : ModelKind.Frequency;
+            _forest != null ? ModelKind.Forest : _mlp != null ? ModelKind.Network
+            : _weights != null ? ModelKind.Centroid : ModelKind.Frequency;
 
         public ForestModel? Forest => _forest;
+        public MlpModel? Network => _mlp;
 
         // ── Load ─────────────────────────────────────────────────
 
         public void LoadModel()
         {
             LoadForest(force: true);
-            if (_forest == null) LoadCentroids(force: true);
-            Console.WriteLine($"[PredictionEngine] Active model: {ActiveModel}");
+            LoadMlp(force: true);
+            if (_forest == null && _mlp == null) LoadCentroids(force: true);
+            Console.WriteLine($"[PredictionEngine] Primary: {ActiveModel}" +
+                              (_forest != null && _mlp != null ? " | verifier: Network" : ""));
         }
 
         public void HotReloadModel()
@@ -84,40 +102,41 @@ namespace ZariBackend
         public void ReloadIfChanged()
         {
             LoadForest(force: false);
-            if (_forest == null) LoadCentroids(force: false);
+            LoadMlp(force: false);
+            if (_forest == null && _mlp == null) LoadCentroids(force: false);
         }
 
         private void LoadForest(bool force)
         {
-            string path = Path.Combine(_baseDir, ForestPath);
-            if (!File.Exists(path)) return;
-            var stamp = File.GetLastWriteTimeUtc(path);
-            if (!force && stamp == _forestStamp) return;
-            _forestStamp = stamp;
+            if (!Changed(ForestPath, ref _forestStamp, force, out var path)) return;
             try
             {
                 _forest = ForestModel.Load(path);   // validates + parity check
                 Console.WriteLine($"[PredictionEngine] Forest loaded: {_forest.TreeCount} trees, " +
                                   $"{_forest.Labels.Count} apps, trained {_forest.TrainedAt}");
             }
-            catch (Exception ex)
+            catch (Exception ex) { Console.WriteLine($"[PredictionEngine] Rejected {ForestPath}: {ex.Message}"); }
+        }
+
+        private void LoadMlp(bool force)
+        {
+            if (!Changed(MlpPath, ref _mlpStamp, force, out var path)) return;
+            try
             {
-                // Keep whatever model was running before.
-                Console.WriteLine($"[PredictionEngine] Rejected {ForestPath}: {ex.Message}");
+                _mlp = MlpModel.Load(path);
+                Console.WriteLine($"[PredictionEngine] Neural network loaded: {_mlp.LayerCount} dense layers, " +
+                                  $"{_mlp.Labels.Count} apps, trained {_mlp.TrainedAt}");
             }
+            catch (Exception ex) { Console.WriteLine($"[PredictionEngine] Rejected {MlpPath}: {ex.Message}"); }
         }
 
         private void LoadCentroids(bool force)
         {
-            string path = Path.Combine(_baseDir, WeightsPath);
-            if (!File.Exists(path))
+            if (!Changed(WeightsPath, ref _weightsStamp, force, out var path))
             {
-                if (force) Console.WriteLine("[PredictionEngine] No model files found; using frequency heuristic.");
+                if (force && !File.Exists(path)) Console.WriteLine("[PredictionEngine] No model files found; using frequency heuristic.");
                 return;
             }
-            var stamp = File.GetLastWriteTimeUtc(path);
-            if (!force && stamp == _weightsStamp) return;
-            _weightsStamp = stamp;
             try
             {
                 var w = JsonSerializer.Deserialize<ZariModelWeights>(File.ReadAllText(path),
@@ -127,72 +146,91 @@ namespace ZariBackend
                 _weights = w;
                 Console.WriteLine($"[PredictionEngine] Legacy centroid model loaded: {w.Labels.Count} classes.");
             }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[PredictionEngine] Rejected {WeightsPath}: {ex.Message}");
-            }
+            catch (Exception ex) { Console.WriteLine($"[PredictionEngine] Rejected {WeightsPath}: {ex.Message}"); }
         }
 
-        // ── Inference ────────────────────────────────────────────
-
-        /// <param name="raw">
-        /// Live readings from <see cref="BackgroundDataCollector.CaptureRawContextAsync"/>.
-        /// When null, only time and app count are real and the rest use training defaults.
-        /// </param>
-        public PredictionResult? PredictNextApp(UserActivityContext context, RawContext? raw = null)
+        private bool Changed(string rel, ref DateTime stamp, bool force, out string path)
         {
-            if (context.RunningApps.Count == 0) return null;
+            path = Path.Combine(_baseDir, rel);
+            if (!File.Exists(path)) return false;
+            var s = File.GetLastWriteTimeUtc(path);
+            if (!force && s == stamp) return false;
+            stamp = s;
+            return true;
+        }
 
+        // ── Scoring ──────────────────────────────────────────────
+
+        /// <summary>Raw probabilities from the forest, or null when it is not loaded.</summary>
+        public ModelScores? ScoreForest(RawContext raw) =>
+            _forest == null ? null : new ModelScores(ModelKind.Forest, _forest.Labels, _forest.PredictProba(FeatureVector.Build(raw)));
+
+        /// <summary>Raw probabilities from the neural network, or null when it is not loaded.</summary>
+        public ModelScores? ScoreNetwork(RawContext raw) =>
+            _mlp == null ? null : new ModelScores(ModelKind.Network, _mlp.Labels, _mlp.PredictProba(FeatureVector.Build(raw)));
+
+        /// <summary>Legacy centroid or frequency scores, used only when neither real model loaded.</summary>
+        public ModelScores ScoreFallback(UserActivityContext context, RawContext raw)
+        {
             foreach (var app in context.RunningApps)
                 _appFrequency[app] = _appFrequency.GetValueOrDefault(app, 0) + 1;
 
-            raw ??= new RawContext
-            {
-                Timestamp          = context.Timestamp != default ? context.Timestamp : DateTime.Now,
-                WifiConnected      = !string.IsNullOrEmpty(context.WifiSsid),
-                ForegroundAppCount = context.RunningApps.Count,
-            };
-
-            double[] probs;
-            IReadOnlyList<string> labels;
-            ModelKind kind;
-
-            if (_forest != null)
-            {
-                probs  = _forest.PredictProba(FeatureVector.Build(raw));
-                labels = _forest.Labels;
-                kind   = ModelKind.Forest;
-            }
-            else if (_weights != null)
+            if (_weights != null)
             {
                 var x = FeatureVector.Build(raw);
                 var scores = _weights.Centroids.Select(c => CosineSimilarity(x, c)).ToArray();
-                probs  = Softmax(scores, temperature: 0.5);
-                labels = _weights.Labels;
-                kind   = ModelKind.Centroid;
+                return new ModelScores(ModelKind.Centroid, _weights.Labels, Softmax(scores, temperature: 0.5));
             }
-            else
-            {
-                int total = _appFrequency.Values.Sum();
-                labels = _appFrequency.Keys.ToList();
-                probs  = labels.Select(l => (double)_appFrequency[l] / total).ToArray();
-                kind   = ModelKind.Frequency;
-            }
+            int total = Math.Max(1, _appFrequency.Values.Sum());
+            var labels = _appFrequency.Keys.ToList();
+            return new ModelScores(ModelKind.Frequency, labels,
+                labels.Select(l => (double)_appFrequency[l] / total).ToArray());
+        }
 
-            var top = probs.Select((p, i) => (App: labels[i], P: p))
-                           .OrderByDescending(t => t.P).Take(3).ToList();
+        public static RawContext DefaultRaw(UserActivityContext context) => new()
+        {
+            Timestamp          = context.Timestamp != default ? context.Timestamp : DateTime.Now,
+            WifiConnected      = !string.IsNullOrEmpty(context.WifiSsid),
+            ForegroundAppCount = context.RunningApps.Count,
+        };
 
-            _lastPrediction = top[0].App;
-            _lastConfidence = top[0].P;
-            Console.WriteLine($"[PredictionEngine] {kind}: {string.Join(", ", top.Select(t => $"{t.App}={t.P:P0}"))}");
+        // ── Inference ────────────────────────────────────────────
 
+        /// <summary>
+        /// Best app the user does not already have open, from the forest (or the
+        /// best available model), checked against the neural network.
+        /// </summary>
+        public PredictionResult? PredictNextApp(UserActivityContext context, RawContext? raw = null)
+        {
+            raw ??= DefaultRaw(context);
+            var primary  = ScoreForest(raw) ?? ScoreNetwork(raw) ?? ScoreFallback(context, raw);
+            var verifier = primary.Model == ModelKind.Forest ? ScoreNetwork(raw) : null;
+            var plan = PreloadPlanner.Plan(primary.Labels, primary.Probs, verifier?.Labels, verifier?.Probs,
+                                           context.RunningApps, new PreloadSettings { MaxPreloadApps = 1 });
+            return ToResult(primary, plan, context.RunningApps);
+        }
+
+        /// <summary>Builds the result for a plan made by the caller (the main loop uses this).</summary>
+        public PredictionResult? ToResult(ModelScores primary, PreloadPlan plan, IEnumerable<string> openApps)
+        {
+            if (plan.TopPrediction == null) return null;
+            var open = new HashSet<string>(openApps.Select(AppName.Normalize));
+            var top = PreloadPlanner.RankClosedApps(primary.Labels, primary.Probs, open, new HashSet<string>())
+                                    .Take(3).ToList();
+            _lastPrediction = plan.TopPrediction;
+            _lastConfidence = plan.TopProbability;
+            Console.WriteLine($"[PredictionEngine] {primary.Model}: {string.Join(", ", top.Select(t => $"{t.App}={t.P:P0}"))}" +
+                              (plan.VerifierTop == null ? "" : plan.Agreed ? " | network agrees" : $" | network: {plan.VerifierTop}"));
             return new PredictionResult
             {
-                PredictedApp    = top[0].App,
-                ConfidenceScore = top[0].P,
+                PredictedApp    = plan.TopPrediction,
+                ConfidenceScore = plan.TopProbability,
+                ShouldPreload   = plan.Picks.Count > 0,
                 PredictedAt     = DateTime.Now,
-                Model           = kind,
+                Model           = primary.Model,
                 Top             = top,
+                VerifierApp     = plan.VerifierTop,
+                Verified        = plan.Agreed,
             };
         }
 

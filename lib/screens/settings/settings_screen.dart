@@ -17,6 +17,7 @@ import '../../services/app_name_matcher.dart';
 import '../../services/app_prefs_service.dart';
 import '../../services/firebase_service.dart';
 import '../../services/green_mode_service.dart';
+import '../../services/profile_backup_service.dart';
 import '../../services/sqlite_service.dart';
 import '../../services/system_monitor.dart';
 import '../../services/theme_service.dart';
@@ -514,7 +515,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               _SettingRow(
                 icon: Icons.cloud_sync_rounded,
                 label: 'Auto Cloud Sync',
-                subtitle: 'Periodically backup encrypted telemetry logs to Firebase',
+                subtitle: 'Periodically sync context logs to your own Firebase account (owner-only access)',
                 value: prefs.autoCloudSync,
                 onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(autoCloudSync: v),
               ),
@@ -578,8 +579,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               // Minimum Confidence Slider
               _SliderRow(
                 icon: Icons.tune_rounded,
-                label: 'Minimum Confidence Threshold',
-                subtitle: 'Only trigger action/preload when prediction probability exceeds this value',
+                label: 'Notification Confidence',
+                subtitle: 'Notify me when a preloaded app is at least this likely to be opened next',
                 value: prefs.minConfidence,
                 min: 0.50,
                 max: 0.95,
@@ -594,18 +595,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               _SettingRow(
                 icon: Icons.rocket_launch_rounded,
                 label: 'Application Pre-loading',
-                subtitle: 'Spawn candidate process memory in low-priority background standby',
+                subtitle: 'Load predicted apps into memory in the background so they open instantly (never apps already open)',
                 accentColor: GlassConstants.neonGreen,
                 value: prefs.appPreloadingEnabled,
                 onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(appPreloadingEnabled: v),
               ),
               const Divider(height: 20),
 
+              // Pre-launch heavy apps (Android Studio, IntelliJ, ...)
+              _SettingRow(
+                icon: Icons.bolt_rounded,
+                label: 'Pre-launch Heavy Apps',
+                subtitle: 'Start Android Studio and other Java IDEs in the background (minimised) when 85%+ likely, '
+                    'so they open in under a second. Uses RAM; closed again if unused for 30 min.',
+                accentColor: GlassConstants.neonGreen,
+                value: prefs.prelaunchHeavyApps,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(prelaunchHeavyApps: v),
+              ),
+              const Divider(height: 20),
+
               // Max Preloaded Apps Stepper
               _ControlRow(
                 icon: Icons.layers_rounded,
-                label: 'Max Pre-loaded Applications',
-                subtitle: 'Maximum number of applications kept warmed up simultaneously',
+                label: 'Pre-loaded Applications',
+                subtitle: 'How many predicted apps to keep ready (pinned apps count first)',
                 color: GlassConstants.neonGreen,
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -807,6 +820,71 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   },
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // ── 6b. Context Triggers & Gaming Mode (FR3.1, FR7.2) ──
+          _SectionWrapper(
+            title: 'CONTEXT TRIGGERS & GAMING MODE',
+            icon: Icons.bolt_rounded,
+            iconColor: GlassConstants.neonViolet,
+            children: [
+              _SettingRow(
+                icon: Icons.restart_alt_rounded,
+                label: 'Boot Trigger',
+                subtitle: 'Capture context and predict right after Windows starts',
+                accentColor: GlassConstants.neonViolet,
+                value: prefs.triggerBoot,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(triggerBoot: v),
+              ),
+              const Divider(height: 20),
+              _SettingRow(
+                icon: Icons.lock_open_rounded,
+                label: 'Screen Unlock Trigger',
+                subtitle: 'Predict when you unlock the PC (session lock / unlock events)',
+                accentColor: GlassConstants.neonViolet,
+                value: prefs.triggerUnlock,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(triggerUnlock: v),
+              ),
+              const Divider(height: 20),
+              _SettingRow(
+                icon: Icons.headphones_rounded,
+                label: 'Headphones / Audio Device Trigger',
+                subtitle: 'React when the default audio output changes (headphones plugged or unplugged)',
+                accentColor: GlassConstants.neonViolet,
+                value: prefs.triggerAudio,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(triggerAudio: v),
+              ),
+              const Divider(height: 20),
+              _SettingRow(
+                icon: Icons.notifications_paused_rounded,
+                label: 'Gaming: Snooze ZARI Notifications',
+                subtitle: 'No ZARI pop-ups while a game is running (other apps are not affected)',
+                accentColor: GlassConstants.neonViolet,
+                value: prefs.gamingSnooze,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(gamingSnooze: v),
+              ),
+              const Divider(height: 20),
+              _SettingRow(
+                icon: Icons.brightness_high_rounded,
+                label: 'Gaming: Keep Screen On',
+                subtitle: 'Stop the display from dimming or sleeping while a game is running',
+                accentColor: GlassConstants.neonViolet,
+                value: prefs.gamingKeepScreenOn,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(gamingKeepScreenOn: v),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // ── 6c. Local Data, Model Merge & Encrypted Backup (FR8.1, FR8.2, FR4.2) ──
+          _SectionWrapper(
+            title: 'LOCAL DATA, MODEL & BACKUP',
+            icon: Icons.storage_rounded,
+            iconColor: GlassConstants.neonCyan,
+            children: [
+              _DataToolsCard(retentionDays: prefs.dataRetentionDays),
             ],
           ),
           const SizedBox(height: 20),
@@ -1569,3 +1647,152 @@ class _AccountSecurityLauncherCard extends ConsumerWidget {
   }
 }
 
+
+// ── Local data, model merge and encrypted backup (FR8.1, FR8.2, FR4.2) ──
+class _DataToolsCard extends ConsumerStatefulWidget {
+  final int retentionDays;
+  const _DataToolsCard({required this.retentionDays});
+
+  @override
+  ConsumerState<_DataToolsCard> createState() => _DataToolsCardState();
+}
+
+class _DataToolsCardState extends ConsumerState<_DataToolsCard> {
+  ({Map<String, int> rows, int sizeBytes, String path})? _stats;
+  String? _status;
+  bool _busy = false;
+  DateTime? _lastBackup;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final s = await DatabaseHelper.instance.getStats();
+    final uid = ref.read(firebaseServiceProvider).currentUser?.uid;
+    final last = uid == null ? null : await ProfileBackupService.instance.lastBackupAt(uid);
+    if (mounted) setState(() { _stats = s; _lastBackup = last; });
+  }
+
+  Future<void> _run(String label, Future<String> Function() job) async {
+    setState(() { _busy = true; _status = '$label…'; });
+    String msg;
+    try {
+      msg = await job();
+    } catch (e) {
+      msg = '$label failed: $e';
+    }
+    if (!mounted) return;
+    setState(() { _busy = false; _status = msg; });
+    await _refresh();
+  }
+
+  Future<String> _optimize() async {
+    final keep = widget.retentionDays == 0 ? 3650 : widget.retentionDays;
+    final before = _stats?.sizeBytes ?? 0;
+    final removed = await DatabaseHelper.instance.optimize(keepDays: keep);
+    final after = (await DatabaseHelper.instance.getStats()).sizeBytes;
+    return 'Optimized: removed $removed rows older than $keep days, '
+        '${_mb(before)} → ${_mb(after)} (newest 500 rows per table always kept).';
+  }
+
+  Future<String> _merge() async {
+    final uid = ref.read(firebaseServiceProvider).currentUser?.uid;
+    if (uid == null) return 'Sign in to merge with the cloud model.';
+    final r = await ref.read(firebaseServiceProvider).syncModelWithConflictResolution(uid);
+    final versions = [
+      if (r.localVersion != null) 'local v${r.localVersion}',
+      if (r.cloudVersion != null) 'cloud v${r.cloudVersion}',
+    ].join(' vs ');
+    return '${r.message}${versions.isEmpty ? '' : ' ($versions)'}';
+  }
+
+  Future<String> _backup() async {
+    final uid = ref.read(firebaseServiceProvider).currentUser?.uid;
+    if (uid == null) return 'Sign in to back up your profile.';
+    final all = await DatabaseHelper.instance.getAllSettings()
+      ..removeWhere((k, _) => k.startsWith('backup_key_') || k.startsWith('backup_salt_'));
+    final ok = await ProfileBackupService.instance.backup(uid, {'settings': all, 'saved_at': DateTime.now().toIso8601String()});
+    return ok
+        ? 'Encrypted backup uploaded (${all.length} settings, AES-256-GCM, key from your password).'
+        : 'No backup key on this PC yet – sign out and sign in again once to create it.';
+  }
+
+  Future<String> _restore() async {
+    final uid = ref.read(firebaseServiceProvider).currentUser?.uid;
+    if (uid == null) return 'Sign in to restore your profile.';
+    final data = await ProfileBackupService.instance.restore(uid);
+    if (data == null) return 'No encrypted backup found for this account.';
+    final settings = (data['settings'] as Map?)?.cast<String, dynamic>() ?? const {};
+    for (final e in settings.entries) {
+      await DatabaseHelper.instance.setSetting(e.key, '${e.value}');
+    }
+    ref.invalidate(appPrefsProvider);
+    return 'Restored ${settings.length} settings from the encrypted backup (${data['saved_at'] ?? 'unknown date'}).';
+  }
+
+  static String _mb(int bytes) => '${(bytes / 1048576).toStringAsFixed(1)} MB';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = _stats;
+    final mono = const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Local SQLite database', style: theme.textTheme.titleSmall),
+        const SizedBox(height: 6),
+        if (s == null)
+          const LinearProgressIndicator()
+        else ...[
+          Text('Size ${_mb(s.sizeBytes)}  •  ${s.path}', style: mono),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 14,
+            runSpacing: 4,
+            children: [for (final e in s.rows.entries) Text('${e.key}: ${e.value}', style: mono)],
+          ),
+        ],
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _busy ? null : () => _run('Optimizing', _optimize),
+              icon: const Icon(Icons.cleaning_services_rounded, size: 16),
+              label: const Text('Optimize SQLite'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : () => _run('Merging models', _merge),
+              icon: const Icon(Icons.merge_type_rounded, size: 16),
+              label: const Text('Execute Merge Logic'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : () => _run('Encrypting backup', _backup),
+              icon: const Icon(Icons.enhanced_encryption_rounded, size: 16),
+              label: const Text('Encrypted Profile Backup'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : () => _run('Restoring backup', _restore),
+              icon: const Icon(Icons.settings_backup_restore_rounded, size: 16),
+              label: const Text('Restore Backup'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          _lastBackup == null ? 'No encrypted backup in the cloud yet.' : 'Last encrypted backup: $_lastBackup',
+          style: theme.textTheme.bodySmall,
+        ),
+        if (_status != null) ...[
+          const SizedBox(height: 6),
+          Text(_status!, style: theme.textTheme.bodySmall?.copyWith(color: GlassConstants.neonCyan)),
+        ],
+      ],
+    );
+  }
+}

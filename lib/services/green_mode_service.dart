@@ -1,5 +1,6 @@
 // services/green_mode_service.dart
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'app_prefs_service.dart';
 import 'sqlite_service.dart';
 
 final greenModeProvider =
@@ -14,6 +15,8 @@ class GreenModeNotifier extends Notifier<bool> {
 
   @override
   bool build() {
+    // One Green Mode switch drives the app and the background engine.
+    listenSelf((_, __) => AppPrefsNotifier.republish());
     _loadFromDb();
     return false;
   }

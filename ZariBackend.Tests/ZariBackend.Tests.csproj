@@ -13,6 +13,15 @@
 		<Compile Include="..\ZariBackend\ForestModel.cs" Link="Linked\ForestModel.cs" />
 		<Compile Include="..\ZariBackend\FeatureVector.cs" Link="Linked\FeatureVector.cs" />
 		<Compile Include="..\ZariBackend\PredictionOutcomeTracker.cs" Link="Linked\PredictionOutcomeTracker.cs" />
+		<Compile Include="..\ZariBackend\MlpModel.cs" Link="Linked\MlpModel.cs" />
+		<Compile Include="..\ZariBackend\PreloadPlanner.cs" Link="Linked\PreloadPlanner.cs" />
+		<Compile Include="..\ZariBackend\ModelHealth.cs" Link="Linked\ModelHealth.cs" />
+		<Compile Include="..\ZariBackend\AppLocator.cs" Link="Linked\AppLocator.cs" />
+		<Compile Include="..\ZariBackend\AppWarmer.cs" Link="Linked\AppWarmer.cs" />
+		<Compile Include="..\ZariBackend\InstalledApps.cs" Link="Linked\InstalledApps.cs" />
+		<Compile Include="..\ZariBackend\HeavyAppPrelauncher.cs" Link="Linked\HeavyAppPrelauncher.cs" />
+		<Compile Include="..\ZariBackend\LaunchBenchmark.cs" Link="Linked\LaunchBenchmark.cs" />
+		<Compile Include="..\ZariBackend\SystemProbes.cs" Link="Linked\SystemProbes.cs" />
 		<None Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
 	</ItemGroup>
 

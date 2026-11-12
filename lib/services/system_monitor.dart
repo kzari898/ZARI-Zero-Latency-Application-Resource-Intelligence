@@ -15,6 +15,7 @@ import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'engine_status_service.dart';
 
 import '../models/ram_metrics.dart';
 import 'green_mode_service.dart';
@@ -221,16 +222,24 @@ class SystemMonitorNotifier extends Notifier<SystemMonitorState> {
       isPluggedIn = (bState == BatteryState.charging || bState == BatteryState.full || bState == BatteryState.connectedNotCharging);
     } catch (_) {}
 
-    try {
-      final raw = await _channel.invokeMethod<double>('getCpuTemperature');
-      temp = raw;
-    } catch (_) {
-      // MissingPluginException or PlatformException – use debug stub
-      if (kDebugMode) temp = 35.0;
+    // Real CPU sensor reading from the background engine (WMI thermal zone),
+    // when it is running. The native call below only ESTIMATES temperature from
+    // CPU load (31 °C + load x 0.18), so it is a fallback, never the first choice.
+    final engine = await EngineStatusService.read();
+    if (engine != null && engine.isLive && engine.cpuTempC != null) {
+      temp = engine.cpuTempC;
+    } else {
+      try {
+        final raw = await _channel.invokeMethod<double>('getCpuTemperature');
+        temp = raw;
+      } catch (_) {
+        // MissingPluginException or PlatformException – use debug stub
+        if (kDebugMode) temp = 35.0;
+      }
     }
 
-    // Read dynamic thresholds
-    double maxTemp   = 40.0;
+    // Read dynamic thresholds (default 50 °C; the spec's 40 °C was raised to 50 °C)
+    double maxTemp   = 50.0;
     double minBatt   = 20.0;
     try {
       final settings = ref.read(safetySettingsProvider).value;
@@ -240,7 +249,7 @@ class SystemMonitorNotifier extends Notifier<SystemMonitorState> {
       }
     } catch (_) {}
 
-    final overTemp   = (temp    ?? 0)   > maxTemp;
+    final overTemp   = (temp    ?? 0)   >= maxTemp;   // same rule as the engine (>=)
     final lowBattery = (battery ?? 100) < minBatt;
 
     final SafetyState safety;

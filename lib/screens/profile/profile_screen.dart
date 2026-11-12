@@ -1056,7 +1056,7 @@ class _SystemInfoCard extends StatelessWidget {
           const Divider(height: 16),
           _DetailRow('Application Release', 'v1.0.0 (Thesis Release Build)'),
           const Divider(height: 16),
-          _DetailRow('Machine Learning Model', 'TFLite Random Forest Classifier'),
+          _DetailRow('Machine Learning Model', 'Random Forest + Neural Network (TFLite)'),
           const Divider(height: 16),
           _DetailRow('Storage Engine', 'SQLite (Local Encrypted) + Firebase Sync'),
           const Divider(height: 16),

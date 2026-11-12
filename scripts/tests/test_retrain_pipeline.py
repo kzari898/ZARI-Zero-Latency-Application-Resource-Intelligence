@@ -88,7 +88,8 @@ class RetrainPipelineTest(unittest.TestCase):
             [sys.executable, str(SCRIPTS / 'auto_retrain_service.py'),
              '--sqlite', str(cls.db), '--model-dir', str(cls.model_dir),
              '--status-path', str(cls.status), '--no-sync', '--skip-keras',
-             '--no-multiuser', '--min-rows', '100'],
+             '--no-multiuser', '--min-rows', '100',
+             '--installed-apps', str(root / 'no_installed_apps.json')],
             capture_output=True, text=True, timeout=600)
 
     @classmethod

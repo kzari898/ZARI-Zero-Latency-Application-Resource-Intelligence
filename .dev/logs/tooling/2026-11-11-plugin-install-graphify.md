@@ -1,8 +1,8 @@
 ---
 title: Install plugins (graphify, agent-skills, ponytail) and build graphify graph
-status: blocked
+status: done
 created: 2026-11-11
-updated: 2026-11-11
+updated: 2026-11-12
 area: tooling
 ---
 ## Request
@@ -23,3 +23,4 @@ Install and run the graphify, agent-skills (addyosmani) and ponytail (DietrichGe
 ## Follow-ups
 - Graph health warning: 186 dangling-endpoint edges, 1 self-loop, 41 collapsed edges.
 - `graphify-out/` is not gitignored.
+- 2026-11-12: agent-skills and ponytail installed (see 2026-11-12-ci-model-install-plugins.md).

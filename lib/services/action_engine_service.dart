@@ -253,16 +253,13 @@ class ActionEngineNotifier extends Notifier<ActionEngineState> {
 
       // Note: Telemetry for time saved is recorded ONLY when the user actually launches the app!
 
-      // Trigger 17-second native desktop toast notification
-      if (success == true) {
+      // Toast only for confident predictions (Settings → Minimum Confidence)
+      // or pinned apps; every slot is still preloaded silently.
+      final notifyAbove = ref.read(appPrefsProvider).value?.minConfidence ?? 0.85;
+      if (success == true && (isPinned || confidence >= notifyAbove)) {
         await _notify(
           'ZARI Intelligence • Instant Launch',
-          'We\'ve pre-warmed $appName for you. Ready for instantaneous zero-latency access.',
-        );
-      } else {
-        await _notify(
-          'ZARI Intelligence • Smart Preparation',
-          'Context signals indicate you may need $appName next. Resource pathways are prepared.',
+          '$appName is pre-warmed and ready to open (${(confidence * 100).round()}% likely next).',
         );
       }
 
@@ -287,8 +284,10 @@ class ActionEngineNotifier extends Notifier<ActionEngineState> {
 
     _evalTimers[appName] = Timer.periodic(_pollEvery, (timer) async {
       try {
-        final currentPids = _getMatchingPids(appName);
-        final hasLaunched = currentPids.any((pid) => !baselinePids.contains(pid));
+        // Launched = a NEW process of the app that has a visible window. Counting any
+        // new PID (the old rule) made Edge/Chrome/VS Code look "launched" every few
+        // seconds, because they start background helper processes all the time.
+        final hasLaunched = _getWindowedPids(appName).any((pid) => !baselinePids.contains(pid));
 
         if (hasLaunched) {
           timer.cancel();
@@ -346,6 +345,18 @@ class ActionEngineNotifier extends Notifier<ActionEngineState> {
       if (AppNameMatcher.sameApp(p.name, appName) ||
           AppNameMatcher.sameApp(p.displayName, appName) ||
           (p.windowTitle != null && AppNameMatcher.sameApp(p.windowTitle!, appName))) {
+        pids.add(p.pid);
+      }
+    }
+    return pids;
+  }
+
+  Set<int> _getWindowedPids(String appName) {
+    final pids = <int>{};
+    for (final p in ref.read(systemMonitorProvider).processes) {
+      final title = p.windowTitle;
+      if (title == null || title.trim().isEmpty) continue;
+      if (AppNameMatcher.sameApp(p.name, appName) || AppNameMatcher.sameApp(p.displayName, appName)) {
         pids.add(p.pid);
       }
     }

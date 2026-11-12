@@ -93,6 +93,8 @@ SYSTEM_APPS = {
     'winlogon','services','lsass','spoolsv','taskhostw','ctfmon','dllhost',
     'csrss','werfault','msedgewebview2','edge webview','edgewebview',
     'antimalware service executable','windows defender','mrt','unknown','',
+    # helper processes that are never launched by the user directly
+    'steam client webhelper','steamwebhelper','crashpad_handler','nvcontainer',
 }
 
 ALIASES = {
@@ -355,7 +357,26 @@ def deduplicate(df: pd.DataFrame) -> pd.DataFrame:
 # PHASE 5-6 - LABELS
 # ==========================================================================
 
-def build_labels(df: pd.DataFrame, min_occ: int) -> pd.DataFrame:
+INSTALLED_APPS_JSON = ONEDRIVE / 'Documents' / 'ZARI_Data' / 'installed_apps.json'
+
+
+def load_uninstalled_labels(path: Path = None) -> set:
+    """
+    Apps the engine's device scan (ZariBackend/InstalledApps.cs) confirmed as
+    uninstalled. Their old rows are dropped so the model never predicts (and
+    the engine never preloads) an app that is no longer on this PC. Apps the
+    scan merely could not locate are kept - only confirmed removals count.
+    """
+    path = Path(path) if path else INSTALLED_APPS_JSON
+    try:
+        doc = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return set()
+    labels = doc.get('labels', {}) if isinstance(doc, dict) else {}
+    return {k for k, v in labels.items() if isinstance(v, dict) and v.get('status') == 'uninstalled'}
+
+
+def build_labels(df: pd.DataFrame, min_occ: int, uninstalled: set = None) -> pd.DataFrame:
     log.info("=" * 62)
     log.info("PHASE 5-6 - LABEL EXTRACTION")
     log.info("=" * 62)
@@ -364,6 +385,12 @@ def build_labels(df: pd.DataFrame, min_occ: int) -> pd.DataFrame:
     before = len(df)
     df = df[~df['label'].isin(['unknown','edge webview','file explorer',''])]
     log.info(f"  System labels dropped: {before - len(df):,}")
+
+    gone = load_uninstalled_labels() if uninstalled is None else uninstalled
+    if gone:
+        before = len(df)
+        df = df[~df['label'].isin(gone)]
+        log.info(f"  Uninstalled apps dropped: {before - len(df):,} rows ({', '.join(sorted(gone))})")
 
     counts = Counter(df['label'])
     log.info("  Top 15 apps:")
@@ -592,6 +619,7 @@ def train_and_distil(df: pd.DataFrame, skip_keras: bool = False):
     log.info("PHASE 10 - KERAS DISTILLATION (12 features for TFLite)")
     log.info("=" * 62)
     import tensorflow as tf
+    tf.keras.utils.set_random_seed(42)   # same data -> same network (runs were varying 73-82%)
 
     # Soft labels from the RF over ALL n classes (RF may not have seen every class).
     y_soft = np.zeros((len(X14tr), n), np.float32)
@@ -685,6 +713,42 @@ def forest_to_dict(clf, idx2label, metrics, parity_X=None) -> dict:
     }
 
 
+MLP_FORMAT = 'zari-mlp-v1'
+
+
+def mlp_to_dict(km, idx2label, n_classes, metrics, parity_X12=None) -> dict:
+    """
+    Serialise the Keras network (Dense layers only; Dropout is inactive at
+    inference) for the pure-C# MlpModel, which uses it as the second opinion
+    that checks the forest. `parity` rows hold Keras outputs so the C# loader
+    rejects a file it does not reproduce.
+    """
+    layers = []
+    for layer in km.layers:
+        if not layer.__class__.__name__ == 'Dense':
+            continue
+        w, b = layer.get_weights()
+        layers.append({
+            'activation': layer.get_config()['activation'],
+            'weights':    [[round(float(v), 8) for v in row] for row in w.T],   # [out][in]
+            'bias':       [round(float(v), 8) for v in b],
+        })
+    parity = []
+    if parity_X12 is not None and len(parity_X12):
+        px = np.asarray(parity_X12[:PARITY_ROWS], dtype=np.float32)
+        for x, p in zip(px, km.predict(px, verbose=0)):
+            parity.append({'x': [float(v) for v in x], 'proba': [round(float(v), 7) for v in p]})
+    return {
+        'format':     MLP_FORMAT,
+        'n_features': int(km.input_shape[-1]),
+        'labels':     [idx2label[i] for i in range(n_classes)],
+        'layers':     layers,
+        'metrics':    (metrics or {}).get('keras_tflite', {}),
+        'trained_at': datetime.now().isoformat(timespec='seconds'),
+        'parity':     parity,
+    }
+
+
 def export_model(km, clf_ref, df_ref, idx2label_ref, idx2label, n_classes, rows, accuracy,
                  rf_acc, src, dry_run, metrics=None, test_X14=None,
                  model_dir=None, status_path=None, sync=True) -> bool:
@@ -703,6 +767,7 @@ def export_model(km, clf_ref, df_ref, idx2label_ref, idx2label, n_classes, rows,
 
     parity_src = test_X14 if test_X14 is not None and len(test_X14) else build_features(df_ref)
     forest = forest_to_dict(clf_ref, idx2label, metrics or {}, parity_src)
+    mlp = mlp_to_dict(km, idx2label, n_classes, metrics, parity_src[:, :12]) if km is not None else None
 
     if dry_run:
         size_kb = len(json.dumps(forest, separators=(',', ':'))) / 1024
@@ -714,6 +779,7 @@ def export_model(km, clf_ref, df_ref, idx2label_ref, idx2label, n_classes, rows,
     lp = model_dir / 'zari_labels.txt'
     wp = model_dir / 'zari_weights.json'
     fp = model_dir / 'zari_forest.json'
+    np_ = model_dir / 'zari_mlp.json'
     try:
         if tflite_bytes is not None:
             mp.write_bytes(tflite_bytes)
@@ -725,6 +791,11 @@ def export_model(km, clf_ref, df_ref, idx2label_ref, idx2label, n_classes, rows,
         os.replace(tmp, fp)
         log.info(f"  [OK] Forest : {fp}  ({fp.stat().st_size / 1024:.0f} KB, "
                  f"{len(forest['trees'])} trees)  <- used by C# PredictionEngine")
+        if mlp is not None:
+            tmp = np_.with_suffix('.json.tmp')
+            tmp.write_text(json.dumps(mlp, separators=(',', ':')), encoding='utf-8')
+            os.replace(tmp, np_)
+            log.info(f"  [OK] MLP    : {np_}  ({len(mlp['layers'])} dense layers)  <- C# verifier / backup")
         log.info(f"  [OK] Labels : {lp}  ({n_classes} classes)")
     except Exception as e:
         log.error(f"  [FAIL] Write error: {e}")
@@ -746,7 +817,7 @@ def export_model(km, clf_ref, df_ref, idx2label_ref, idx2label, n_classes, rows,
         for target in sync_targets:
             try:
                 target.mkdir(parents=True, exist_ok=True)
-                for f in [mp, lp, wp, fp]:
+                for f in [mp, lp, wp, fp, np_]:
                     if f.exists():
                         shutil.copy2(f, target / f.name)
                 log.info(f"  [SYNC] Synchronized models to: {target}")
@@ -855,6 +926,8 @@ def main():
                    help='Do not copy models to assets/, ZARI_Data/ or C:/ZARI/')
     p.add_argument('--skip-keras',     action='store_true',
                    help='Skip the Keras/TFLite model (Flutter); forest only')
+    p.add_argument('--installed-apps', type=str, default=None,
+                   help='installed_apps.json from the engine (default: Documents/ZARI_Data)')
     args = p.parse_args()
 
     global PERSONAL_DB, STATUS_JSON_PATH
@@ -882,7 +955,8 @@ def main():
 
         df = normalize_clean(df)
         df = deduplicate(df)
-        df = build_labels(df, args.min_class_rows)
+        df = build_labels(df, args.min_class_rows,
+                          uninstalled=load_uninstalled_labels(args.installed_apps))
 
         if len(df) < args.min_rows and not args.force:
             log.warning(f"Only {len(df):,} usable rows (need {args.min_rows}). "

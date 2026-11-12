@@ -32,6 +32,16 @@ namespace ZariBackend
         private UserActivityContext? _currentContext;
         private bool _isDisposed;
         private bool _lastHeadphoneState;
+        private string? _lastAudioId;
+        private DateTime _lastStored = DateTime.MinValue;
+
+        // Trigger switches (Settings, spec FR3.1). A disabled trigger is ignored completely.
+        public bool TriggerBootEnabled   { get; set; } = true;
+        public bool TriggerUnlockEnabled { get; set; } = true;
+        public bool TriggerAudioEnabled  { get; set; } = true;
+
+        /// <summary>Current default audio output device (null if unknown).</summary>
+        public AudioDevice? CurrentAudio { get; private set; }
 
         // ── Process deny-list (system / OS internals) ────────────
         private static readonly HashSet<string> _denyList =
@@ -77,6 +87,7 @@ namespace ZariBackend
                 Task.Run(async () =>
                 {
                     await Task.Delay(1000); // Wait for subsystem warmup
+                    if (!TriggerBootEnabled) return;
                     await CaptureUserActivity(triggerType: "boot");
                     Console.WriteLine("[ContextService] 🚀 Captured initial BOOT context trigger.");
                 });
@@ -91,6 +102,7 @@ namespace ZariBackend
         {
             try
             {
+                if (!TriggerUnlockEnabled) return;
                 if (e.Reason == SessionSwitchReason.SessionUnlock)
                 {
                     Console.WriteLine("[ContextService] 🔓 TRIGGER DETECTED: Windows Screen Unlock!");
@@ -118,16 +130,28 @@ namespace ZariBackend
         {
             var ctx = BuildContext(triggerType);
 
-            // Check headphone trigger state transition
-            if (ctx.IsHeadphoneConnected != _lastHeadphoneState)
+            // Audio trigger: the default output device changed (headphones in / out).
+            if (TriggerAudioEnabled && CurrentAudio is { } audio)
             {
+                if (_lastAudioId != null && audio.Id != _lastAudioId)
+                {
+                    ctx.TriggerType = audio.LooksLikeHeadphones ? "headphone_connected"
+                                    : _lastHeadphoneState ? "headphone_disconnected"
+                                    : "audio_device_changed";
+                    Console.WriteLine($"[ContextService] 🎧 Audio trigger: {ctx.TriggerType} ({audio.Name})");
+                }
+                _lastAudioId = audio.Id;
                 _lastHeadphoneState = ctx.IsHeadphoneConnected;
-                ctx.TriggerType = ctx.IsHeadphoneConnected ? "headphone_connected" : "headphone_disconnected";
-                Console.WriteLine($"[ContextService] 🎧 Audio trigger detected: {ctx.TriggerType}");
             }
 
             _currentContext = ctx;
-            await StoreContextData(ctx);
+            // The live log (FR3.3) gets every trigger, and ordinary ticks at most every 30 s
+            // (the loop now runs every 3 s; writing each tick would bloat the database).
+            if (ctx.TriggerType != "auto" || DateTime.Now - _lastStored > TimeSpan.FromSeconds(30))
+            {
+                _lastStored = DateTime.Now;
+                await StoreContextData(ctx);
+            }
             return ctx;
         }
 
@@ -166,7 +190,8 @@ namespace ZariBackend
             var apps = GetUserApps();
             var wifi = GetWifiName();
             var top  = GetTopForegroundApp();
-            var hp   = DetectHeadphoneOrAudio();
+            CurrentAudio = AudioEndpoint.Current();
+            var hp   = CurrentAudio?.LooksLikeHeadphones ?? false;
 
             return new UserActivityContext
             {
@@ -178,17 +203,6 @@ namespace ZariBackend
                 IsHeadphoneConnected = hp,
                 RunningApps          = apps,
             };
-        }
-
-        private static bool DetectHeadphoneOrAudio()
-        {
-            // Detect active audio output device (Bluetooth headphones / audio endpoint)
-            try
-            {
-                var procs = Process.GetProcessesByName("audiodg");
-                return procs.Length > 0;
-            }
-            catch { return false; }
         }
 
         private static List<string> GetUserApps()
@@ -213,9 +227,28 @@ namespace ZariBackend
                 .ToList();
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+
         private static string GetTopForegroundApp()
         {
-            // Best-effort: return the process with the longest non-empty window title
+            // The window the user is actually using (hit/miss scoring depends on this).
+            try
+            {
+                var h = GetForegroundWindow();
+                if (h != IntPtr.Zero && GetWindowThreadProcessId(h, out uint pid) != 0 && pid != 0)
+                {
+                    using var fg = Process.GetProcessById((int)pid);
+                    if (!_denyList.Contains(fg.ProcessName))
+                        return BackgroundDataCollector.GetFriendlyAppName(fg.ProcessName, fg);
+                }
+            }
+            catch { /* fall back below */ }
+
+            // Fallback: the process with the longest non-empty window title
             var proc = Process.GetProcesses()
                 .Where(p =>
                 {

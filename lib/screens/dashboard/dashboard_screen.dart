@@ -8,6 +8,8 @@ import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../services/engine_status_service.dart';
+import '../../services/ram_history_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:percent_indicator/percent_indicator.dart';
 
@@ -34,7 +36,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _fadeCtrl;
   late final Animation<double>   _fadeAnim;
-  final List<double> _ramHistory = [];
 
   @override
   void initState() {
@@ -52,10 +53,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
   Widget build(BuildContext context) {
     final monitor = ref.watch(systemMonitorProvider);
 
-    if (monitor.ramMetrics != null) {
-      _ramHistory.add(monitor.ramMetrics!.usagePercent);
-      if (_ramHistory.length > 30) _ramHistory.removeAt(0);
-    }
 
     final prefs  = ref.watch(appPrefsProvider);
     final history = ref.watch(inferenceHistoryProvider);
@@ -78,6 +75,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                 ),
               ),
             ),
+            // ── Background engine status ─────────────────────
+            const SliverPadding(
+              padding: EdgeInsets.fromLTRB(32, 20, 32, 0),
+              sliver: SliverToBoxAdapter(child: _EnginePipelineCard()),
+            ),
             // ── Gauge + prediction + activity ────────────────
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(32, 20, 32, 0),
@@ -92,7 +94,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                         child: Column(children: [
                           Expanded(child: _RamGaugeCard(monitor: monitor)),
                           const SizedBox(height: 16),
-                          _SparklineCard(history: _ramHistory),
+                          const _SparklineCard(),
                         ]),
                       ),
                       const SizedBox(width: 20),
@@ -572,41 +574,152 @@ class _RamBar extends StatelessWidget {
   }
 }
 
-// ── Dynamic Hardware RAM Performance Graph ─────────────────────
-class _SparklineCard extends StatelessWidget {
-  final List<double> history;
-  const _SparklineCard({required this.history});
+// ── Background engine: pipeline, RAM managed, hit rate (FR7.1, FR2.1) ──
+class _EnginePipelineCard extends ConsumerWidget {
+  const _EnginePipelineCard();
 
   @override
-  Widget build(BuildContext context) {
-    if (history.isEmpty) return const SizedBox.shrink();
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final st = ref.watch(engineStatusProvider).value;
+    final muted = isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted;
+    final mono = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11, color: isDark ? Colors.white70 : Colors.black87);
 
-    final minVal = history.reduce(math.min);
-    final maxVal = history.reduce(math.max);
-    final current = history.last;
+    Widget stat(String label, String value, Color color) => Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: theme.textTheme.labelSmall?.copyWith(color: muted)),
+            const SizedBox(height: 4),
+            Text(value, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 16, fontWeight: FontWeight.w700, color: color)),
+          ]),
+        );
 
-    // Auto-scale Y-axis dynamically around active values (no flat lines!)
-    final range = maxVal - minVal;
-    final pad = range < 3.0 ? 2.5 : (range * 0.25);
-    final calcMinY = math.max(0.0, (minVal - pad).floorToDouble());
-    final calcMaxY = math.min(100.0, (maxVal + pad).ceilToDouble());
-
-    final spots = List.generate(
-      history.length,
-      (i) => FlSpot(i.toDouble(), history[i]),
+    final live = st != null && st.isLive;
+    final hit = st?.hitRate;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF14162A) : Colors.white,
+        borderRadius: GlassConstants.defaultRadius,
+        border: Border.all(color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak, width: 1.5),
+        boxShadow: GlassConstants.cardShadow,
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.memory_rounded, size: 16, color: live ? GlassConstants.neonGreen : GlassConstants.neonRed),
+          const SizedBox(width: 8),
+          Text('BACKGROUND ENGINE', style: theme.textTheme.labelSmall),
+          const SizedBox(width: 8),
+          Text(
+            !live
+                ? (st == null ? 'not running' : 'stopped – last update ${st.updatedAt}')
+                : 'live • every ${st.pollSeconds.toStringAsFixed(0)} s${st.greenMode ? ' (Green Mode)' : ''}'
+                    '${st.engineCpuPercent != null ? ' • ${st.engineCpuPercent!.toStringAsFixed(2)}% CPU' : ''}',
+            style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: live ? GlassConstants.neonGreen : GlassConstants.neonRed),
+          ),
+        ]),
+        if (st != null) ...[
+          const SizedBox(height: 14),
+          Row(children: [
+            stat('HIT RATE (7 DAYS)', hit == null ? 'measuring…' : '${(hit * 100).toStringAsFixed(1)}%',
+                GlassConstants.neonCyan),
+            stat('SCORED', '${st.hits} / ${st.hits + st.misses}', GlassConstants.neonViolet),
+            stat('RAM MANAGED TODAY', '${st.ramManagedMb.toStringAsFixed(0)} MB', GlassConstants.neonGreen),
+            stat('CPU TEMP', st.cpuTempC == null ? 'n/a' : '${st.cpuTempC!.toStringAsFixed(0)} °C / ${st.tempThresholdC.toStringAsFixed(0)}',
+                st.safetyOk ? GlassConstants.neonAmber : GlassConstants.neonRed),
+          ]),
+          const SizedBox(height: 14),
+          // Pipeline: prediction → preload → launch
+          Text(
+            st.predictedApp == null
+                ? 'Prediction: –'
+                : 'Prediction: ${st.predictedApp} ${(100 * (st.confidence ?? 0)).toStringAsFixed(0)}% '
+                    '(${st.model?.toLowerCase() ?? 'model'}'
+                    '${st.verifierApp == null ? '' : st.verifierAgreed ? ', network agrees' : ', network says ${st.verifierApp}'})',
+            style: mono,
+          ),
+          const SizedBox(height: 6),
+          if (st.preloads.isEmpty)
+            Text('Preload: nothing planned', style: mono)
+          else
+            Wrap(spacing: 8, runSpacing: 6, children: [
+              for (final p in st.preloads)
+                Chip(
+                  visualDensity: VisualDensity.compact,
+                  avatar: Icon(
+                    p.state == 'warmed' || p.state == 'warm' ? Icons.check_circle_rounded
+                        : p.state == 'blocked' ? Icons.block_rounded : Icons.hourglass_top_rounded,
+                    size: 14,
+                    color: p.state == 'warmed' || p.state == 'warm' ? GlassConstants.neonGreen
+                        : p.state == 'blocked' ? GlassConstants.neonRed : GlassConstants.neonAmber,
+                  ),
+                  label: Text('${p.app} • ${p.source} • ${p.state}', style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10)),
+                ),
+            ]),
+          if (st.blocked != null) ...[
+            const SizedBox(height: 6),
+            Text('⚠ ${st.blocked}', style: mono.copyWith(color: GlassConstants.neonAmber)),
+          ],
+          const SizedBox(height: 6),
+          Text(
+            'Model: ${st.primaryModel} primary'
+            '${st.locationStatus != null ? ' • location ${st.locationStatus}' : ''}'
+            '${st.audioDevice != null ? ' • audio ${st.audioDevice}${st.headphones ? ' (headphones)' : ''}' : ''}'
+            '${st.game != null ? ' • game ${st.game}' : ''}'
+            '${st.unavailableApps.isNotEmpty ? ' • not installed: ${st.unavailableApps.join(', ')}' : ''}',
+            style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 9, color: muted),
+          ),
+        ],
+      ]),
     );
+  }
+}
+
+// ── RAM usage chart: one sample per system poll, last 6 minutes ──
+class _SparklineCard extends ConsumerWidget {
+  const _SparklineCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final history = ref.watch(ramHistoryProvider);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final muted = isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted;
+    final mono = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 9, color: muted);
+
+    if (history.length < 2) {
+      return Container(
+        height: 140,
+        alignment: Alignment.center,
+        child: Text('Collecting RAM samples… (one every 3 s)', style: mono),
+      );
+    }
+
+    final now = history.last.at;
+    final values = history.map((h) => h.usagePercent).toList();
+    final minVal = values.reduce(math.min);
+    final maxVal = values.reduce(math.max);
+    final current = values.last;
+    final change = current - values.first;
+    final range = ramChartRange(values);
+    const autoCleanAt = 75.0; // the action engine starts zombie clean-up at >= 75 %
+
+    // x = seconds before now (negative), so the axis reads -6m … now.
+    final spots = [
+      for (final h in history) FlSpot(-now.difference(h.at).inMilliseconds / 1000.0, h.usagePercent),
+    ];
+    final usedGb = history.last.usedGb;
+    final totalGb = history.last.totalGb;
+    final memText = usedGb != null && totalGb != null
+        ? '  ${usedGb.toStringAsFixed(1)}/${totalGb.toStringAsFixed(1)} GB'
+        : '';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF14162A) : Colors.white,
         borderRadius: GlassConstants.defaultRadius,
-        border: Border.all(
-          color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
-          width: 1.5,
-        ),
+        border: Border.all(color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak, width: 1.5),
         boxShadow: GlassConstants.cardShadow,
       ),
       child: Column(
@@ -616,7 +729,7 @@ class _SparklineCard extends StatelessWidget {
             children: [
               const Icon(Icons.show_chart_rounded, size: 16, color: GlassConstants.neonCyan),
               const SizedBox(width: 8),
-              Text('RAM TREND (LIVE)', style: theme.textTheme.labelSmall),
+              Text('RAM USAGE – LAST ${RamHistoryNotifier.window.inMinutes} MIN', style: theme.textTheme.labelSmall),
               const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -625,82 +738,107 @@ class _SparklineCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
-                  '${current.toStringAsFixed(1)}%',
+                  '${current.toStringAsFixed(1)}%$memText',
                   style: const TextStyle(
-                    fontFamily: 'JetBrainsMono',
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: GlassConstants.neonCyan,
-                  ),
+                      fontFamily: 'JetBrainsMono', fontSize: 10, fontWeight: FontWeight.w700, color: GlassConstants.neonCyan),
                 ),
               ),
               const Spacer(),
               Text(
-                'MIN: ${minVal.toStringAsFixed(1)}%  MAX: ${maxVal.toStringAsFixed(1)}%',
-                style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
-                  fontSize: 9,
-                  color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
-                ),
+                'MIN ${minVal.toStringAsFixed(1)}%  MAX ${maxVal.toStringAsFixed(1)}%  '
+                '${change >= 0 ? '▲' : '▼'}${change.abs().toStringAsFixed(1)}',
+                style: mono,
               ),
             ],
           ),
           const SizedBox(height: 10),
           SizedBox(
-            height: 85,
+            height: 110,
             child: LineChart(
               LineChartData(
-                minY: calcMinY,
-                maxY: calcMaxY,
+                minX: -RamHistoryNotifier.window.inSeconds.toDouble(),
+                maxX: 0,
+                minY: range.min,
+                maxY: range.max,
+                clipData: const FlClipData.all(),
                 gridData: FlGridData(
                   show: true,
-                  drawVerticalLine: false,
-                  horizontalInterval: math.max(1.0, (calcMaxY - calcMinY) / 3),
+                  drawVerticalLine: true,
+                  verticalInterval: 60,
+                  horizontalInterval: (range.max - range.min) / 4,
                   getDrawingHorizontalLine: (_) => FlLine(
-                    color: isDark
-                        ? const Color(0xFF2A2D4A).withValues(alpha: 0.5)
-                        : GlassConstants.borderWeak,
+                    color: isDark ? const Color(0xFF2A2D4A).withValues(alpha: 0.6) : GlassConstants.borderWeak,
                     strokeWidth: 1,
                     dashArray: [4, 4],
                   ),
+                  getDrawingVerticalLine: (_) => FlLine(
+                    color: isDark
+                        ? const Color(0xFF2A2D4A).withValues(alpha: 0.35)
+                        : GlassConstants.borderWeak.withValues(alpha: 0.5),
+                    strokeWidth: 1,
+                  ),
                 ),
+                extraLinesData: ExtraLinesData(horizontalLines: [
+                  if (autoCleanAt > range.min && autoCleanAt < range.max)
+                    HorizontalLine(
+                      y: autoCleanAt,
+                      color: GlassConstants.neonAmber.withValues(alpha: 0.7),
+                      strokeWidth: 1,
+                      dashArray: [6, 4],
+                      label: HorizontalLineLabel(
+                        show: true,
+                        alignment: Alignment.topRight,
+                        style: mono.copyWith(color: GlassConstants.neonAmber),
+                        labelResolver: (_) => 'auto-clean 75%',
+                      ),
+                    ),
+                ]),
                 titlesData: FlTitlesData(
                   show: true,
                   leftTitles: AxisTitles(
                     sideTitles: SideTitles(
                       showTitles: true,
-                      reservedSize: 32,
-                      interval: math.max(1.0, (calcMaxY - calcMinY) / 2),
-                      getTitlesWidget: (val, _) => Text(
-                        '${val.toInt()}%',
-                        style: TextStyle(
-                          fontFamily: 'JetBrainsMono',
-                          fontSize: 8,
-                          color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
-                        ),
-                      ),
+                      reservedSize: 34,
+                      interval: (range.max - range.min) / 2,
+                      getTitlesWidget: (val, _) => Text('${val.toStringAsFixed(0)}%', style: mono),
                     ),
                   ),
-                  bottomTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  bottomTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 16,
+                      interval: 60,
+                      getTitlesWidget: (val, _) => Text(val == 0 ? 'now' : '${(val / 60).round()}m', style: mono),
+                    ),
+                  ),
                   topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                   rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                 ),
                 borderData: FlBorderData(show: false),
+                lineTouchData: LineTouchData(
+                  touchTooltipData: LineTouchTooltipData(
+                    getTooltipItems: (items) => [
+                      for (final it in items)
+                        LineTooltipItem(
+                          '${it.y.toStringAsFixed(1)}%  (${(-it.x).round()} s ago)',
+                          const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: Colors.white),
+                        ),
+                    ],
+                  ),
+                ),
                 lineBarsData: [
                   LineChartBarData(
                     spots: spots,
                     isCurved: true,
-                    curveSmoothness: 0.25,
-                    gradient: const LinearGradient(
-                      colors: [GlassConstants.neonViolet, GlassConstants.neonCyan],
-                    ),
-                    barWidth: 2.5,
+                    curveSmoothness: 0.2,
+                    preventCurveOverShooting: true,
+                    gradient: const LinearGradient(colors: [GlassConstants.neonViolet, GlassConstants.neonCyan]),
+                    barWidth: 2.2,
                     isStrokeCapRound: true,
                     dotData: FlDotData(
                       show: true,
                       checkToShowDot: (spot, _) => spot.x == spots.last.x,
-                      getDotPainter: (spot, percent, barData, index) =>
-                          FlDotCirclePainter(
+                      getDotPainter: (spot, percent, barData, index) => FlDotCirclePainter(
                         radius: 4,
                         color: GlassConstants.neonCyan,
                         strokeWidth: 2,
@@ -721,8 +859,15 @@ class _SparklineCard extends StatelessWidget {
                   ),
                 ],
               ),
-              duration: const Duration(milliseconds: 300),
+              duration: const Duration(milliseconds: 250),
             ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            (maxVal - minVal) < 1.0
+                ? 'RAM steady (within ${(maxVal - minVal).toStringAsFixed(1)} points) – a flat line here is real data.'
+                : '${history.length} samples, one every ~3 s.',
+            style: mono,
           ),
         ],
       ),

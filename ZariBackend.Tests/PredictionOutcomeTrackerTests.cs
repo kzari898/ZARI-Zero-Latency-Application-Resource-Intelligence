@@ -52,4 +52,14 @@ public class PredictionOutcomeTrackerTests
     [InlineData(null, "")]
     public void AppName_normalizes_like_training_labels(string? input, string expected) =>
         Assert.Equal(expected, AppName.Normalize(input));
+
+    [Fact]
+    public void Prediction_restored_after_restart_is_still_scored()
+    {
+        var t = new PredictionOutcomeTracker(TimeSpan.FromMinutes(10));
+        t.Restore("p1", "Spotify", T0);                 // saved by the previous engine run
+        t.Restore("p1", "Spotify", T0);                 // restoring twice keeps one
+        Assert.Equal(1, t.OpenCount);
+        Assert.Equal(new[] { ("p1", Outcome.Hit) }, t.Observe("spotify", T0.AddMinutes(3)));
+    }
 }

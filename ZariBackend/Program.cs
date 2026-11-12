@@ -37,11 +37,62 @@ if (args.Length > 0)
         probe.LoadModel();
         Console.WriteLine($"[check-model] {probe.ActiveModel} loaded in {sw.ElapsedMilliseconds} ms from {Path.Combine(baseDir, "models")}");
         if (probe.Forest?.Metrics is { } m) Console.WriteLine($"[check-model] metrics: {m}");
+        Console.WriteLine(probe.Network is { } net
+            ? $"[check-model] neural network (verifier/backup): {net.LayerCount} layers, {net.Labels.Count} apps, parity OK"
+            : "[check-model] neural network: NOT loaded (zari_mlp.json missing or rejected)");
+        var sampleRaw = new RawContext { Timestamp = DateTime.Now, WifiConnected = true, ForegroundAppCount = 4 };
         var sample = probe.PredictNextApp(
-            new UserActivityContext { RunningApps = new() { "probe" }, Timestamp = DateTime.Now },
-            new RawContext { Timestamp = DateTime.Now, WifiConnected = true, ForegroundAppCount = 4 });
+            new UserActivityContext { RunningApps = new() { "probe" }, Timestamp = DateTime.Now }, sampleRaw);
         Console.WriteLine($"[check-model] sample prediction: {sample}");
-        Environment.Exit(probe.ActiveModel == ModelKind.Forest ? 0 : 2);
+        var withEdge = probe.PredictNextApp(
+            new UserActivityContext { RunningApps = new() { "Edge" }, Timestamp = DateTime.Now }, sampleRaw);
+        Console.WriteLine($"[check-model] same moment with Edge open: {withEdge}");
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < 100; i++) probe.PredictNextApp(new UserActivityContext { RunningApps = new() { "probe" } }, sampleRaw);
+        Console.WriteLine($"[check-model] inference time: {timer.Elapsed.TotalMilliseconds / 100:F2} ms per prediction (forest + network)");
+        Environment.Exit(probe.ActiveModel == ModelKind.Forest && probe.Network != null ? 0 : 2);
+    }
+
+    // --scan-apps: scan installed apps and show the status of every app the model knows.
+    if (args[0] == "--scan-apps")
+    {
+        AppLocator.FriendlyName = BackgroundDataCollector.GetFriendlyAppName;
+        var probe = new PredictionEngine();
+        probe.LoadModel();
+        var scanLocator = new AppLocator();
+        scanLocator.LearnFromRunningProcesses();
+        var inv = new InstalledApps();
+        var labels = (probe.Forest?.Labels ?? Array.Empty<string>()).Concat(probe.Network?.Labels ?? Array.Empty<string>()).Distinct();
+        var rep = inv.Scan(labels, scanLocator);
+        Console.WriteLine($"[scan-apps] {rep.InventoryCount} installed apps found in {rep.Elapsed.TotalMilliseconds:F0} ms");
+        foreach (var (label, st) in inv.Labels.OrderBy(k => k.Key))
+            Console.WriteLine($"  {label,-24} {st.Status,-12} {st.Exe}");
+        if (rep.Added.Count > 0) Console.WriteLine($"  new since last scan: {string.Join(", ", rep.Added)}");
+        if (rep.Removed.Count > 0) Console.WriteLine($"  removed since last scan: {string.Join(", ", rep.Removed)}");
+        Environment.Exit(0);
+    }
+
+    // --bench-launch [app ...]: time from launch to first window for preloaded apps.
+    // Without app names, every app the model knows is tested (open apps are skipped).
+    if (args[0] == "--bench-launch")
+    {
+        var probe = new PredictionEngine();
+        probe.LoadModel();
+        int tIdx = Array.IndexOf(args, "--timeout");
+        var timeout = tIdx > 0 && tIdx + 1 < args.Length && int.TryParse(args[tIdx + 1], out int secs)
+            ? TimeSpan.FromSeconds(secs) : (TimeSpan?)null;
+        var names = args.Skip(1).Where((a, i) => a != "--timeout" && (tIdx < 0 || i + 1 != tIdx + 1)).ToList();
+        var apps = names.Count > 0 ? names
+                 : (probe.Forest?.Labels ?? probe.Network?.Labels ?? (IReadOnlyList<string>)Array.Empty<string>()).ToList();
+        AppLocator.FriendlyName = BackgroundDataCollector.GetFriendlyAppName;
+        var benchLocator = new AppLocator();
+        benchLocator.LearnFromRunningProcesses();
+        var scan = new InstalledApps().Scan(apps, benchLocator);   // Start menu / registry / Store paths
+        Console.WriteLine($"[bench] Device scan: {scan.InventoryCount} installed apps in {scan.Elapsed.TotalMilliseconds:F0} ms");
+        var results = await LaunchBenchmark.RunAsync(apps, benchLocator, timeout);
+        Console.WriteLine();
+        foreach (var r in results) Console.WriteLine(r);
+        Environment.Exit(0);
     }
 
     if (args[0] == "--upload-model" && args.Length > 1)
@@ -62,6 +113,27 @@ if (args.Length > 0)
         var status = await cliCloud.DownloadModel(userId);
         Environment.Exit(status.Success ? 0 : 1);
     }
+}
+
+// ── Exit diagnostics ─────────────────────────────────────────
+// Records why the engine stops, so a silent exit is never a mystery again.
+string exitLog = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ZARI_Data", "engine_exit.log");
+void ExitNote(string what)
+{
+    try { File.AppendAllText(exitLog, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] pid {Environment.ProcessId}: {what}{Environment.NewLine}"); } catch { }
+}
+AppDomain.CurrentDomain.UnhandledException += (_, e) => ExitNote($"UNHANDLED {e.ExceptionObject}");
+TaskScheduler.UnobservedTaskException += (_, e) => { ExitNote($"unobserved task exception {e.Exception.GetBaseException().Message}"); e.SetObserved(); };
+AppDomain.CurrentDomain.ProcessExit += (_, _) => ExitNote($"process exit, code {Environment.ExitCode}{Environment.NewLine}{Environment.StackTrace}");
+
+// ── Single instance per Windows session ──────────────────────
+// The startup shortcut, the watchdog and the Flutter app can all start the
+// engine; a second copy would double-log snapshots and double-preload.
+using var singleInstance = new Mutex(initiallyOwned: true, @"Local\ZARI_Engine", out bool firstInstance);
+if (!firstInstance)
+{
+    Console.WriteLine("[ZARI] Engine already running in this session – exiting.");
+    return;
 }
 
 // ── Safe Console Wrappers ──────────────────────────────────────
@@ -101,11 +173,24 @@ engine.LoadModel();
 var safety    = new ResourceSafetyGuard();
 
 // ── Module 5: ZARI Action Engine ────────────────────────────
-var action    = new ZARIActionEngine(greenMode, scheduler, safety);
+AppLocator.FriendlyName = BackgroundDataCollector.GetFriendlyAppName;
+var locator   = new AppLocator();                 // model label -> executable on this PC
+var action    = new ZARIActionEngine(greenMode, scheduler, safety, locator);
+var userPrefs = new PreloadSettingsSource();      // Flutter settings (preload count, pinned, blacklist)
+var health    = new ModelHealth();                // live score of forest vs neural network
+var installed = new InstalledApps();              // device scan: installed / uninstalled apps
+var lastRetrain = new RetrainClock();
 
 // ── Module 8: Local Data Manager ────────────────────────────
 var localData = new LocalDataManager(new ZariContext());
 var outcomes  = new PredictionOutcomeTracker();   // live hit/miss scoring
+try
+{
+    foreach (var r in await localData.GetRecentPending(PredictionOutcomeTracker.DefaultWindow))
+        outcomes.Restore(r.Id, r.PredictedApp, r.PredictedAt);
+    if (outcomes.OpenCount > 0) Console.WriteLine($"[Outcome] Restored {outcomes.OpenCount} open prediction(s) after restart.");
+}
+catch (Exception ex) { Console.WriteLine($"[Outcome] Could not restore open predictions: {ex.Message}"); }
 
 // ── Module 9: Cloud Sync Manager ────────────────────────────
 var cloud     = new CloudSyncManager(new ZariContext(), localData);
@@ -120,6 +205,7 @@ var dashboard = new DashboardManager(new ZariContext(), safety, engine, greenMod
 //  Log file
 // ─────────────────────────────────────────────────────────────
 string logPath = Path.Combine(AppContext.BaseDirectory, "zariengine.log");
+string heartbeatPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ZARI_Data", ".heartbeat");
 LogLine($"--- SESSION STARTED: {DateTime.Now:yyyy-MM-dd HH:mm:ss} ---");
 
 Console.WriteLine($"[ZARI] DB  : {Path.Combine(AppContext.BaseDirectory, "zari.db")}");
@@ -198,36 +284,7 @@ _ = Task.Run(async () =>
                 Console.WriteLine("[WeeklyRetrain] No training_status.json found — triggering initial train.");
             }
 
-            if (shouldRetrain)
-            {
-                // Find script relative to the binary
-                string scriptDir  = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
-                    "..", "..", "..", "..", "..", "..", "scripts"));
-                string scriptPath = Path.Combine(scriptDir, "auto_retrain_service.py");
-
-                if (File.Exists(scriptPath))
-                {
-                    Console.ForegroundColor = ConsoleColor.Magenta;
-                    Console.WriteLine($"[WeeklyRetrain] Launching: {scriptPath}");
-                    Console.ResetColor();
-
-                    var psi = new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName               = "python",
-                        Arguments              = $"\"{scriptPath}\" --no-multiuser",
-                        UseShellExecute        = false,
-                        RedirectStandardOutput = false,
-                        RedirectStandardError  = false,
-                        CreateNoWindow         = true,
-                    };
-                    System.Diagnostics.Process.Start(psi);
-                    // Fire-and-forget — let the training script run independently
-                }
-                else
-                {
-                    Console.WriteLine($"[WeeklyRetrain] Script not found at: {scriptPath}");
-                }
-            }
+            if (shouldRetrain) LaunchRetrain("weekly schedule");
         }
         catch (Exception ex)
         {
@@ -242,187 +299,296 @@ _ = Task.Run(async () =>
 
 
 // ─────────────────────────────────────────────────────────────
-//  Demo: add a test schedule (8 PM – 11 PM every Sunday)
+//  Installed-apps scan: at startup and every 10 minutes.
+//  Uninstalled apps are dropped from predictions at once; if the model
+//  still knows one, a retrain removes it from the model too.
 // ─────────────────────────────────────────────────────────────
-try
+_ = Task.Run(async () =>
 {
-    var existingSchedules = await scheduler.GetSchedules();
-    if (existingSchedules.Count == 0)
+    try { await Task.Delay(TimeSpan.FromSeconds(20), cts.Token); } catch { return; }
+    while (!cts.Token.IsCancellationRequested)
     {
-        await scheduler.AddSchedule(
-            dayOfWeek: 7,
-            startTime: new TimeSpan(20, 0, 0),
-            endTime:   new TimeSpan(23, 0, 0));
-        Console.WriteLine("[ZARI] Demo schedule added (Sun 20:00–23:00).");
+        try
+        {
+            var labels = (engine.Forest?.Labels ?? Array.Empty<string>())
+                .Concat(engine.Network?.Labels ?? Array.Empty<string>()).Distinct().ToList();
+            var report = installed.Scan(labels, locator);
+            var notAvail = installed.Unavailable;
+            Console.WriteLine($"[InstalledApps] {report.InventoryCount} apps on this PC, scanned in " +
+                              $"{report.Elapsed.TotalMilliseconds:F0} ms" +
+                              (report.Added.Count > 0 ? $" | new: {string.Join(", ", report.Added)}" : "") +
+                              (report.Removed.Count > 0 ? $" | removed: {string.Join(", ", report.Removed)}" : "") +
+                              (notAvail.Count > 0 ? $" | not predicted (not installed): {string.Join(", ", notAvail.OrderBy(x => x))}" : ""));
+            if (report.Added.Count > 0 || report.Removed.Count > 0)
+                LogLine($"[{DateTime.Now:HH:mm:ss}] [InstalledApps] new: {string.Join(", ", report.Added)} | removed: {string.Join(", ", report.Removed)}");
+            if (report.NewlyUninstalledLabels.Count > 0)
+                LaunchRetrain($"uninstalled: {string.Join(", ", report.NewlyUninstalledLabels)}");
+        }
+        catch (Exception ex) { LogLine($"[{DateTime.Now:HH:mm:ss}] [InstalledApps] scan failed: {ex.Message}"); }
+        try { await Task.Delay(TimeSpan.FromMinutes(10), cts.Token); } catch { break; }
     }
-}
-catch (Exception ex)
+});
+
+// (No demo schedule is seeded any more: it silently blocked predictions every
+//  Sunday 20:00-23:00. Schedules come from the Flutter Scheduler.)
+
+// ── Daily database maintenance (spec FR8.1) ───────────────────
+_ = Task.Run(async () =>
 {
-    Console.WriteLine($"[ZARI] Schedule seed error: {ex.Message}");
-}
+    while (!cts.Token.IsCancellationRequested)
+    {
+        try
+        {
+            using var mdb = new ZariContext();
+            int removed = await new LocalDataManager(mdb).Maintain();
+            if (removed > 0) LogLine($"[{DateTime.Now:HH:mm:ss}] [Maintenance] removed {removed} outdated rows");
+        }
+        catch (Exception ex) { LogLine($"[{DateTime.Now:HH:mm:ss}] [Maintenance] {ex.Message}"); }
+        try { await Task.Delay(TimeSpan.FromHours(24), cts.Token); } catch { break; }
+    }
+});
+
+// ── Location (spec FR3.2): Windows Location Service, every 30 min ──
+LocationReading? location = null;
+_ = Task.Run(async () =>
+{
+    try { await Task.Delay(TimeSpan.FromSeconds(30), cts.Token); } catch { return; }
+    while (!cts.Token.IsCancellationRequested)
+    {
+        location = await LocationProbe.ReadAsync();
+        Console.WriteLine($"[Location] {location.Status}" +
+                          (location.Latitude is double la ? $" ({la:F2}, {location.Longitude:F2})" : ""));
+        try { await Task.Delay(TimeSpan.FromMinutes(30), cts.Token); } catch { break; }
+    }
+});
 
 Console.WriteLine();
 Console.WriteLine("[ZARI] Collector running. Intelligence loop starting in background.");
 Console.WriteLine("─────────────────────────────────────────────────────────");
 
 // ─────────────────────────────────────────────────────────────
-//  Main Intelligence Loop — runs as fire-and-forget background task
-//  so any crash inside it does NOT kill the process or the collector
+//  Main Intelligence Loop — every 3 s (15 s in Green Mode), spec FR10.2.
+//  Slow probes (Wi-Fi, power, temperature: PowerShell/WMI) are cached
+//  for 30 s, so a 3 s loop stays cheap.
 // ─────────────────────────────────────────────────────────────
 int tick = 0;
+RawContext? rawCache = null;
+DateTime rawAt = DateTime.MinValue, lastSnapshotAt = DateTime.MinValue;
+(int Hits, int Misses, double? Rate) hitRate = (0, 0, null);
+var engineStatus = new EngineStatus();
+string statusPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ZARI_Data", "engine_status.json");
+var cpuClock = System.Diagnostics.Stopwatch.StartNew();
+TimeSpan cpuAtStart = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime;
 
 _ = Task.Run(async () =>
 {
   while (!cts.Token.IsCancellationRequested)
   {
     tick++;
+    TimeSpan interval = TimeSpan.FromSeconds(3);
     try
     {
         DateTime now = DateTime.Now;
 
-        TimeSpan interval = TimeSpan.FromSeconds(10);
+        // ── User settings (shared with the Flutter app) ───────
+        var prefs = userPrefs.Current;
+        greenMode.ExternalState       = prefs.GreenMode;
+        scheduler.ExternalRules       = prefs.Schedules;
+        safety.MaxCpuTemperatureC     = prefs.TempThresholdC;
+        safety.MinBatteryPercent      = prefs.BatteryThresholdPct;
+        context.TriggerBootEnabled    = prefs.TriggerBoot;
+        context.TriggerUnlockEnabled  = prefs.TriggerUnlock;
+        context.TriggerAudioEnabled   = prefs.TriggerAudio;
+        action.PinnedApps             = prefs.PinnedApps;   // protected from zombie cleanup
+        action.GamingSnoozeNotifications = prefs.GamingSnoozeNotifications;
+        action.GamingKeepScreenOn     = prefs.GamingKeepScreenOn;
+
         bool isGreen = false;
         try { interval = await greenMode.GetPollInterval(); isGreen = await greenMode.IsGreenModeActive(); } catch { }
+        engineStatus.Reset(now, interval, isGreen);
 
-        Console.WriteLine();
-        SafeColor(ConsoleColor.DarkGray);
-        Console.WriteLine($"[{now:HH:mm:ss}] ── Tick #{tick} ──────────────────────────────────────");
-        SafeReset();
+        if (tick % 10 == 1)
+        {
+            Console.WriteLine();
+            SafeColor(ConsoleColor.DarkGray);
+            Console.WriteLine($"[{now:HH:mm:ss}] ── Tick #{tick} ──────────────────────────────────────");
+            SafeReset();
+        }
+
+        // Heartbeat every tick: the watchdog restarts the engine only when this goes stale.
+        try { File.WriteAllText(heartbeatPath, now.ToString("yyyy-MM-ddTHH:mm:ss")); } catch { }
 
         // ── Module 3: Capture context ─────────────────────────
         var ctx = await context.CaptureUserActivity();
+        engineStatus.ActiveApp = ctx.ActiveApplication;
+        engineStatus.OpenApps = ctx.RunningApps;
+        engineStatus.Audio = context.CurrentAudio;
+
+        // ── Live probes BEFORE the guards, so the safety guard always sees fresh readings ──
+        if (rawCache == null || now - rawAt > TimeSpan.FromSeconds(30))
+        {
+            try { rawCache = await BackgroundDataCollector.CaptureRawContextAsync(); rawAt = now; }
+            catch (Exception ex) { LogLine($"[{now:HH:mm:ss}] [Context] live probe failed: {ex.Message}"); }
+        }
+        var raw = (rawCache ?? PredictionEngine.DefaultRaw(ctx)) with { Timestamp = now, ForegroundAppCount = Math.Max(1, ctx.RunningApps.Count) };
+        safety.ReportCpuTemperature(raw.CpuTemperatureC);
 
         // ── Score earlier predictions against what the user actually opened ──
-        // Runs before the guards so blocked ticks still resolve hits/misses.
         try { await localData.UpdateOutcomes(outcomes.Observe(ctx.ActiveApplication, now)); }
         catch (Exception ex) { LogLine($"[{now:HH:mm:ss}] [Outcome] update failed: {ex.Message}"); }
+        try { action.MaintainPrelaunches(); } catch (Exception ex) { LogLine($"[Prelaunch] {ex.Message}"); }
+        try { health.Observe(ctx.ActiveApplication, now); }
+        catch (Exception ex) { LogLine($"[{now:HH:mm:ss}] [ModelHealth] update failed: {ex.Message}"); }
+
+        // Gaming mode (FR7.3/7.4): detect a game and apply the booster switches.
+        try { var g = action.CheckAndApplyGamingOptimization(); engineStatus.Game = g.IsGameRunning ? g.ActiveGameName : null; }
+        catch (Exception ex) { LogLine($"[{now:HH:mm:ss}] [Gaming] {ex.Message}"); }
+
+        // Learn where this PC's apps live (label -> exe), about once a minute.
+        if (now - locator.LastLearnedAt > TimeSpan.FromMinutes(1))
+        {
+            try { locator.LearnFromRunningProcesses(); }
+            catch (Exception ex) { LogLine($"[{now:HH:mm:ss}] [AppLocator] {ex.Message}"); }
+        }
+
+        // Every 10 ticks: hit rate for the dashboard.
+        if (tick % 10 == 1)
+        {
+            try { hitRate = await localData.GetHitRate(); } catch { }
+        }
 
         if (ctx.RunningApps.Count == 0)
         {
-            Console.WriteLine($"[{now:HH:mm:ss}] No user apps detected – skipping inference.");
-            await Task.Delay(interval);
-            continue;  // Keep looping, collector still runs in background
+            engineStatus.Blocked = "no user apps open";
+            continue;
         }
 
-        Console.WriteLine($"[Context] Apps: {string.Join(", ", ctx.RunningApps)}");
-        Console.WriteLine($"[Context] Active: {ctx.ActiveApplication} | WiFi: {ctx.WifiSsid}");
-
-        // ── Save to training store ────────────────────────────
-        using (var snapDb = new ZariContext())
+        // ── Snapshot of open apps for training, once a minute ─
+        if (now - lastSnapshotAt > TimeSpan.FromMinutes(1))
         {
-            snapDb.AppSnapshots.Add(new AppSnapshot
-            {
-                Timestamp   = now,
-                WifiSsid    = ctx.WifiSsid,
-                RunningApps = string.Join(",", ctx.RunningApps),
-            });
+            lastSnapshotAt = now;
+            using var snapDb = new ZariContext();
+            snapDb.AppSnapshots.Add(new AppSnapshot { Timestamp = now, WifiSsid = ctx.WifiSsid, RunningApps = string.Join(",", ctx.RunningApps) });
             await snapDb.SaveChangesAsync();
         }
 
-        // ══════════════════════════════════════════════════════
-        //  FINAL INTEGRATION LOGIC
-        //  (Module 1 → 2 → 6 → 4 → 5)
-        // ══════════════════════════════════════════════════════
-
-        // ── Guard 1: Green Mode ───────────────────────────────
-        if (isGreen)
+        // ── Guards: settings switch, schedule, safety ─────────
+        if (!prefs.PredictionEnabled)
         {
-            SafeColor(ConsoleColor.Green);
-            Console.WriteLine("[GreenMode] 🌿 Active – prediction frequency reduced.");
-            SafeReset();
-            // Still allow prediction but at the slower interval (already set above)
-            // For very strict green mode, uncomment the line below to skip entirely:
-            // await Task.Delay(interval); continue;
+            engineStatus.Blocked = "prediction engine turned off in Settings";
+            continue;
         }
-
-        // ── Guard 2: Prediction Scheduler ────────────────────
-        bool allowed = await scheduler.IsPredictionAllowed(now);
-        if (!allowed)
+        if (!await scheduler.IsPredictionAllowed(now))
         {
-            SafeColor(ConsoleColor.Yellow);
-            Console.WriteLine("[Scheduler] 🚫 Prediction blocked by schedule – skipping.");
-            SafeReset();
-
-            // Energy saving while blocked
+            engineStatus.Blocked = "blocked by your prediction schedule";
             if (isGreen) energy.CalculateEnergySavings(interval.TotalHours);
-            LogLine($"[{now:HH:mm:ss}] BLOCKED by schedule.");
-
-            await Task.Delay(interval);
+            if (tick % 10 == 1) LogLine($"[{now:HH:mm:ss}] BLOCKED by schedule.");
             continue;
         }
+        bool safe = safety.IsSafeToExecute();
+        engineStatus.SafetyReason = safety.LastBlockReason;
 
-        // ── Guard 3: Resource Safety ──────────────────────────
-        if (!safety.IsSafeToExecute())
-        {
-            SafeColor(ConsoleColor.Red);
-            Console.WriteLine("[Safety] 🛡️  System load too high – skipping prediction.");
-            SafeReset();
-            LogLine($"[{now:HH:mm:ss}] BLOCKED by safety guard.");
-
-            await Task.Delay(interval);
-            continue;
-        }
-
-        // ── Module 4: Run Prediction Engine ───────────────────
+        // ── Module 4: Run both models (predictions continue while unsafe; only preloading stops) ──
         engine.ReloadIfChanged();   // picks up a new model after auto-retrain
-        RawContext? raw = null;
-        try { raw = await BackgroundDataCollector.CaptureRawContextAsync(); }
-        catch (Exception ex) { LogLine($"[{now:HH:mm:ss}] [Context] live probe failed: {ex.Message}"); }
+        var forestScores  = engine.ScoreForest(raw);
+        var networkScores = engine.ScoreNetwork(raw);
 
-        var prediction = engine.PredictNextApp(ctx, raw);
+        // Shadow-score both models on every tick so each has a live hit rate.
+        var openSet = new HashSet<string>(ctx.RunningApps.Select(AppName.Normalize));
+        var notInstalled = installed.Unavailable;   // uninstalled / never found on this PC
+        foreach (var (name, sc) in new[] { (ModelHealth.Forest, forestScores), (ModelHealth.Network, networkScores) })
+        {
+            if (sc == null) continue;
+            var best = PreloadPlanner.RankClosedApps(sc.Labels, sc.Probs, openSet, notInstalled);
+            if (best.Count > 0) health.OnPrediction(name, best[0].App, ctx.ActiveApplication, now);
+        }
+        if (health.UpdatePrimary(forestScores != null, networkScores != null))
+        {
+            string why = $"{health.Stats(ModelHealth.Forest)} vs {health.Stats(ModelHealth.Network)}";
+            Console.WriteLine($"[ModelHealth] Primary model is now: {health.Primary} ({why})");
+            LogLine($"[{now:HH:mm:ss}] [ModelHealth] primary -> {health.Primary} ({why})");
+        }
+
+        var primary = health.Primary == ModelHealth.Network && networkScores != null
+            ? networkScores
+            : forestScores ?? networkScores ?? engine.ScoreFallback(ctx, raw);
+        var verifier = ReferenceEquals(primary, forestScores) ? networkScores
+                     : ReferenceEquals(primary, networkScores) ? forestScores : null;
+
+        var plan = PreloadPlanner.Plan(primary.Labels, primary.Probs, verifier?.Labels, verifier?.Probs,
+                                       ctx.RunningApps, prefs, notInstalled);
+        var prediction = engine.ToResult(primary, plan, ctx.RunningApps);
+        engineStatus.Prediction = prediction;
+        engineStatus.Plan = plan;
 
         if (prediction is null)
         {
-            Console.WriteLine("[Engine] Not enough data for prediction yet.");
-            await Task.Delay(interval);
+            engineStatus.Blocked = "every app the model knows is already open";
             continue;
         }
 
-        // ── Persist inference result + start tracking its outcome ──
+        // ── Persist + track the outcome. Repeats of an open prediction are not stored
+        //    (the loop runs every 3 s; they carry no new information). ──
         string predId = Guid.NewGuid().ToString();
         int initial   = outcomes.OnPrediction(predId, prediction.PredictedApp, ctx.ActiveApplication, now);
-        await localData.SaveInferenceResult(prediction, initial, predId);
-        energy.RecordPrediction(prediction.ShouldPreload);
+        if (initial == Outcome.Pending) await localData.SaveInferenceResult(prediction, initial, predId);
+        energy.RecordPrediction(safe && prediction.ShouldPreload && prefs.PreloadEnabled);
 
-        // ── Module 5: Execute preload if threshold met ────────
-        if (prediction.ShouldPreload)
+        // ── Module 5: Preload exactly the user's number of apps ──
+        if (!safe)
         {
-            await action.ExecutePreload(prediction.PredictedApp);
+            engineStatus.Blocked = $"preloading paused for safety: {safety.LastBlockReason}";
+            if (tick % 10 == 1) LogLine($"[{now:HH:mm:ss}] BLOCKED by safety guard ({safety.LastBlockReason}).");
         }
-        else
-        {
-            Console.WriteLine($"[ActionEngine] 👁️  Watching '{prediction.PredictedApp}' " +
-                              $"(confidence {prediction.ConfidenceScore:P1} below preload threshold).");
-        }
+        else if (!prefs.PreloadEnabled)
+            engineStatus.Blocked = "preloading turned off in Settings";
+        else if (plan.Picks.Count > 0)
+            engineStatus.Warm = await action.ExecutePreloads(plan, prefs.NotifyConfidence, cts.Token, prefs.PrelaunchHeavyApps);
 
         // ── Module 10: Energy accounting ─────────────────────
         if (isGreen) energy.CalculateEnergySavings(interval.TotalHours);
 
-        // ── Module 7: Dashboard summary (every 5 ticks) ───────
-        if (tick % 5 == 0)
+        // ── Module 7: Console dashboard (every 20 ticks ≈ 1 min) ──
+        if (tick % 20 == 0)
         {
             await dashboard.PrintSummary();
-            var (hits, misses, rate) = await localData.GetHitRate();
-            Console.WriteLine(rate is double r
-                ? $"[Outcome] 7-day hit rate: {r:P1} ({hits} hits / {hits + misses} scored) | model: {engine.ActiveModel}"
+            Console.WriteLine(hitRate.Rate is double r
+                ? $"[Outcome] 7-day hit rate: {r:P1} ({hitRate.Hits} hits / {hitRate.Hits + hitRate.Misses} scored) | model: {engine.ActiveModel}"
                 : $"[Outcome] No scored predictions yet | model: {engine.ActiveModel}");
+            Console.WriteLine($"[ModelHealth] primary={health.Primary} | live: {health.Stats(ModelHealth.Forest)} | {health.Stats(ModelHealth.Network)}");
         }
 
-        // ── Log line ──────────────────────────────────────────
-        LogLine($"[{now:HH:mm:ss}] Apps: {string.Join(",", ctx.RunningApps)} | " +
-                $"Pred: {prediction.PredictedApp} ({prediction.ConfidenceScore:P1}) | " +
-                $"Green: {isGreen}");
+        if (tick % 10 == 1)
+            LogLine($"[{now:HH:mm:ss}] Apps: {string.Join(",", ctx.RunningApps)} | " +
+                    $"Pred: {prediction.PredictedApp} ({prediction.ConfidenceScore:P1}) | Green: {isGreen}");
     }
     catch (Exception ex)
     {
+        engineStatus.Blocked = $"error: {ex.Message}";
         SafeColor(ConsoleColor.Red);
         Console.WriteLine($"[ERROR] {ex.Message}");
         SafeReset();
         LogLine($"[ERROR] {ex.Message}");
     }
+    finally
+    {
+        // ── Status for the Flutter dashboard (every tick, atomic write) ──
+        try
+        {
+            var (warmedB, freedB, zombies) = action.RamManagedToday();
+            var battery = ResourceSafetyGuard.GetBattery();
+            double cpuPct = cpuClock.Elapsed.TotalSeconds > 0
+                ? (System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - cpuAtStart).TotalSeconds
+                  / cpuClock.Elapsed.TotalSeconds / Environment.ProcessorCount * 100 : 0;
+            engineStatus.Write(statusPath, safety, battery, hitRate, health, location, installed, warmedB, freedB, zombies,
+                         engine.ActiveModel.ToString(), cpuPct);
+        }
+        catch { }
 
-    try { await Task.Delay(await greenMode.GetPollInterval(), cts.Token).ConfigureAwait(false); }
-    catch { await Task.Delay(TimeSpan.FromSeconds(10)); }
+        // The wait lives in finally, so every `continue` above still waits one interval.
+        try { await Task.Delay(interval, cts.Token).ConfigureAwait(false); }
+        catch { if (!cts.IsCancellationRequested) await Task.Delay(TimeSpan.FromSeconds(3)); }
+    }
   }  // end while
 }); // end Task.Run
 
@@ -445,9 +611,53 @@ void LogLine(string line)
     try { File.AppendAllText(logPath, line + Environment.NewLine); }
     catch { /* silent */ }
 }
+
+// Starts auto_retrain_service.py (fire-and-forget), at most once per 6 hours.
+// The script is found via ZARI_SCRIPTS, zari_repo.txt next to the exe (written
+// by the installer), or the build-folder layout; it writes straight into this
+// engine's models folder, which the engine hot-reloads.
+void LaunchRetrain(string reason)
+{
+    if (DateTime.Now - lastRetrain.At < TimeSpan.FromHours(6))
+    {
+        Console.WriteLine($"[Retrain] Skipped ({reason}): last retrain started {lastRetrain.At:HH:mm}.");
+        return;
+    }
+    string? script = FindRetrainScript();
+    if (script == null)
+    {
+        Console.WriteLine($"[Retrain] auto_retrain_service.py not found (set ZARI_SCRIPTS or zari_repo.txt) – {reason}");
+        return;
+    }
+    string modelDir = Path.Combine(AppContext.BaseDirectory, "models");
+    Console.WriteLine($"[Retrain] Launching ({reason}): {script}");
+    LogLine($"[{DateTime.Now:HH:mm:ss}] [Retrain] {reason}");
+    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+    {
+        FileName        = "python",
+        Arguments       = $"\"{script}\" --no-multiuser --model-dir \"{modelDir}\"",
+        UseShellExecute = false,
+        CreateNoWindow  = true,
+    })?.Dispose();
+    lastRetrain.At = DateTime.Now;
+}
+
+static string? FindRetrainScript()
+{
+    var candidates = new List<string>();
+    if (Environment.GetEnvironmentVariable("ZARI_SCRIPTS") is { Length: > 0 } env)
+        candidates.Add(Path.Combine(env, "auto_retrain_service.py"));
+    string repoFile = Path.Combine(AppContext.BaseDirectory, "zari_repo.txt");
+    if (File.Exists(repoFile))
+        candidates.Add(Path.Combine(File.ReadAllText(repoFile).Trim(), "scripts", "auto_retrain_service.py"));
+    candidates.Add(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "..", "scripts", "auto_retrain_service.py")));
+    return candidates.FirstOrDefault(File.Exists);
+}
 }
 catch (Exception ex)
 {
     string crashLog = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ZARI_Data", "zari_startup_crash.log");
     File.WriteAllText(crashLog, $"[{DateTime.Now}] CRASH:\n{ex}\n");
 }
+
+sealed class RetrainClock { public DateTime At = DateTime.MinValue; }

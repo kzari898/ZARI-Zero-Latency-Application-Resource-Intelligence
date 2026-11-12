@@ -4,6 +4,7 @@
 //  for Windows (Win32 desktop apps, UWP/Store apps, multi-drive games).
 // ============================================================
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -18,11 +19,17 @@ class InstalledAppsService {
   static final InstalledAppsService instance = InstalledAppsService._();
 
   List<String> _cachedApps = [];
+  DateTime? _scannedAt;
   bool _isScanning = false;
+
+  /// Re-scan this often, so installs and uninstalls during a session are seen
+  /// (same cadence as the engine's InstalledApps scan).
+  static const Duration rescanAfter = Duration(minutes: 10);
 
   /// Get cached list or scan host machine dynamically
   Future<List<String>> getInstalledApps({bool forceRefresh = false}) async {
-    if (_cachedApps.isNotEmpty && !forceRefresh) {
+    final fresh = _scannedAt != null && DateTime.now().difference(_scannedAt!) < rescanAfter;
+    if (_cachedApps.isNotEmpty && !forceRefresh && fresh) {
       return _cachedApps;
     }
     if (_isScanning) {
@@ -35,6 +42,7 @@ class InstalledAppsService {
         final apps = await _scanWindowsApps();
         if (apps.isNotEmpty) {
           _cachedApps = apps;
+          _scannedAt = DateTime.now();
           return _cachedApps;
         }
       }
@@ -434,6 +442,10 @@ final installedAppsProvider =
 class InstalledAppsNotifier extends AsyncNotifier<List<String>> {
   @override
   Future<List<String>> build() async {
+    // Rebuild every rescan period so screens and the preload filter pick up
+    // installs / uninstalls without restarting the app.
+    final timer = Timer(InstalledAppsService.rescanAfter, ref.invalidateSelf);
+    ref.onDispose(timer.cancel);
     return InstalledAppsService.instance.getInstalledApps();
   }
 

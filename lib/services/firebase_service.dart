@@ -3,6 +3,7 @@
 //  Firebase Auth + Firestore operations + cloud-sync trigger.
 // ============================================================
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -16,6 +17,7 @@ import '../models/behavioral_log.dart';
 import '../models/context_snapshot.dart';
 import '../models/user_profile.dart';
 import 'auth_email_service.dart';
+import 'profile_backup_service.dart';
 import 'sqlite_service.dart';
 
 // ── Providers ─────────────────────────────────────────────────
@@ -57,12 +59,20 @@ class FirebaseService {
   User? get currentUser => _auth.currentUser;
   Stream<User?> get authStateChanges => _auth.authStateChanges();
 
-  Future<UserCredential> signInWithEmail(String email, String password) =>
-      _auth.signInWithEmailAndPassword(email: email, password: password);
+  /// Signs in and derives the encrypted-backup key from the password (FR4.2).
+  Future<UserCredential> signInWithEmail(String email, String password) async {
+    final cred = await _auth.signInWithEmailAndPassword(email: email, password: password);
+    final uid = cred.user?.uid;
+    if (uid != null) unawaited(ProfileBackupService.instance.rememberKey(uid, password));
+    return cred;
+  }
 
-  Future<UserCredential> registerWithEmail(
-      String email, String password) =>
-      _auth.createUserWithEmailAndPassword(email: email, password: password);
+  Future<UserCredential> registerWithEmail(String email, String password) async {
+    final cred = await _auth.createUserWithEmailAndPassword(email: email, password: password);
+    final uid = cred.user?.uid;
+    if (uid != null) unawaited(ProfileBackupService.instance.rememberKey(uid, password));
+    return cred;
+  }
 
   Future<void> signOut() => _auth.signOut();
 
@@ -86,8 +96,19 @@ class FirebaseService {
     );
     await user.reauthenticateWithCredential(cred);
 
+    // Read the encrypted backup with the old key before the password changes.
+    final backups = ProfileBackupService.instance;
+    Map<String, dynamic>? backup;
+    try { backup = await backups.restore(user.uid); } catch (_) {}
+
     // 2. Update password
     await user.updatePassword(newPassword);
+
+    // 3. New key from the new password; re-encrypt the backup with it.
+    await backups.rememberKey(user.uid, newPassword);
+    if (backup != null) {
+      try { await backups.backup(user.uid, backup); } catch (e) { debugPrint('[FirebaseService] Backup re-encrypt failed: $e'); }
+    }
   }
 
   /// Securely re-authenticates the current user and updates email address
@@ -324,7 +345,7 @@ class FirebaseService {
         'tflite_model_base64': base64Encode(modelBytes),
         'labels_base64': base64Encode(labelsBytes),
         'version': version ?? '1.0.0',
-        'accuracy': accuracy ?? 0.945,
+        'accuracy': accuracy, // null when unknown (was an invented 0.945)
         'dataset_rows': datasetRows ?? 5000,
         'trained_at': (trainedAt ?? DateTime.now()).toIso8601String(),
         'uploaded_at': DateTime.now().toIso8601String(),
@@ -451,7 +472,9 @@ class FirebaseService {
       final localAccStr = await db.getSetting('model_accuracy');
       final localDateStr = await db.getSetting('model_trained_at');
       final localVer = await db.getSetting('model_version') ?? '1.0.0';
-      final localAcc = double.tryParse(localAccStr ?? '0.945') ?? 0.945;
+      // Unknown accuracy counts as 0 (it used to be an invented 94.5%, which let an
+      // unmeasured local model win every merge).
+      final localAcc = double.tryParse(localAccStr ?? '') ?? 0.0;
       final localDate = localDateStr != null ? DateTime.tryParse(localDateStr) : null;
 
       // Fetch cloud model info
@@ -639,4 +662,4 @@ class SnapshotSyncReport {
   final int pushed;
   final int merged;
   const SnapshotSyncReport({required this.pushed, required this.merged});
-}
+}

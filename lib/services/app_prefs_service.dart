@@ -35,6 +35,12 @@ const _kPredFrequency       = 'pred_frequency';        // 'low' (15s), 'balanced
 const _kMinConfidence       = 'min_confidence';        // 0.50 to 0.95
 const _kAppPreloadEnabled   = 'app_preload_enabled';
 const _kMaxPreloadApps      = 'max_preload_apps';      // 1 to 5
+const _kPrelaunchHeavy      = 'prelaunch_heavy_apps';  // start Java IDEs early
+const _kTriggerBoot = 'trigger_boot';
+const _kTriggerUnlock = 'trigger_unlock';
+const _kTriggerAudio = 'trigger_audio';
+const _kGamingSnooze = 'gaming_snooze_notifications';
+const _kGamingKeepScreenOn = 'gaming_keep_screen_on';
 const _kPredNotifications   = 'pred_notifications';
 
 // Green Mode Granular Keys
@@ -82,6 +88,13 @@ class AppPrefs {
   final double minConfidence;       // 0.50 – 0.95
   final bool   appPreloadingEnabled;
   final int    maxPreloadApps;      // 1 – 5
+  final bool   prelaunchHeavyApps;  // opt-in: start Android Studio etc. early
+  // Context triggers (FR3.1) and gaming-mode switches (FR7.2)
+  final bool   triggerBoot;
+  final bool   triggerUnlock;
+  final bool   triggerAudio;
+  final bool   gamingSnooze;
+  final bool   gamingKeepScreenOn;
   final bool   predictionNotifications;
 
   // Green Mode
@@ -124,6 +137,12 @@ class AppPrefs {
     this.minConfidence           = 0.85,
     this.appPreloadingEnabled    = true,
     this.maxPreloadApps          = 3,
+    this.prelaunchHeavyApps      = false,
+    this.triggerBoot = true,
+    this.triggerUnlock = true,
+    this.triggerAudio = true,
+    this.gamingSnooze = true,
+    this.gamingKeepScreenOn = true,
     this.predictionNotifications = true,
     this.greenReduceBg           = true,
     this.greenReducePreload      = true,
@@ -170,6 +189,12 @@ class AppPrefs {
     double?       minConfidence,
     bool?         appPreloadingEnabled,
     int?          maxPreloadApps,
+    bool?         prelaunchHeavyApps,
+    bool?         triggerBoot,
+    bool?         triggerUnlock,
+    bool?         triggerAudio,
+    bool?         gamingSnooze,
+    bool?         gamingKeepScreenOn,
     bool?         predictionNotifications,
     bool?         greenReduceBg,
     bool?         greenReducePreload,
@@ -201,6 +226,12 @@ class AppPrefs {
     minConfidence:           minConfidence           ?? this.minConfidence,
     appPreloadingEnabled:    appPreloadingEnabled    ?? this.appPreloadingEnabled,
     maxPreloadApps:          maxPreloadApps          ?? this.maxPreloadApps,
+    prelaunchHeavyApps:      prelaunchHeavyApps      ?? this.prelaunchHeavyApps,
+    triggerBoot: triggerBoot ?? this.triggerBoot,
+    triggerUnlock: triggerUnlock ?? this.triggerUnlock,
+    triggerAudio: triggerAudio ?? this.triggerAudio,
+    gamingSnooze: gamingSnooze ?? this.gamingSnooze,
+    gamingKeepScreenOn: gamingKeepScreenOn ?? this.gamingKeepScreenOn,
     predictionNotifications: predictionNotifications ?? this.predictionNotifications,
     greenReduceBg:           greenReduceBg           ?? this.greenReduceBg,
     greenReducePreload:      greenReducePreload      ?? this.greenReducePreload,
@@ -465,7 +496,86 @@ final liveHitRateProvider = FutureProvider.autoDispose<LiveHitRate>((ref) async 
 // ══════════════════════════════════════════════════════════════
 class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
   @override
-  Future<AppPrefs> build() async => _load();
+  Future<AppPrefs> build() async {
+    // Every change (and the first load) is published for the C# engine.
+    listenSelf((_, next) {
+      final p = next.value;
+      if (p != null) publishBackendSettings(p);
+    });
+    return _load();
+  }
+
+  /// Writes the settings the background engine (ZariBackend) uses to
+  /// Documents\ZARI_Data\zari_settings.json – it reloads the file when it
+  /// changes. Written to every ZARI_Data folder that exists (OneDrive-
+  /// redirected and local Documents), via temp file + rename.
+  static AppPrefs? _lastPublished;
+
+  /// Re-sends the settings after a change outside AppPrefs (safety thresholds,
+  /// Green Mode, schedules) so the engine always has the current values.
+  static Future<void> republish() async {
+    final p = _lastPublished;
+    if (p != null) await publishBackendSettings(p);
+  }
+
+  static Future<void> publishBackendSettings(AppPrefs p) async {
+    _lastPublished = p;
+    if (!Platform.isWindows) return;
+    final extra = <String, Object>{};
+    try {
+      final db = DatabaseHelper.instance;
+      final temp = double.tryParse(await db.getSetting('safety_temp_threshold') ?? '');
+      final batt = double.tryParse(await db.getSetting('safety_battery_threshold') ?? '');
+      extra['temp_threshold_c'] = temp ?? 50.0;
+      extra['battery_threshold_pct'] = batt ?? 20.0;
+      extra['green_mode'] = (await db.getSetting('green_mode')) == 'true';
+      extra['schedules'] = [
+        for (final r in await db.getAllSchedules())
+          {
+            'day': r.dayOfWeek,
+            'start_minute': r.startTime.hour * 60 + r.startTime.minute,
+            'end_minute': r.endTime.hour * 60 + r.endTime.minute,
+            'enabled': r.isEnabled,
+          }
+      ];
+    } catch (e) {
+      debugPrint('[AppPrefs] Could not read safety / green / schedule settings: $e');
+    }
+    final json = jsonEncode({...backendSettingsJson(p), ...extra});
+    final userProfile = Platform.environment['USERPROFILE'];
+    if (userProfile == null) return;
+    for (final dir in {
+      '$userProfile\\OneDrive\\Documents\\ZARI_Data',
+      '$userProfile\\Documents\\ZARI_Data',
+    }) {
+      try {
+        if (!await Directory(dir).exists()) continue;
+        final tmp = File('$dir\\zari_settings.json.tmp');
+        await tmp.writeAsString(json, flush: true);
+        await tmp.rename('$dir\\zari_settings.json');
+      } catch (e) {
+        debugPrint('[AppPrefs] Could not publish backend settings to $dir: $e');
+      }
+    }
+  }
+
+  /// Keys read by ZariBackend/PreloadPlanner.cs (PreloadSettings).
+  @visibleForTesting
+  static Map<String, Object> backendSettingsJson(AppPrefs p) => {
+        'max_preload_apps': p.maxPreloadApps.clamp(1, 5),
+        'app_preload_enabled': p.appPreloadingEnabled,
+        'prediction_engine_enabled': p.predictionEngineEnabled,
+        'min_confidence': p.minConfidence,
+        'prelaunch_heavy_apps': p.prelaunchHeavyApps,
+        'trigger_boot': p.triggerBoot,
+        'trigger_unlock': p.triggerUnlock,
+        'trigger_audio': p.triggerAudio,
+        'gaming_snooze_notifications': p.gamingSnooze,
+        'gaming_keep_screen_on': p.gamingKeepScreenOn,
+        'pinned_apps': p.pinnedApps,
+        'blacklisted_apps': p.blacklistedApps,
+        'updated_at': DateTime.now().toIso8601String(),
+      };
 
   // ── Load ──────────────────────────────────────────────────
   Future<AppPrefs> _load() async {
@@ -493,6 +603,12 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
     final minConfStr   = await db.getSetting(_kMinConfidence);
     final appPreStr    = await db.getSetting(_kAppPreloadEnabled);
     final maxPreStr    = await db.getSetting(_kMaxPreloadApps);
+    final prelaunchStr = await db.getSetting(_kPrelaunchHeavy);
+    final triggerBootStr = await db.getSetting(_kTriggerBoot);
+    final triggerUnlockStr = await db.getSetting(_kTriggerUnlock);
+    final triggerAudioStr = await db.getSetting(_kTriggerAudio);
+    final gamingSnoozeStr = await db.getSetting(_kGamingSnooze);
+    final gamingKeepScreenOnStr = await db.getSetting(_kGamingKeepScreenOn);
     final predNotifStr = await db.getSetting(_kPredNotifications);
 
     // Green Mode
@@ -625,6 +741,12 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
       minConfidence:           minConfStr != null ? (double.tryParse(minConfStr) ?? 0.85) : 0.85,
       appPreloadingEnabled:    appPreStr != null ? appPreStr == 'true' : true,
       maxPreloadApps:          maxPreStr != null ? (int.tryParse(maxPreStr) ?? 3) : 3,
+      prelaunchHeavyApps:      prelaunchStr == 'true',
+      triggerBoot: triggerBootStr != 'false',
+      triggerUnlock: triggerUnlockStr != 'false',
+      triggerAudio: triggerAudioStr != 'false',
+      gamingSnooze: gamingSnoozeStr != 'false',
+      gamingKeepScreenOn: gamingKeepScreenOnStr != 'false',
       predictionNotifications: predNotifStr != null ? predNotifStr == 'true' : true,
       greenReduceBg:           gRedBgStr != null ? gRedBgStr == 'true' : true,
       greenReducePreload:      gRedPreStr != null ? gRedPreStr == 'true' : true,
@@ -655,6 +777,12 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
     double? minConfidence,
     bool?   appPreloadingEnabled,
     int?    maxPreloadApps,
+    bool?   prelaunchHeavyApps,
+    bool?   triggerBoot,
+    bool?   triggerUnlock,
+    bool?   triggerAudio,
+    bool?   gamingSnooze,
+    bool?   gamingKeepScreenOn,
     bool?   predictionNotifications,
     bool?   greenReduceBg,
     bool?   greenReducePreload,
@@ -700,6 +828,14 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
     if (maxPreloadApps != null) {
       await db.setSetting(_kMaxPreloadApps, maxPreloadApps.toString());
     }
+    if (prelaunchHeavyApps != null) {
+      await db.setSetting(_kPrelaunchHeavy, prelaunchHeavyApps.toString());
+    }
+    if (triggerBoot != null) await db.setSetting(_kTriggerBoot, triggerBoot.toString());
+    if (triggerUnlock != null) await db.setSetting(_kTriggerUnlock, triggerUnlock.toString());
+    if (triggerAudio != null) await db.setSetting(_kTriggerAudio, triggerAudio.toString());
+    if (gamingSnooze != null) await db.setSetting(_kGamingSnooze, gamingSnooze.toString());
+    if (gamingKeepScreenOn != null) await db.setSetting(_kGamingKeepScreenOn, gamingKeepScreenOn.toString());
     if (predictionNotifications != null) {
       await db.setSetting(_kPredNotifications, predictionNotifications.toString());
     }
@@ -761,6 +897,12 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
       minConfidence:           minConfidence,
       appPreloadingEnabled:    appPreloadingEnabled,
       maxPreloadApps:          maxPreloadApps,
+      prelaunchHeavyApps:      prelaunchHeavyApps,
+      triggerBoot: triggerBoot,
+      triggerUnlock: triggerUnlock,
+      triggerAudio: triggerAudio,
+      gamingSnooze: gamingSnooze,
+      gamingKeepScreenOn: gamingKeepScreenOn,
       predictionNotifications: predictionNotifications,
       greenReduceBg:           greenReduceBg,
       greenReducePreload:      greenReducePreload,

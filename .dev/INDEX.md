@@ -2,7 +2,7 @@
 
 | Log | Title | Status | Created | Updated |
 |---|---|---|---|---|
-| [logs/tooling/2026-11-11-plugin-install-graphify.md](logs/tooling/2026-11-11-plugin-install-graphify.md) | Install plugins and build graphify graph | blocked | 2026-11-11 | 2026-11-11 |
+| [logs/tooling/2026-11-11-plugin-install-graphify.md](logs/tooling/2026-11-11-plugin-install-graphify.md) | Install plugins and build graphify graph | done | 2026-11-11 | 2026-11-12 |
 | [logs/tooling/2026-11-11-dev-log-system.md](logs/tooling/2026-11-11-dev-log-system.md) | Set up the .dev work-log system | done | 2026-11-11 | 2026-11-11 |
 | [logs/cleanup/2026-11-11-repo-cleanup.md](logs/cleanup/2026-11-11-repo-cleanup.md) | Repo cleanup: secrets, build output, clutter | done | 2026-11-11 | 2026-11-11 |
 | [logs/cleanup/2026-11-11-untrack-env-ignore-graphify.md](logs/cleanup/2026-11-11-untrack-env-ignore-graphify.md) | Untrack functions/.env, ignore graphify-out | done | 2026-11-11 | 2026-11-11 |
@@ -18,5 +18,10 @@
 | [logs/review/2026-11-11-implement-recommendations.md](logs/review/2026-11-11-implement-recommendations.md) | Implement recommendations: deploy, sync, honest ML, hit rate, CI | done | 2026-11-11 | 2026-11-11 |
 | [logs/backend/2026-11-12-auth-emails-without-blaze.md](logs/backend/2026-11-12-auth-emails-without-blaze.md) | Activation + reset emails without Blaze (Firebase Auth mailer) | done | 2026-11-12 | 2026-11-12 |
 | [logs/backend/2026-11-12-real-email-verification.md](logs/backend/2026-11-12-real-email-verification.md) | Real-email checks + enforced verification | done | 2026-11-12 | 2026-11-12 |
+| [logs/review/2026-11-12-status-check.md](logs/review/2026-11-12-status-check.md) | Project status check | done | 2026-11-12 | 2026-11-12 |
+| [logs/tooling/2026-11-12-ci-model-install-plugins.md](logs/tooling/2026-11-12-ci-model-install-plugins.md) | Check CI, install retrained model, install plugins | done | 2026-11-12 | 2026-11-12 |
+| [logs/backend/2026-11-12-preload-count-open-apps-verifier.md](logs/backend/2026-11-12-preload-count-open-apps-verifier.md) | Preload N apps, skip open apps, DNN verifier, real preloading, launch benchmark | done | 2026-11-12 | 2026-11-12 |
+| [logs/backend/2026-11-12-installed-apps-scan-deploy-android-studio.md](logs/backend/2026-11-12-installed-apps-scan-deploy-android-studio.md) | Installed-apps scan, engine install, Android Studio preload, spec gap review | done | 2026-11-12 | 2026-11-12 |
+| [logs/backend/2026-11-12-remaining-spec-items-watchdog-hit-rate.md](logs/backend/2026-11-12-remaining-spec-items-watchdog-hit-rate.md) | Remaining spec items, 50 °C, watchdog kill bug, hit rate, RAM chart | done | 2026-11-12 | 2026-11-12 |
 
 Moved-out files (local only): see [rough/README.md](rough/README.md).

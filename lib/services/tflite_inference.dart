@@ -4,10 +4,12 @@
 //  into a Float32List feature vector, then runs TFLite inference.
 // ============================================================
 
+import 'dart:convert' show LineSplitter;
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:tflite_flutter/tflite_flutter.dart';
@@ -24,20 +26,25 @@ final tfliteServiceProvider = Provider<TFLiteInferenceService>(
 //  Feature Engineering Engine
 // ══════════════════════════════════════════════════════════════
 
-/// Converts a [RawContextSnapshot] into a 12-element normalised
-/// [Float32List] that the TFLite Random Forest model expects.
+/// Converts a [RawContextSnapshot] into the 12-element normalised
+/// [Float32List] the TFLite network was trained on.
+///
+/// MUST match build_features() in scripts/auto_retrain_service.py (and
+/// FeatureVector.cs): same order, same clip bounds, same defaults for
+/// missing values. A mismatch silently feeds the network inputs it never
+/// saw in training.
 ///
 /// Feature layout (see [ContextVector] constants for indices):
 ///   [0]  hourOfDay       → hour / 23
 ///   [1]  dayOfWeek       → weekday / 6
 ///   [2]  isWeekend       → 1.0 if Sat/Sun else 0.0
 ///   [3]  wifiConnected   → 1.0 / 0.0
-///   [4]  wifiSignalNorm  → (dBm + 100) / 70  clamped [0,1]
+///   [4]  wifiSignalNorm  → (dBm + 100) / 70  clamped [0,1], missing = -80 dBm
 ///   [5]  btEnabled       → 1.0 / 0.0
 ///   [6]  btDeviceCount   → count / 10  clamped [0,1]
 ///   [7]  batteryNorm     → percent / 100
 ///   [8]  isCharging      → 1.0 / 0.0
-///   [9]  tempNorm        → celsius / 100  clamped [0,1]
+///   [9]  tempNorm        → (celsius - 20) / 80  clamped [0,1], missing = 45 °C
 ///   [10] ramUsageNorm    → percent / 100
 ///   [11] activeAppNorm   → count / 50  clamped [0,1]
 class FeatureEngineeringEngine {
@@ -62,8 +69,8 @@ class FeatureEngineeringEngine {
     features[ContextVector.kWifiConnected] =
     raw.wifiConnected ? 1.0 : 0.0;
 
-    // [4] wifi signal (-100 dBm = 0, -30 dBm = 1)
-    final signalDbm = raw.wifiSignalDbm ?? -100;
+    // [4] wifi signal (-100 dBm = 0, -30 dBm = 1); missing -> -80 like training
+    final signalDbm = raw.wifiSignalDbm ?? -80;
     features[ContextVector.kWifiSignalNorm] =
         ((signalDbm + 100) / 70.0).clamp(0.0, 1.0);
 
@@ -82,9 +89,9 @@ class FeatureEngineeringEngine {
     // [8] is charging
     features[ContextVector.kIsCharging] = raw.isCharging ? 1.0 : 0.0;
 
-    // [9] temperature
-    final temp = raw.temperatureCelsius ?? 25.0;
-    features[ContextVector.kTempNorm] = (temp / 100.0).clamp(0.0, 1.0);
+    // [9] temperature: normalise(cpu_temperature_c, 20, 100), missing -> 45
+    final temp = raw.temperatureCelsius ?? 45.0;
+    features[ContextVector.kTempNorm] = ((temp - 20.0) / 80.0).clamp(0.0, 1.0);
 
     // [10] RAM usage
     features[ContextVector.kRamUsageNorm] =
@@ -108,8 +115,8 @@ class FeatureEngineeringEngine {
 
 class TFLiteInferenceService {
   static const String _modelPath  = 'assets/models/zari_rf.tflite';
+  static const String _labelsPath = 'assets/models/zari_labels.txt';
   static const double _preloadThreshold = 0.85;
-  static const int    _topK = 5;
 
   Interpreter? _interpreter;
   List<String>  _appLabels = [];
@@ -171,18 +178,24 @@ class TFLiteInferenceService {
         if (appLabels.isNotEmpty) {
           _appLabels = appLabels;
         } else {
-          final lines = await labelsFile.readAsLines();
-          _appLabels = lines.map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+          _appLabels = parseLabels(await labelsFile.readAsString());
         }
         debugPrint('[TFLite] Custom model loaded. Labels: $_appLabels');
       } else {
-        debugPrint('[TFLite] Custom model not found. Loading default asset model.');
+        debugPrint('[TFLite] Custom model not found. Loading bundled asset model.');
         _interpreter = await Interpreter.fromAsset(
           _modelPath,
           options: InterpreterOptions()..threads = 2,
         );
-        _appLabels = appLabels.isNotEmpty ? appLabels : _defaultLabels;
-        debugPrint('[TFLite] Default asset model loaded.');
+        // The bundled model ships with its own label file; never guess names.
+        _appLabels = appLabels.isNotEmpty
+            ? appLabels
+            : parseLabels(await rootBundle.loadString(_labelsPath));
+        debugPrint('[TFLite] Bundled model loaded. Labels: $_appLabels');
+      }
+      final outputs = _interpreter!.getOutputTensors().first.shape.last;
+      if (outputs != _appLabels.length) {
+        throw StateError('Model has $outputs outputs but ${_appLabels.length} labels');
       }
       debugPrint('[TFLite] Model loaded. Input: '
           '${_interpreter!.getInputTensors().first.shape}');
@@ -220,13 +233,17 @@ class TFLiteInferenceService {
     // 3. Run model
     _interpreter!.run(input, output);
 
-    // 4. Post-process – softmax probabilities
-    final probs   = _softmax(output[0]);
+    // 4. Post-process. The network's last layer is already softmax, so its
+    //    outputs ARE probabilities. (Applying softmax again flattened them:
+    //    with 11 apps the top score could never exceed ~21%, so the 85%
+    //    preload threshold was unreachable.)
+    final probs   = toProbabilities(output[0]);
     final indexed = List.generate(probs.length, (i) => (i, probs[i]));
     indexed.sort((a, b) => b.$2.compareTo(a.$2));
 
+    // Every app is returned, best first: the caller removes apps that are
+    // already open and still needs enough candidates to fill its slots.
     final topK = indexed
-        .take(_topK)
         .map((e) => AppProbability(
       appName: e.$1 < _appLabels.length
           ? _appLabels[e.$1]
@@ -248,17 +265,25 @@ class TFLiteInferenceService {
   }
 
   // ── Helpers ────────────────────────────────────────────────
-  List<double> _softmax(List<double> logits) {
-    final maxVal = logits.reduce(math.max);
-    final exps   = logits.map((x) => math.exp(x - maxVal)).toList();
-    final sum    = exps.reduce((a, b) => a + b);
-    return exps.map((e) => e / sum).toList();
-  }
 
-  static final List<String> _defaultLabels = [
-    'Chrome', 'Spotify', 'VSCode', 'Slack', 'Discord',
-    'Excel', 'Word', 'Zoom', 'Steam', 'Firefox',
-    'Terminal', 'Notepad++', 'Photoshop', 'OBS', 'Teams',
-    'Outlook', 'PowerPoint', 'Explorer', 'Task Manager', 'Settings',
-  ];
+  /// One label per line, blank lines ignored (format of zari_labels.txt).
+  static List<String> parseLabels(String text) => const LineSplitter()
+      .convert(text)
+      .map((l) => l.trim())
+      .where((l) => l.isNotEmpty)
+      .toList();
+
+  /// The model already outputs softmax probabilities; this only guards
+  /// against an older logits-output model (values outside [0,1] or not
+  /// summing to 1), which still gets a single softmax.
+  @visibleForTesting
+  static List<double> toProbabilities(List<double> out) {
+    final sum = out.fold<double>(0, (a, b) => a + b);
+    final isProb = out.every((v) => v >= 0 && v <= 1) && (sum - 1).abs() < 1e-3;
+    if (isProb) return out;
+    final maxVal = out.reduce(math.max);
+    final exps   = out.map((x) => math.exp(x - maxVal)).toList();
+    final total  = exps.reduce((a, b) => a + b);
+    return exps.map((e) => e / total).toList();
+  }
 }

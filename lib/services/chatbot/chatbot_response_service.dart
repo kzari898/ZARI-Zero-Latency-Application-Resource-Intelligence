@@ -575,7 +575,7 @@ class ChatbotResponseService {
       text: '🤖 **ZARI Intelligence Architecture**\n\n'
           '**Zero-latency Application Resource Intelligence** is an AI assistant for Windows that predicts what app you will launch next and pre-loads its working set into memory before you click.\n\n'
           '✨ **Core Subsystems:**\n'
-          '• **Inference Hub**: On-device TFLite Random Forest with 12 context features.\n'
+          '• **Inference Hub**: On-device Random Forest + neural network with 12 context features.\n'
           '• **RAM Manager**: Standby RAM flusher and zombie process detector.\n'
           '• **Green Mode**: Adaptive polling (3s → 15s) for 80% battery compute savings.\n'
           '• **Safety Guard**: Thermal and battery hardware protection.\n'

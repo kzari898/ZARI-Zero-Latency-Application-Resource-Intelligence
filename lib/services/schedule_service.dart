@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import 'package:flutter/material.dart';
 
 import '../models/prediction_schedule.dart';
+import 'app_prefs_service.dart';
 import 'sqlite_service.dart';
 
 // ── Provider ──────────────────────────────────────────────────
@@ -21,6 +22,8 @@ final scheduleProvider =
 class ScheduleNotifier extends Notifier<List<PredictionSchedule>> {
   @override
   List<PredictionSchedule> build() {
+    // Schedules also pause the background engine (zari_settings.json).
+    listenSelf((_, __) => AppPrefsNotifier.republish());
     _loadAll();
     return [];
   }

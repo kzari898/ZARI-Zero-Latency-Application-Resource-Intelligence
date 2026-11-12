@@ -74,8 +74,22 @@ namespace ZariBackend
         /// Returns true if prediction is ALLOWED at <paramref name="currentTime"/>.
         /// Returns false if the current time falls inside any enabled blocked window.
         /// </summary>
+        /// <summary>
+        /// Schedules made in the Flutter Scheduler (zari_settings.json). When set,
+        /// they are the user's schedules and replace the engine's own table.
+        /// </summary>
+        public IReadOnlyList<ScheduleRule>? ExternalRules { get; set; }
+
         public async Task<bool> IsPredictionAllowed(DateTime currentTime)
         {
+            if (ExternalRules != null)
+            {
+                var hit = ExternalRules.FirstOrDefault(r => r.Blocks(currentTime));
+                if (hit != null)
+                    Console.WriteLine($"[Scheduler] 🚫 Prediction BLOCKED by schedule (Day={hit.Day}, " +
+                                      $"{hit.StartMinute / 60:D2}:{hit.StartMinute % 60:D2}–{hit.EndMinute / 60:D2}:{hit.EndMinute % 60:D2})");
+                return hit == null;
+            }
             var schedules = await GetSchedules();
 
             int isoDay   = (int)currentTime.DayOfWeek; // Sun=0 … Sat=6

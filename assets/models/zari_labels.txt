@@ -2,7 +2,10 @@ android studio
 antigravity ide
 edge
 gun
+microsoft teams
+spotify
 steam client webhelper
 task manager
 vs code
 whatsapp
+word

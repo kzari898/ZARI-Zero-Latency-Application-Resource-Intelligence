@@ -39,6 +39,104 @@ std::wstring Utf8ToWide(const std::string& str) {
   return wstrTo;
 }
 
+// ── App preload = warm the Windows file cache ─────────────────
+// Same approach as ZariBackend/AppWarmer.cs: read the app's executable,
+// DLLs and resource packs once so the next launch reads them from RAM.
+// (The old CREATE_SUSPENDED approach mapped only the .exe, was never
+// resumed, and left an orphan suspended process behind on every preload.)
+
+// Finds the executable for a launch target: a full path, a bare name
+// on PATH, or a name registered under the "App Paths" registry key.
+std::wstring ResolveExecutable(std::wstring target) {
+  if (target.size() >= 2 && target.front() == L'"' && target.back() == L'"')
+    target = target.substr(1, target.size() - 2);
+  if (GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES) return target;
+
+  std::wstring exe = target;
+  std::wstring lower = exe;
+  std::transform(lower.begin(), lower.end(), lower.begin(), ::towlower);
+  if (lower.size() < 4 || lower.substr(lower.size() - 4) != L".exe") exe += L".exe";
+
+  wchar_t found[MAX_PATH];
+  if (SearchPathW(NULL, exe.c_str(), NULL, MAX_PATH, found, NULL) > 0) return found;
+
+  std::wstring key = L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\" + exe;
+  for (HKEY hive : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
+    wchar_t value[MAX_PATH * 2];
+    DWORD size = sizeof(value);
+    if (RegGetValueW(hive, key.c_str(), NULL, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, NULL, value, &size) == ERROR_SUCCESS) {
+      std::wstring v = value;
+      if (!v.empty() && v.front() == L'"') v = v.substr(1, v.find(L'"', 1) - 1);
+      wchar_t expanded[MAX_PATH * 2];
+      if (ExpandEnvironmentStringsW(v.c_str(), expanded, MAX_PATH * 2) > 0 &&
+          GetFileAttributesW(expanded) != INVALID_FILE_ATTRIBUTES) return expanded;
+    }
+  }
+  return L"";
+}
+
+static bool WarmExtension(const std::wstring& name) {
+  static const wchar_t* exts[] = {L".exe", L".dll", L".pak", L".asar", L".dat", L".bin", L".node",
+                                  L".jar", L".jsa", L".modules", L".js", L".json", L".mui"};
+  std::wstring lower = name;
+  std::transform(lower.begin(), lower.end(), lower.begin(), ::towlower);
+  for (auto e : exts) {
+    size_t n = wcslen(e);
+    if (lower.size() >= n && lower.compare(lower.size() - n, n, e) == 0) return true;
+  }
+  return false;
+}
+
+// Reads files breadth-first under the app folder (the folder above "bin"
+// for JetBrains/Java apps), at background I/O priority, up to 512 MB.
+static void WarmAppFiles(std::wstring exe) {
+  SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+  const unsigned long long budget = 512ull * 1024 * 1024;
+  unsigned long long total = 0;
+  std::vector<char> buffer(1 << 20);
+
+  auto readFile = [&](const std::wstring& path) {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    if (h == INVALID_HANDLE_VALUE) return;
+    DWORD got = 0;
+    while (total < budget && ReadFile(h, buffer.data(), (DWORD)buffer.size(), &got, NULL) && got > 0) total += got;
+    CloseHandle(h);
+  };
+
+  readFile(exe);
+  std::wstring dir = exe.substr(0, exe.find_last_of(L"\\/"));
+  std::wstring leaf = dir.substr(dir.find_last_of(L"\\/") + 1);
+  std::transform(leaf.begin(), leaf.end(), leaf.begin(), ::towlower);
+  if (leaf == L"bin") dir = dir.substr(0, dir.find_last_of(L"\\/"));
+
+  wchar_t winDir[MAX_PATH];
+  GetWindowsDirectoryW(winDir, MAX_PATH);
+  if (_wcsnicmp(dir.c_str(), winDir, wcslen(winDir)) != 0) {   // never sweep C:\Windows
+    std::vector<std::pair<std::wstring, int>> queue{{dir, 0}};
+    for (size_t qi = 0; qi < queue.size() && total < budget; ++qi) {
+      auto [d, depth] = queue[qi];
+      WIN32_FIND_DATAW fd;
+      HANDLE f = FindFirstFileW((d + L"\\*").c_str(), &fd);
+      if (f == INVALID_HANDLE_VALUE) continue;
+      do {
+        std::wstring name = fd.cFileName;
+        if (name == L"." || name == L"..") continue;
+        std::wstring full = d + L"\\" + name;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+          if (depth < 4 && _wcsicmp(name.c_str(), L"locales") != 0 && _wcsicmp(name.c_str(), L"logs") != 0)
+            queue.push_back({full, depth + 1});
+        } else if (WarmExtension(name) && _wcsicmp(full.c_str(), exe.c_str()) != 0) {
+          readFile(full);
+          if (total >= budget) break;
+        }
+      } while (FindNextFileW(f, &fd));
+      FindClose(f);
+    }
+  }
+  SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+}
+
 // Helper to adjust process token privileges to enable SeDebugPrivilege
 bool SetDebugPrivilege(BOOL enable) {
   HANDLE hToken;
@@ -334,30 +432,11 @@ bool FlutterWindow::OnCreate() {
               return;
             }
 
-            std::wstring wAppName = Utf8ToWide(appName);
-            if (wAppName.find(L".exe") == std::wstring::npos) {
-              wAppName += L".exe";
-            }
-
-            STARTUPINFOW si = { sizeof(si) };
-            PROCESS_INFORMATION pi = { 0 };
-            si.dwFlags = STARTF_USESHOWWINDOW;
-            si.wShowWindow = SW_HIDE;
-
-            // CREATE_SUSPENDED (0x00000004) + CREATE_NO_WINDOW (0x08000000)
-            BOOL success = CreateProcessW(
-                NULL,
-                &wAppName[0],
-                NULL,
-                NULL,
-                FALSE,
-                CREATE_SUSPENDED | CREATE_NO_WINDOW,
-                NULL,
-                NULL,
-                &si,
-                &pi);
-
-            if (success) {
+            // Warm the app's files into the OS cache on a background thread.
+            // Nothing is started, so nothing is left running.
+            std::wstring exe = ResolveExecutable(Utf8ToWide(appName));
+            if (!exe.empty()) {
+              std::thread(WarmAppFiles, exe).detach();
               result->Success(flutter::EncodableValue(true));
               return;
             }
