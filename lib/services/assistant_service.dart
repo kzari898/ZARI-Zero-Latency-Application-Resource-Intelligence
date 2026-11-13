@@ -352,7 +352,7 @@ $liveContext
 - **RAM Manager**: Real-time memory visualization and 1-click Standby RAM flushing to free memory.
 - **Zombie Detector**: Flags and terminates unresponsive background ghost processes.
 - **Green Mode**: Throttles polling to 15s (~80% compute saving), Eco Goals, and Achievement Badges.
-- **Safety Monitor**: Hardware overheat guard with custom CPU temp cutoff slider (default 40-50°C) and battery guard (<20%).
+- **Safety Monitor**: Hardware overheat guard with custom CPU temp cutoff slider (default 75°C) and battery guard (<20%).
 - **Prediction Scheduler**: Quiet hours with 4 interactive animated clock styles (Analog Neon, Digital Neon, Binary Matrix, Minimal Flat).
 - **Cloud Sync & Offline Mode**: SQLite local persistence with auto-sync to Firestore and 100% offline functionality.
 
@@ -510,7 +510,7 @@ class _ZariOfflineKnowledgeEngine {
     if (_any(q, ['safety', 'temperature', 'temp', 'overheat', 'hot', 'protect', 'threshold'])) {
       if (isRomanUrdu) {
         return '🛡️ **Safety Protocol & Overheat Guard:**\n\n'
-            'CPU temperature threshold (default 40-50°C) se barhne ya battery 20% se kam hone par pre-loading ruk jati hai taake hardware mehfooz rahe.';
+            'CPU temperature threshold (default 75°C) se barhne ya battery 20% se kam hone par pre-loading ruk jati hai taake hardware mehfooz rahe.';
       }
       return '🛡️ **Safety Protocol & Overheat Guard:**\n\n'
           'Blocks AI pre-loading if CPU temperature exceeds your configured threshold (slider 35°C–80°C) or battery drops below 20% to prevent thermal stress.';

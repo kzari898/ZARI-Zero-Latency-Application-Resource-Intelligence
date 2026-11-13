@@ -147,7 +147,9 @@ namespace ZariBackend
                 try
                 {
                     if (p.MainWindowHandle == IntPtr.Zero) continue;
-                    string? exe = p.MainModule?.FileName;
+                    // MainModule throws for elevated processes (old games run as admin);
+                    // the limited-rights query still returns their path.
+                    string? exe = ImagePath(p.Id);
                     if (string.IsNullOrEmpty(exe)) continue;
                     Learn(p.ProcessName, exe);
                     Learn(FriendlyName(p.ProcessName, p), exe);
@@ -156,6 +158,28 @@ namespace ZariBackend
                 finally { p.Dispose(); }
             }
             SaveIfDirty();
+        }
+
+        private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern bool QueryFullProcessImageName(IntPtr h, uint flags, System.Text.StringBuilder buf, ref int size);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        private static extern bool CloseHandle(IntPtr h);
+
+        /// <summary>Executable path of a process, also for elevated ones; null if unavailable.</summary>
+        internal static string? ImagePath(int pid)
+        {
+            IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (h == IntPtr.Zero) return null;
+            try
+            {
+                var sb = new System.Text.StringBuilder(1024);
+                int size = sb.Capacity;
+                return QueryFullProcessImageName(h, 0, sb, ref size) ? sb.ToString(0, size) : null;
+            }
+            finally { CloseHandle(h); }
         }
 
         /// <summary>Full path of the executable for a model label, or null if it cannot be found.</summary>

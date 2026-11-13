@@ -22,6 +22,7 @@
 		<Compile Include="..\ZariBackend\HeavyAppPrelauncher.cs" Link="Linked\HeavyAppPrelauncher.cs" />
 		<Compile Include="..\ZariBackend\LaunchBenchmark.cs" Link="Linked\LaunchBenchmark.cs" />
 		<Compile Include="..\ZariBackend\SystemProbes.cs" Link="Linked\SystemProbes.cs" />
+		<Compile Include="..\ZariBackend\ToastLauncher.cs" Link="Linked\ToastLauncher.cs" />
 		<None Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
 	</ItemGroup>
 

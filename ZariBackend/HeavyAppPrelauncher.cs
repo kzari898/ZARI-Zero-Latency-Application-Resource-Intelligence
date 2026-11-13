@@ -10,8 +10,8 @@
 //  So for JVM IDEs (AppWarmer.JvmIdeRoot) the engine can start the app in
 //  the background when it is very likely to be opened next, then minimise
 //  it without taking focus. Rules:
-//    - only with Settings → "Pre-launch heavy apps" switched on;
-//    - only for the model's own top pick at >= 85% (spec LI-2) and >= the
+//    - only with Settings → "Pre-launch heavy apps" switched on (default on);
+//    - only for a model or pinned pick at >= 85% (spec LI-2) and >= the
 //      user's notification confidence;
 //    - only with >= 6 GB free RAM and the safety guard clear;
 //    - at most one pre-launch per app per 30 minutes;
@@ -50,7 +50,8 @@ namespace ZariBackend
                                      double notifyConfidence, bool alreadyRunning, DateTime? lastAttempt, DateTime now)
         {
             if (!enabled) return "pre-launch is off in Settings";
-            if (pick.Source != PickSource.Model) return "not the model's own pick";
+            // Pinned apps qualify too (same probability rule), the verifier's second opinion does not.
+            if (pick.Source == PickSource.Verifier) return "not the model's own pick";
             if (exe == null || !isJvmIde) return "not a heavy (JVM) app";
             double need = Math.Max(MinProbability, notifyConfidence);
             if (pick.Probability < need) return $"{pick.Probability:P0} < {need:P0}";

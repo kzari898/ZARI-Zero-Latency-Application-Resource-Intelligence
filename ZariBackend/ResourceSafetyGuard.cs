@@ -54,12 +54,11 @@ namespace ZariBackend
         // ── Public API ───────────────────────────────────────────
 
         // Spec FR6.1 / LI-1: no preloading below 20% battery.
-        // Temperature: the spec's 40 °C was raised to 50 °C (user decision, 2026-11-12).
+        // Temperature: spec 40 °C -> 50 °C (2026-11-12) -> 75 °C (user decision, 2026-11-13),
+        // because this PC's CPU reads 44-70 °C in normal use and 50 °C blocked preloading.
         // Both are user settings (Safety Monitor screen), pushed via zari_settings.json.
-        // Note: this PC's CPU sensor reads 44-70 °C in normal use (>= 50 °C in 99% of
-        // the last 3 days), so a 50 °C limit blocks preloading most of the time.
         public const double DefaultMinBatteryPercent = 20.0;
-        public const double DefaultMaxCpuTemperatureC = 50.0;
+        public const double DefaultMaxCpuTemperatureC = 75.0;
         public double MinBatteryPercent { get; set; } = DefaultMinBatteryPercent;
         public double MaxCpuTemperatureC { get; set; } = DefaultMaxCpuTemperatureC;
 
@@ -144,16 +143,6 @@ namespace ZariBackend
               : _lastSnapshot!.MemoryUsagePercent >= MaxRamPercent ? $"RAM {_lastSnapshot.MemoryUsagePercent:F0}% used"
               : null;
             return LastBlockReason == null;
-        }
-
-        /// <summary>Logs a warning and sets a brief cooldown if system is unsafe.</summary>
-        public void BlockIfUnsafe()
-        {
-            if (_lastSnapshot is null) GetSystemResources();
-
-            Console.WriteLine($"[SafetyGuard] 🛡️ BLOCKED – {_lastSnapshot}");
-            Console.WriteLine("[SafetyGuard] Cooling down for 30 s before retrying…");
-            Thread.Sleep(30_000);
         }
 
         // ── Private helpers ──────────────────────────────────────

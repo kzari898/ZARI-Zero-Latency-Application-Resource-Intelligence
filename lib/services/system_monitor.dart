@@ -46,7 +46,7 @@ class SafetyState {
     this.currentTemp,
     this.currentBattery,
     this.isPluggedIn,
-    this.tempThreshold = 50.0,
+    this.tempThreshold = SafetySettings.defaultTempC,
     this.batteryThreshold = 20.0,
   });
 
@@ -238,8 +238,8 @@ class SystemMonitorNotifier extends Notifier<SystemMonitorState> {
       }
     }
 
-    // Read dynamic thresholds (default 50 °C; the spec's 40 °C was raised to 50 °C)
-    double maxTemp   = 50.0;
+    // Read dynamic thresholds (default 75 °C; the spec's 40 °C was raised to 75 °C)
+    double maxTemp   = SafetySettings.defaultTempC;
     double minBatt   = 20.0;
     try {
       final settings = ref.read(safetySettingsProvider).value;

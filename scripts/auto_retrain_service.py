@@ -5,9 +5,9 @@ Non-interactive, headless. Called by BackgroundDataCollector.cs or Windows Sched
 
 DATA SOURCES merged before training:
   1. SQLite  -> ContextSnapshots table (JSON array ForegroundApps)   [personal, ~4K rows]
-               Path: %%OneDrive%%/Documents/ZARI_Data/zari.db
+               Path: <Documents>/ZARI_Data/zari.db  (real Documents folder, OneDrive or not)
   2. CSVs    -> Multi-user databases folder (pipe-separated)
-               Path: --db-dir arg  (default: %%OneDrive%%/Desktop/databases/)
+               Path: --db-dir arg  (default: <Desktop>/databases/)
   3. CSV     -> Personal fallback context_snapshots.csv
 
 OPTIMIZATION PIPELINE (runs before every training):
@@ -67,12 +67,29 @@ log = logging.getLogger('zari_retrain')
 # Paths
 # --------------------------------------------------------------------------
 USERPROFILE = Path(os.environ.get('USERPROFILE', os.path.expanduser('~')))
-ONEDRIVE    = Path(os.environ.get('OneDrive', USERPROFILE / 'OneDrive'))
 
-PERSONAL_DB      = ONEDRIVE / 'Documents' / 'ZARI_Data' / 'zari.db'
-PERSONAL_CSV     = ONEDRIVE / 'Documents' / 'ZARI_Data' / 'context_snapshots.csv'
-STATUS_JSON_PATH = ONEDRIVE / 'Documents' / 'ZARI_Data' / 'training_status.json'
-DEFAULT_DB_DIR   = ONEDRIVE / 'Desktop' / 'databases'
+
+def _shell_folder(csidl: int, name: str) -> Path:
+    """The real Documents/Desktop folder, like the engine's Environment.SpecialFolder
+    (follows OneDrive or any other redirection; PCs without OneDrive work too)."""
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, csidl, None, 0, buf) == 0 and buf.value:
+            return Path(buf.value)
+    except Exception:
+        pass
+    return USERPROFILE / name
+
+
+DOCUMENTS = _shell_folder(0x05, 'Documents')   # CSIDL_PERSONAL
+DESKTOP   = _shell_folder(0x10, 'Desktop')     # CSIDL_DESKTOPDIRECTORY
+ZARI_DATA = DOCUMENTS / 'ZARI_Data'
+
+PERSONAL_DB      = ZARI_DATA / 'zari.db'
+PERSONAL_CSV     = ZARI_DATA / 'context_snapshots.csv'
+STATUS_JSON_PATH = ZARI_DATA / 'training_status.json'
+DEFAULT_DB_DIR   = DESKTOP / 'databases'
 
 SCRIPT_DIR   = Path(__file__).parent
 PROJECT_ROOT = SCRIPT_DIR.parent
@@ -357,7 +374,7 @@ def deduplicate(df: pd.DataFrame) -> pd.DataFrame:
 # PHASE 5-6 - LABELS
 # ==========================================================================
 
-INSTALLED_APPS_JSON = ONEDRIVE / 'Documents' / 'ZARI_Data' / 'installed_apps.json'
+INSTALLED_APPS_JSON = ZARI_DATA / 'installed_apps.json'
 
 
 def load_uninstalled_labels(path: Path = None) -> set:
@@ -810,7 +827,7 @@ def export_model(km, clf_ref, df_ref, idx2label_ref, idx2label, n_classes, rows,
     if sync:
         sync_targets = [
             PROJECT_ROOT / 'assets' / 'models',
-            ONEDRIVE / 'Documents' / 'ZARI_Data' / 'models',
+            ZARI_DATA / 'models',
             Path('C:/ZARI/models'),
         ]
         import shutil

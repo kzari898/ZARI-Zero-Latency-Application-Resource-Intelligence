@@ -25,6 +25,10 @@ try
 // Without --token, the ZARI_ID_TOKEN env var is used.
 if (args.Length > 0)
 {
+    // --open zari:open?apps=edge,whatsapp : a tap on a "pre-warmed" toast (see ToastLauncher).
+    if (args[0] == "--open" && args.Length > 1)
+        Environment.Exit(ToastLauncher.Open(args[1]) > 0 ? 0 : 1);
+
     int tokenIdx = Array.IndexOf(args, "--token");
     string? cliToken = tokenIdx >= 0 && tokenIdx + 1 < args.Length ? args[tokenIdx + 1] : null;
 
@@ -136,6 +140,9 @@ if (!firstInstance)
     return;
 }
 
+// Toast buttons open apps through zari: links handled by this exe.
+if (Environment.ProcessPath is { } enginePath) ToastLauncher.Register(enginePath);
+
 // ── Safe Console Wrappers ──────────────────────────────────────
 void SafeClear() { try { Console.Clear(); } catch { } }
 void SafeColor(ConsoleColor c) { try { Console.ForegroundColor = c; } catch { } }
@@ -208,7 +215,7 @@ string logPath = Path.Combine(AppContext.BaseDirectory, "zariengine.log");
 string heartbeatPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ZARI_Data", ".heartbeat");
 LogLine($"--- SESSION STARTED: {DateTime.Now:yyyy-MM-dd HH:mm:ss} ---");
 
-Console.WriteLine($"[ZARI] DB  : {Path.Combine(AppContext.BaseDirectory, "zari.db")}");
+Console.WriteLine($"[ZARI] DB  : {Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ZARI_Data", "zari.db")}");   // same as ZariContext
 Console.WriteLine($"[ZARI] Log : {logPath}");
 Console.WriteLine();
 
@@ -457,14 +464,11 @@ _ = Task.Run(async () =>
             try { hitRate = await localData.GetHitRate(); } catch { }
         }
 
-        if (ctx.RunningApps.Count == 0)
-        {
-            engineStatus.Blocked = "no user apps open";
-            continue;
-        }
+        // Predictions run even with no app open (e.g. a fresh desktop after boot):
+        // that is exactly when the first app is about to be opened.
 
         // ── Snapshot of open apps for training, once a minute ─
-        if (now - lastSnapshotAt > TimeSpan.FromMinutes(1))
+        if (ctx.RunningApps.Count > 0 && now - lastSnapshotAt > TimeSpan.FromMinutes(1))
         {
             lastSnapshotAt = now;
             using var snapDb = new ZariContext();
@@ -543,7 +547,12 @@ _ = Task.Run(async () =>
         else if (!prefs.PreloadEnabled)
             engineStatus.Blocked = "preloading turned off in Settings";
         else if (plan.Picks.Count > 0)
-            engineStatus.Warm = await action.ExecutePreloads(plan, prefs.NotifyConfidence, cts.Token, prefs.PrelaunchHeavyApps);
+        {
+            static string Name(ModelKind k) => k switch { ModelKind.Forest => "Random Forest", ModelKind.Network => "DNN", _ => k.ToString() };
+            engineStatus.Warm = await action.ExecutePreloads(plan, prefs.NotifyConfidence, cts.Token, prefs.PrelaunchHeavyApps,
+                                                             prefs.PredictionNotifications, Name(primary.Model),
+                                                             verifier != null ? Name(verifier.Model) : null);
+        }
 
         // ── Module 10: Energy accounting ─────────────────────
         if (isGreen) energy.CalculateEnergySavings(interval.TotalHours);

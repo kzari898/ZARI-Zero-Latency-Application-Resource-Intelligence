@@ -30,9 +30,47 @@ class DatabaseHelper {
   }
 
   // ── Initialise ──────────────────────────────────────────────
+  /// Fixed per-user location of the database. sqflite_ffi's default
+  /// (getDatabasesPath) is `<working dir>\.dart_tool\sqflite_common_ffi\databases`:
+  /// `flutter clean` deletes it, and a release exe started from another folder
+  /// gets a different, empty database.
+  static Future<String> databaseFile() async {
+    final appData = Platform.isWindows ? Platform.environment['APPDATA'] : null;
+    if (appData == null) return join(await getDatabasesPath(), _dbName);
+    final dir = Directory(join(appData, 'ZARI'));
+    await dir.create(recursive: true);
+    return join(dir.path, _dbName);
+  }
+
+  /// One-time copy of the old database (with its WAL/SHM files, which hold
+  /// changes not yet written to the main file). The old file is left in place.
+  /// Returns true when a copy was made.
+  @visibleForTesting
+  static Future<bool> migrateLegacyDb(String from, String to) async {
+    if (from == to || await File(to).exists() || !await File(from).exists()) return false;
+    try {
+      // Main file last: its presence marks a finished copy.
+      for (final suffix in ['-wal', '-shm', '']) {
+        final src = File('$from$suffix');
+        if (await src.exists()) await src.copy('$to$suffix');
+      }
+    } catch (_) {
+      for (final suffix in ['', '-wal', '-shm']) {
+        try { await File('$to$suffix').delete(); } catch (_) {}
+      }
+      rethrow;   // next start retries
+    }
+    debugPrint('[SQLite] Moved database: $from -> $to');
+    return true;
+  }
+
   Future<Database> _initDb() async {
-    final dbPath = await getDatabasesPath();
-    final path   = join(dbPath, _dbName);
+    final path = await databaseFile();
+    try {
+      await migrateLegacyDb(join(await getDatabasesPath(), _dbName), path);
+    } catch (e) {
+      debugPrint('[SQLite] Could not copy the old database: $e');   // starts fresh, old file untouched
+    }
 
     return openDatabase(
       path,

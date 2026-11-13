@@ -83,7 +83,9 @@ void main() {
   });
 
   test('settings sent to the engine include triggers and gaming switches', () {
-    final j = AppPrefsNotifier.backendSettingsJson(const AppPrefs(triggerUnlock: false, gamingKeepScreenOn: false));
+    final j = AppPrefsNotifier.backendSettingsJson(const AppPrefs(triggerUnlock: false, gamingKeepScreenOn: false, predictionNotifications: false));
+    expect(j['prediction_notifications'], false);   // engine toasts obey the Settings switch
+    expect(j['prelaunch_heavy_apps'], true);        // default on
     expect(j['trigger_unlock'], false);
     expect(j['trigger_boot'], true);
     expect(j['gaming_keep_screen_on'], false);

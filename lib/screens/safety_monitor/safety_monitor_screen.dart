@@ -343,7 +343,7 @@ class _ThresholdSettingsCardState extends State<_ThresholdSettingsCard> {
               const Spacer(),
               TextButton.icon(
                 onPressed: () {
-                  setState(() => _tempValue = 50.0);
+                  setState(() => _tempValue = SafetySettings.defaultTempC);
                   widget.onReset();
                 },
                 icon: const Icon(Icons.restart_alt_rounded, size: 14),

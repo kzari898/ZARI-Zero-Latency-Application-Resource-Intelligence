@@ -134,7 +134,8 @@ public class HeavyAppPrelauncherTests
         Assert.Equal("pre-launched recently",
             HeavyAppPrelauncher.WhyNot(true, Studio, "x.exe", true, Ram, 0.85, false, Now.AddMinutes(-10), Now));
         Assert.Equal("not the model's own pick",
-            HeavyAppPrelauncher.WhyNot(true, Studio with { Source = PickSource.Pinned }, "x.exe", true, Ram, 0.85, false, null, Now));
+            HeavyAppPrelauncher.WhyNot(true, Studio with { Source = PickSource.Verifier }, "x.exe", true, Ram, 0.85, false, null, Now));
+        Assert.Null(HeavyAppPrelauncher.WhyNot(true, Studio with { Source = PickSource.Pinned }, "x.exe", true, Ram, 0.85, false, null, Now));
     }
 
     [Fact]

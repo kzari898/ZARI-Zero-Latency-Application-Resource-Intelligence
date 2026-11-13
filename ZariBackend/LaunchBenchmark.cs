@@ -57,14 +57,7 @@ namespace ZariBackend
             var before = new HashSet<IntPtr>(VisibleWindows(exe));
             DateTime started = DateTime.Now;
             var sw = Stopwatch.StartNew();
-            try
-            {
-                // Store apps (C:\Program Files\WindowsApps\...) cannot be started by path; use their app ID.
-                var psi = StoreAppId(exe) is { } aumid
-                    ? new ProcessStartInfo("explorer.exe", $"shell:AppsFolder\\{aumid}") { UseShellExecute = true }
-                    : new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! };
-                Process.Start(psi)?.Dispose();
-            }
+            try { StartApp(exe); }
             catch (Exception ex) { return new(label, exe, warmMs, null, $"launch failed: {ex.Message}"); }
 
             double? firstWindow = null, ready = null;
@@ -99,6 +92,15 @@ namespace ZariBackend
 
             return new(label, exe, warmMs, firstWindow, firstWindow == null ? $"no window within {timeout.TotalSeconds:F0} s" : null,
                        ready, seen);
+        }
+
+        /// <summary>Starts an app the way the Start menu does. Store apps (WindowsApps) cannot be started by path; their app ID is used.</summary>
+        public static void StartApp(string exe)
+        {
+            var psi = StoreAppId(exe) is { } aumid
+                ? new ProcessStartInfo("explorer.exe", $"shell:AppsFolder\\{aumid}") { UseShellExecute = true }
+                : new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! };
+            Process.Start(psi)?.Dispose();
         }
 
         private static void Save(List<LaunchResult> results)

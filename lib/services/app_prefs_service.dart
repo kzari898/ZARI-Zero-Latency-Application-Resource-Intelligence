@@ -11,7 +11,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite/sqflite.dart';
 import 'app_name_matcher.dart';
+import 'safety_settings_service.dart';
 import 'sqlite_service.dart';
+import 'zari_data_dir.dart';
 
 
 // ── SQLite Setting Keys ──────────────────────────────────────
@@ -88,7 +90,7 @@ class AppPrefs {
   final double minConfidence;       // 0.50 – 0.95
   final bool   appPreloadingEnabled;
   final int    maxPreloadApps;      // 1 – 5
-  final bool   prelaunchHeavyApps;  // opt-in: start Android Studio etc. early
+  final bool   prelaunchHeavyApps;  // start Android Studio etc. early (default on)
   // Context triggers (FR3.1) and gaming-mode switches (FR7.2)
   final bool   triggerBoot;
   final bool   triggerUnlock;
@@ -137,7 +139,7 @@ class AppPrefs {
     this.minConfidence           = 0.85,
     this.appPreloadingEnabled    = true,
     this.maxPreloadApps          = 3,
-    this.prelaunchHeavyApps      = false,
+    this.prelaunchHeavyApps      = true,
     this.triggerBoot = true,
     this.triggerUnlock = true,
     this.triggerAudio = true,
@@ -380,12 +382,8 @@ final inferenceHistoryProvider =
 
   // ── Fallback: Bridge directly to the C# Backend's shared zari.db ──
   if (Platform.isWindows) {
-    final userProfile = Platform.environment['USERPROFILE'];
-    final candidates = [
-      if (userProfile != null) '$userProfile\\OneDrive\\Documents\\ZARI_Data\\zari.db',
-      if (userProfile != null) '$userProfile\\Documents\\ZARI_Data\\zari.db',
-      'C:\\ZARI\\zari.db',
-    ];
+    // The engine's DB is Documents\ZARI_Data\zari.db (C:\ZARI\zari.db is an old, unused copy).
+    final candidates = [(await zariDataFile('zari.db')).path];
 
     for (final path in candidates) {
       final file = File(path);
@@ -458,12 +456,7 @@ final liveHitRateProvider = FutureProvider.autoDispose<LiveHitRate>((ref) async 
       '${since.month.toString().padLeft(2, '0')}-${since.day.toString().padLeft(2, '0')} '
       '${since.hour.toString().padLeft(2, '0')}:${since.minute.toString().padLeft(2, '0')}:00';
 
-  final userProfile = Platform.environment['USERPROFILE'];
-  final candidates = [
-    if (userProfile != null) '$userProfile\\OneDrive\\Documents\\ZARI_Data\\zari.db',
-    if (userProfile != null) '$userProfile\\Documents\\ZARI_Data\\zari.db',
-    'C:\\ZARI\\zari.db',
-  ];
+  final candidates = [(await zariDataFile('zari.db')).path];
   for (final path in candidates) {
     if (!File(path).existsSync()) continue;
     Database? db;
@@ -507,8 +500,8 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
 
   /// Writes the settings the background engine (ZariBackend) uses to
   /// Documents\ZARI_Data\zari_settings.json – it reloads the file when it
-  /// changes. Written to every ZARI_Data folder that exists (OneDrive-
-  /// redirected and local Documents), via temp file + rename.
+  /// changes. Written to the real Documents folder (zariDataDir), via temp
+  /// file + rename.
   static AppPrefs? _lastPublished;
 
   /// Re-sends the settings after a change outside AppPrefs (safety thresholds,
@@ -526,7 +519,7 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
       final db = DatabaseHelper.instance;
       final temp = double.tryParse(await db.getSetting('safety_temp_threshold') ?? '');
       final batt = double.tryParse(await db.getSetting('safety_battery_threshold') ?? '');
-      extra['temp_threshold_c'] = temp ?? 50.0;
+      extra['temp_threshold_c'] = temp ?? SafetySettings.defaultTempC;
       extra['battery_threshold_pct'] = batt ?? 20.0;
       extra['green_mode'] = (await db.getSetting('green_mode')) == 'true';
       extra['schedules'] = [
@@ -542,20 +535,15 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
       debugPrint('[AppPrefs] Could not read safety / green / schedule settings: $e');
     }
     final json = jsonEncode({...backendSettingsJson(p), ...extra});
-    final userProfile = Platform.environment['USERPROFILE'];
-    if (userProfile == null) return;
-    for (final dir in {
-      '$userProfile\\OneDrive\\Documents\\ZARI_Data',
-      '$userProfile\\Documents\\ZARI_Data',
-    }) {
-      try {
-        if (!await Directory(dir).exists()) continue;
-        final tmp = File('$dir\\zari_settings.json.tmp');
-        await tmp.writeAsString(json, flush: true);
-        await tmp.rename('$dir\\zari_settings.json');
-      } catch (e) {
-        debugPrint('[AppPrefs] Could not publish backend settings to $dir: $e');
-      }
+    try {
+      // The folder the engine reads (created if the engine has not run yet).
+      final dir = await zariDataDir();
+      await dir.create(recursive: true);
+      final tmp = File('${dir.path}\\zari_settings.json.tmp');
+      await tmp.writeAsString(json, flush: true);
+      await tmp.rename('${dir.path}\\zari_settings.json');
+    } catch (e) {
+      debugPrint('[AppPrefs] Could not publish backend settings: $e');
     }
   }
 
@@ -567,6 +555,7 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
         'prediction_engine_enabled': p.predictionEngineEnabled,
         'min_confidence': p.minConfidence,
         'prelaunch_heavy_apps': p.prelaunchHeavyApps,
+        'prediction_notifications': p.predictionNotifications,
         'trigger_boot': p.triggerBoot,
         'trigger_unlock': p.triggerUnlock,
         'trigger_audio': p.triggerAudio,
@@ -648,12 +637,7 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
     String?   split;
 
     if (Platform.isWindows) {
-      final userProfile = Platform.environment['USERPROFILE'] ?? '';
-      final statusCandidates = [
-        '$userProfile\\OneDrive\\Documents\\ZARI_Data\\training_status.json',
-        '$userProfile\\Documents\\ZARI_Data\\training_status.json',
-        'C:\\ZARI\\training_status.json',
-      ];
+      final statusCandidates = [(await zariDataFile('training_status.json')).path];
       for (final p in statusCandidates) {
         final f = File(p);
         if (f.existsSync()) {
@@ -741,7 +725,7 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
       minConfidence:           minConfStr != null ? (double.tryParse(minConfStr) ?? 0.85) : 0.85,
       appPreloadingEnabled:    appPreStr != null ? appPreStr == 'true' : true,
       maxPreloadApps:          maxPreStr != null ? (int.tryParse(maxPreStr) ?? 3) : 3,
-      prelaunchHeavyApps:      prelaunchStr == 'true',
+      prelaunchHeavyApps:      prelaunchStr != 'false',   // default on (2026-11-13)
       triggerBoot: triggerBootStr != 'false',
       triggerUnlock: triggerUnlockStr != 'false',
       triggerAudio: triggerAudioStr != 'false',
@@ -1026,12 +1010,7 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
   /// the new accuracy, dataset size, and timestamp into SQLite + state.
   Future<void> refreshModelInfo() async {
     try {
-      final userProfile = Platform.environment['USERPROFILE'] ?? '';
-      final candidates = [
-        '$userProfile\\OneDrive\\Documents\\ZARI_Data\\training_status.json',
-        '$userProfile\\Documents\\ZARI_Data\\training_status.json',
-        'C:\\ZARI\\training_status.json',
-      ];
+      final candidates = [(await zariDataFile('training_status.json')).path];
       for (final path in candidates) {
         final f = File(path);
         if (await f.exists()) {

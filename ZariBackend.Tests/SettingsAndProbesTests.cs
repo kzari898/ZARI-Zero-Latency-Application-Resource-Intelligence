@@ -27,7 +27,7 @@ public class SettingsAndProbesTests
     public void Defaults_when_flutter_has_not_written_them()
     {
         var s = PreloadSettings.Parse("{}");
-        Assert.Equal(50, s.TempThresholdC);          // spec 40 °C raised to 50 °C
+        Assert.Equal(75, s.TempThresholdC);          // spec 40 °C raised to 75 °C
         Assert.Equal(20, s.BatteryThresholdPct);
         Assert.Null(s.GreenMode);                    // engine keeps its own value
         Assert.Null(s.Schedules);                    // engine keeps its own table

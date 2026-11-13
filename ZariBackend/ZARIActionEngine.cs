@@ -168,7 +168,8 @@ namespace ZariBackend
         /// schedule and safety guards. Returns the warm results.
         /// </summary>
         public async Task<List<WarmResult>> ExecutePreloads(PreloadPlan plan, double notifyConfidence, CancellationToken ct = default,
-                                                            bool prelaunchHeavyApps = false)
+                                                            bool prelaunchHeavyApps = false, bool notificationsOn = true,
+                                                            string model = "Forest", string? verifier = null)
         {
             var results = new List<WarmResult>();
             if (plan.Picks.Count == 0) return results;
@@ -189,8 +190,8 @@ namespace ZariBackend
                 if (ct.IsCancellationRequested) break;
                 if (!_safety.IsSafeToExecute())
                 {
-                    Console.WriteLine($"[ActionEngine] 🛡️ System load too high – preload of '{pick.App}' cancelled.");
-                    _safety.BlockIfUnsafe();
+                    // No sleep here: the main loop retries next tick (a 30 s sleep froze outcome scoring).
+                    Console.WriteLine($"[ActionEngine] 🛡️ {_safety.LastBlockReason} – preload of '{pick.App}' cancelled.");
                     break;
                 }
                 var r = await ExecutePreload(pick.App, ct);
@@ -204,14 +205,48 @@ namespace ZariBackend
                     if (line != null) Console.WriteLine(line);
                 }
 
-                if (r.Warmed && pick.Probability >= notifyConfidence &&
-                    (!_notified.TryGetValue(pick.App, out var t) || DateTime.UtcNow - t > TimeSpan.FromMinutes(30)))
-                {
-                    _notified[pick.App] = DateTime.UtcNow;
-                    ShowToastNotification("Z.A.R.I. Intelligence", $"⚡ {pick.App} is ready for an instant launch.");
-                }
             }
+            NotifyReady(plan, results, notifyConfidence, notificationsOn, model, verifier);
             return results;
+        }
+
+        /// <summary>
+        /// One toast for the whole plan, when at least one app was freshly warmed at
+        /// >= the user's confidence and was not announced in the last 30 minutes.
+        /// The toast lists every ready app (freshly warmed or already warm).
+        /// </summary>
+        private void NotifyReady(PreloadPlan plan, List<WarmResult> results, double notifyConfidence,
+                                 bool notificationsOn, string model, string? verifier)
+        {
+            if (!notificationsOn || _gamingState.NotificationsSnoozed) return;
+            var now = DateTime.UtcNow;
+            bool trigger = plan.Picks.Any(p => p.Probability >= notifyConfidence &&
+                results.Any(r => r.App == AppName.Normalize(p.App) && r.Warmed) &&
+                (!_notified.TryGetValue(AppName.Normalize(p.App), out var t) || now - t > TimeSpan.FromMinutes(30)));
+            if (!trigger) return;
+
+            var ready = new List<ToastApp>();
+            var offers = new List<(string, string)>();
+            foreach (var p in plan.Picks)
+            {
+                string app = AppName.Normalize(p.App);
+                var r = results.FirstOrDefault(x => x.App == app);
+                if (r?.Exe == null || !(r.Warmed || r.Skipped == "already warm")) continue;
+                double mb = (_warmed.TryGetValue(app, out var w) ? w.Bytes : r.Bytes) / 1048576.0;
+                ready.Add(new ToastApp(app, p.Probability, mb));
+                offers.Add((app, r.Exe));
+                _notified[app] = now;
+            }
+            if (ready.Count == 0) return;
+            Task.Run(() =>
+            {
+                try
+                {
+                    ToastLauncher.RememberOffers(offers);
+                    ToastLauncher.Show(ToastLauncher.BuildXml(ready, model, verifier, plan.Agreed));
+                }
+                catch (Exception ex) { Console.WriteLine($"[ActionEngine] Toast notification warning: {ex.Message}"); }
+            });
         }
 
         /// <summary>Preloads one app: find its executable, warm its files into the OS cache.</summary>
@@ -223,45 +258,6 @@ namespace ZariBackend
             if (r.Warmed || !_warmed.ContainsKey(app)) _warmed[app] = r;
             if (r.Warmed) { RollDay(); _warmedBytesToday += r.Bytes; }
             return r;
-        }
-
-        /// <summary>
-        /// Fires a native Windows Toast notification alerting user that the predicted app has been preloaded.
-        /// Respects Gaming Mode notification suppression.
-        /// </summary>
-        private void ShowToastNotification(string title, string message)
-        {
-            if (_gamingState.NotificationsSnoozed) return;
-
-            Task.Run(() =>
-            {
-                try
-                {
-                    string cleanTitle = title.Replace("'", "''");
-                    string cleanMsg = message.Replace("'", "''");
-                    string script = "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; " +
-                                    "$template = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02); " +
-                                    "$textNodes = $template.GetElementsByTagName('text'); " +
-                                    $"$textNodes.Item(0).AppendChild($template.CreateTextNode('{cleanTitle}')) | Out-Null; " +
-                                    $"$textNodes.Item(1).AppendChild($template.CreateTextNode('{cleanMsg}')) | Out-Null; " +
-                                    "$notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Z.A.R.I.'); " +
-                                    "$notification = [Windows.UI.Notifications.ToastNotification]::new($template); " +
-                                    "$notifier.Show($notification);";
-
-                    var psi = new ProcessStartInfo
-                    {
-                        FileName = "powershell.exe",
-                        Arguments = $"-NoProfile -WindowStyle Hidden -Command \"{script}\"",
-                        CreateNoWindow = true,
-                        UseShellExecute = false
-                    };
-                    using var proc = Process.Start(psi);
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"[ActionEngine] Toast notification warning: {ex.Message}");
-                }
-            });
         }
 
         // ── Gaming Detection & Game Booster API (FE-3, FE-4) ──────

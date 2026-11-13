@@ -648,7 +648,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               _SettingRow(
                 icon: Icons.notifications_active_rounded,
                 label: 'Inference Notifications',
-                subtitle: 'Display native Windows toast notification when a preload occurs',
+                subtitle: 'Windows toast when apps are pre-warmed (background engine too). Tap opens the app; '
+                    'with 2+ apps it offers "Open all" or one app by name.',
                 value: prefs.predictionNotifications,
                 onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(predictionNotifications: v),
               ),

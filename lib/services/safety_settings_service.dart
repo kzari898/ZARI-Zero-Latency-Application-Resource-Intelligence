@@ -10,11 +10,13 @@ import 'sqlite_service.dart';
 
 // ── Model ─────────────────────────────────────────────────────
 class SafetySettings {
-  final double tempThresholdC;    // default 50 (spec said 40; raised to 50)
+  static const double defaultTempC = 75.0; // spec said 40; raised to 75 (2026-11-13)
+
+  final double tempThresholdC;
   final double batteryThresholdPct; // default 20
 
   const SafetySettings({
-    this.tempThresholdC = 50.0,
+    this.tempThresholdC = defaultTempC,
     this.batteryThresholdPct = 20.0,
   });
 
@@ -39,7 +41,7 @@ class SafetySettingsNotifier extends AsyncNotifier<SafetySettings> {
     final batteryStr = await db.getSetting(_keyBattery);
 
     return SafetySettings(
-      tempThresholdC:       tempStr    != null ? double.tryParse(tempStr)    ?? 50.0 : 50.0,
+      tempThresholdC:       double.tryParse(tempStr ?? '') ?? SafetySettings.defaultTempC,
       batteryThresholdPct:  batteryStr != null ? double.tryParse(batteryStr) ?? 20.0 : 20.0,
     );
   }
@@ -59,7 +61,7 @@ class SafetySettingsNotifier extends AsyncNotifier<SafetySettings> {
   }
 
   Future<void> resetToDefaults() async {
-    await DatabaseHelper.instance.setSetting(_keyTemp, '50.0');
+    await DatabaseHelper.instance.setSetting(_keyTemp, SafetySettings.defaultTempC.toString());
     await DatabaseHelper.instance.setSetting(_keyBattery, '20.0');
     state = const AsyncData(SafetySettings());
   }

@@ -127,14 +127,16 @@ namespace ZariBackend
         [JsonPropertyName("app_preload_enabled")]       public bool PreloadEnabled { get; set; } = true;
         [JsonPropertyName("prediction_engine_enabled")] public bool PredictionEnabled { get; set; } = true;
         [JsonPropertyName("min_confidence")]            public double NotifyConfidence { get; set; } = 0.85;
-        /// <summary>Opt-in: start Java IDEs (Android Studio...) in the background when >= 85% likely.</summary>
-        [JsonPropertyName("prelaunch_heavy_apps")]      public bool PrelaunchHeavyApps { get; set; }
+        /// <summary>Start Java IDEs (Android Studio...) minimised in the background when >= 85% likely (on by default).</summary>
+        [JsonPropertyName("prelaunch_heavy_apps")]      public bool PrelaunchHeavyApps { get; set; } = true;
+        /// <summary>Settings → "Prediction notifications": the engine's "pre-warmed" toasts.</summary>
+        [JsonPropertyName("prediction_notifications")]  public bool PredictionNotifications { get; set; } = true;
         [JsonPropertyName("pinned_apps")]               public List<string> PinnedApps { get; set; } = new();
         [JsonPropertyName("blacklisted_apps")]          public List<string> BlacklistedApps { get; set; } = new();
 
         // ── Safety (Settings → Safety Monitor) ──
         /// <summary>Preloading stops at or above this CPU temperature (°C).</summary>
-        [JsonPropertyName("temp_threshold_c")]          public double TempThresholdC { get; set; } = 50.0;
+        [JsonPropertyName("temp_threshold_c")]          public double TempThresholdC { get; set; } = 75.0;   // = ResourceSafetyGuard default
         [JsonPropertyName("battery_threshold_pct")]     public double BatteryThresholdPct { get; set; } = 20.0;
 
         // ── Green Mode (null = not published, use the engine's own setting) ──

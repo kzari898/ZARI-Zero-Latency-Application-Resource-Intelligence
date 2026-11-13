@@ -22,6 +22,7 @@ import '../../services/firebase_service.dart';
 import '../../services/app_prefs_service.dart';
 import '../../services/action_engine_service.dart';
 import '../../services/installed_apps_service.dart';
+import '../../services/engine_status_service.dart';
 import '../../widgets/glass_card.dart';
 
 /// ── Prediction state provider ────────────────────────────────
@@ -455,11 +456,13 @@ class _FeatureInferenceScreenState
       duration: const Duration(milliseconds: 500),
     )..forward();
 
-    // Automatically run initial inference as soon as the screen loads
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        final liveSnap = _buildSnapshot();
-        ref.read(predictionProvider.notifier).runInference(liveSnap);
+    // Predictions are automatic: the background engine predicts every 3 s,
+    // whether this app is open or not, and the screen shows its result live.
+    // The in-app model runs only as a fallback when the engine is not running.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final engine = await EngineStatusService.read();
+      if (mounted && !(engine?.isLive ?? false)) {
+        ref.read(predictionProvider.notifier).runInference(_buildSnapshot());
       }
     });
   }
@@ -495,7 +498,19 @@ class _FeatureInferenceScreenState
     final predState = ref.watch(predictionProvider);
     final theme     = Theme.of(context);
 
-    final shouldPreload = predState.prediction?.shouldPreload ?? false;
+    // Live engine prediction (refreshed every 3 s) wins over the in-app fallback.
+    final engine = ref.watch(engineStatusProvider).value;
+    final InferencePrediction? prediction = engine != null && engine.isLive && engine.predictedApp != null
+        ? InferencePrediction(
+            predictedAppName: engine.predictedApp!,
+            confidenceScore: engine.confidence ?? 0,
+            shouldPreload: engine.preloads.isNotEmpty,
+            topK: [for (final t in engine.top) AppProbability(appName: t.$1, probability: t.$2)],
+            predictedAt: engine.updatedAt,
+          )
+        : predState.prediction;
+
+    final shouldPreload = prediction?.shouldPreload ?? false;
     final liveSnap = _buildSnapshot();
 
     return ConnectivityGuard(
@@ -520,15 +535,7 @@ class _FeatureInferenceScreenState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _InferenceHeader(
-                  theme: theme,
-                  shouldPreload: shouldPreload,
-                  onRun: predState.isRunning
-                      ? null
-                      : () => ref
-                      .read(predictionProvider.notifier)
-                      .runInference(liveSnap),
-                ),
+                _InferenceHeader(theme: theme, shouldPreload: shouldPreload),
                 const SizedBox(height: 32),
                 Expanded(
                   child: Row(
@@ -547,14 +554,12 @@ class _FeatureInferenceScreenState
                       const SizedBox(width: 20),
                       Expanded(
                         flex: 3,
-                        child: predState.isRunning
+                        child: prediction != null
+                            ? _PredictionResultCard(prediction: prediction)
+                            : predState.isRunning
                             ? const _LoadingCard()
                             : predState.error != null
                             ? _ErrorCard(message: predState.error!)
-                            : predState.prediction != null
-                            ? _PredictionResultCard(
-                                prediction: predState.prediction!,
-                              )
                             : const _IdlePromptCard(),
                       ),
                     ],
@@ -573,12 +578,10 @@ class _FeatureInferenceScreenState
 class _InferenceHeader extends StatelessWidget {
   final ThemeData theme;
   final bool shouldPreload;
-  final VoidCallback? onRun;
 
   const _InferenceHeader({
     required this.theme,
     required this.shouldPreload,
-    required this.onRun,
   });
 
   @override
@@ -606,11 +609,7 @@ class _InferenceHeader extends StatelessWidget {
             ),
           ],
         ),
-        ElevatedButton.icon(
-          onPressed: onRun,
-          icon: const Icon(Icons.psychology_rounded, size: 18),
-          label: const Text('RUN INFERENCE'),
-        ),
+        Text('AUTO · LIVE', style: theme.textTheme.labelSmall?.copyWith(color: GlassConstants.neonGreen)),
       ],
     );
   }
@@ -1377,7 +1376,7 @@ class _IdlePromptCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Press RUN INFERENCE to analyse the\ncurrent context and predict the next app.',
+            'Waiting for the background engine.\nPredictions run automatically every 3 seconds.',
             style: Theme.of(context).textTheme.bodyMedium,
             textAlign: TextAlign.center,
           ),
