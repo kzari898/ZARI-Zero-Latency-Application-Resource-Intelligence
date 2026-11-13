@@ -21,6 +21,7 @@ Fix the app DB living in .dart_tool, and find/fix any similar problems.
 
 ## Outcome
 Done. The app copies its DB to the new place on the next start.
+Pushed: all 2026-11-13 work committed on main as 9586d46 (secret scan clean) and pushed (83c7cf6..9586d46). PowerShell push failed (no credential prompt), Git Bash push via credential manager worked. CI not checked (gh CLI not installed).
 
 ## Follow-ups
 - Correction to the earlier answer: engine DB is Documents\ZARI_Data\zari.db, not C:\ZARI\zari.db.
