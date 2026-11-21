@@ -106,12 +106,12 @@ class ClockStyleSelector extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: isSelected
                       ? GlassConstants.neonViolet.withValues(alpha: 0.2)
-                      : (isDark ? const Color(0xFF1C1F3A) : Colors.white),
+                      : (isDark ? const Color(0xFF171B21) : Colors.white),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
                     color: isSelected
                         ? GlassConstants.neonViolet
-                        : (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak),
+                        : (isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
                     width: isSelected ? 1.5 : 1,
                   ),
                   boxShadow: isSelected
@@ -126,7 +126,7 @@ class ClockStyleSelector extends StatelessWidget {
                   size: 16,
                   color: isSelected
                       ? GlassConstants.neonViolet
-                      : (isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted),
+                      : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
                 ),
               ),
             ),
@@ -184,7 +184,7 @@ class _AnalogClockPainter extends CustomPainter {
     canvas.drawCircle(
       center, radius - 2,
       Paint()
-        ..color = const Color(0xFF0D0E1A)
+        ..color = const Color(0xFF0B0D10)
         ..style = PaintingStyle.fill,
     );
 
@@ -452,7 +452,7 @@ class _BinaryClock extends StatelessWidget {
               style: const TextStyle(
                 fontFamily: 'JetBrainsMono',
                 fontSize: 11,
-                color: Color(0xFF6B6F9A),
+                color: Color(0xFF8A929E),
                 letterSpacing: 2,
               ),
             ),
@@ -541,7 +541,7 @@ class _MinimalClock extends StatelessWidget {
                   fontFamily: 'JetBrainsMono',
                   fontSize: 48,
                   fontWeight: FontWeight.w300,
-                  color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
+                  color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
                   letterSpacing: 2,
                 ),
               ),
@@ -564,7 +564,7 @@ class _MinimalClock extends StatelessWidget {
                     style: TextStyle(
                       fontFamily: 'JetBrainsMono',
                       fontSize: 12,
-                      color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                      color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
                     ),
                   ),
                 ],
@@ -590,7 +590,7 @@ class _MinimalClock extends StatelessWidget {
               fontFamily: 'JetBrainsMono',
               fontSize: 10,
               letterSpacing: 3,
-              color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+              color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
             ),
           ),
         ],

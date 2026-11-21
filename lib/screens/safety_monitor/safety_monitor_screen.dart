@@ -156,7 +156,7 @@ class SafetyMonitorScreen extends ConsumerWidget {
                                       (safety.tempThreshold * 1.5))
                                   .clamp(0.0, 1.0),
                               minHeight: 4,
-                              backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+                              backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
                               valueColor: AlwaysStoppedAnimation<Color>(
                                 (safety.currentTemp ?? 0) > safety.tempThreshold
                                     ? GlassConstants.neonRed
@@ -215,7 +215,7 @@ class SafetyMonitorScreen extends ConsumerWidget {
                                     size: 14,
                                     color: safety.isPluggedIn!
                                         ? GlassConstants.neonGreen
-                                        : (isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted),
+                                        : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
@@ -225,7 +225,7 @@ class SafetyMonitorScreen extends ConsumerWidget {
                                     style: theme.textTheme.bodyMedium?.copyWith(
                                       color: safety.isPluggedIn!
                                           ? GlassConstants.neonGreen
-                                          : (isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted),
+                                          : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
                                     ),
                                   ),
                                 ],
@@ -240,7 +240,7 @@ class SafetyMonitorScreen extends ConsumerWidget {
                             child: LinearProgressIndicator(
                               value: (safety.currentBattery! / 100).clamp(0.0, 1.0),
                               minHeight: 4,
-                              backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+                              backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
                               valueColor: AlwaysStoppedAnimation<Color>(
                                 (safety.currentBattery ?? 100) < safety.batteryThreshold
                                     ? GlassConstants.neonRed
@@ -351,7 +351,7 @@ class _ThresholdSettingsCardState extends State<_ThresholdSettingsCard> {
                     style: TextStyle(
                         fontFamily: 'JetBrainsMono', fontSize: 10)),
                 style: TextButton.styleFrom(
-                    foregroundColor: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted),
+                    foregroundColor: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
               ),
             ],
           ),
@@ -399,7 +399,7 @@ class _ThresholdSettingsCardState extends State<_ThresholdSettingsCard> {
                         activeTrackColor: _sliderColor,
                         thumbColor: _sliderColor,
                         overlayColor: _sliderColor.withValues(alpha: 0.15),
-                        inactiveTrackColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+                        inactiveTrackColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
                         trackHeight: 4,
                       ),
                       child: Slider(
@@ -423,7 +423,7 @@ class _ThresholdSettingsCardState extends State<_ThresholdSettingsCard> {
                             style: TextStyle(
                                 fontFamily: 'JetBrainsMono',
                                 fontSize: 9,
-                                color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted)),
+                                color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted)),
                         Text('80°C',
                             style: const TextStyle(
                                 fontFamily: 'JetBrainsMono',
@@ -441,9 +441,9 @@ class _ThresholdSettingsCardState extends State<_ThresholdSettingsCard> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF14162A) : GlassConstants.violetFill,
+              color: isDark ? const Color(0xFF12151A) : GlassConstants.violetFill,
               borderRadius: GlassConstants.smallRadius,
-              border: Border.all(color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderPrimary),
+              border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderPrimary),
             ),
             child: const Row(
               children: [

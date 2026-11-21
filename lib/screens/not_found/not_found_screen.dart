@@ -15,7 +15,7 @@ class NotFoundScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      backgroundColor: const Color(0xFF06070F),
+      backgroundColor: const Color(0xFF08090B),
       body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,

@@ -255,7 +255,7 @@ class ProfileNotifier extends AsyncNotifier<UserProfile> {
     }
     return CircleAvatar(
       radius: radius,
-      backgroundColor: const Color(0xFF6C47FF),
+      backgroundColor: const Color(0xFF2B72E0),
       child: Text(
         fallback.isNotEmpty ? fallback[0].toUpperCase() : 'Z',
         style: TextStyle(

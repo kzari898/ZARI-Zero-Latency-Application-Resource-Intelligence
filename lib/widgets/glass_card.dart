@@ -66,8 +66,8 @@ class _GlassCardState extends State<GlassCard>
     final isDark  = Theme.of(context).brightness == Brightness.dark;
 
     // Default card background: white in light mode, deep card in dark mode
-    final defaultBg = isDark ? const Color(0xFF1C1F3A) : GlassConstants.cardBackground;
-    final defaultBorder = isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak;
+    final defaultBg = isDark ? const Color(0xFF12151A) : GlassConstants.cardBackground;
+    final defaultBorder = isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak;
     final defaultBorderHover = isDark
         ? (widget.borderColor ?? GlassConstants.borderPrimary).withValues(alpha: 0.6)
         : (widget.borderColor ?? GlassConstants.borderPrimary).withValues(alpha: 0.4);
@@ -89,13 +89,12 @@ class _GlassCardState extends State<GlassCard>
               width: widget.width,
               height: widget.height,
               padding: widget.padding ?? const EdgeInsets.all(20),
-              transform: Matrix4.translationValues(0, -lift * 3, 0),
+              transform: Matrix4.translationValues(0, -lift * 2, 0),
               decoration: BoxDecoration(
                 color: widget.backgroundColor ?? defaultBg,
                 borderRadius: radius,
                 border: Border.all(
                   color: _hovered ? defaultBorderHover : (widget.borderColor ?? defaultBorder),
-                  width: 1.5,
                 ),
                 boxShadow: widget.shadows ??
                     (canHover && _hovered

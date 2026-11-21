@@ -110,7 +110,7 @@ class _ChatbotScreenState extends ConsumerState<ChatbotScreen>
                     Text(
                       'Context-aware AI assistant',
                       style: theme.textTheme.bodyMedium?.copyWith(
-                        color: isDark ? const Color(0xFF9B9FCC) : GlassConstants.textMuted,
+                        color: isDark ? const Color(0xFFA3AAB5) : GlassConstants.textMuted,
                         fontSize: 12.5,
                       ),
                     ),
@@ -163,10 +163,10 @@ class _ChatbotScreenState extends ConsumerState<ChatbotScreen>
                 // Reset / Clear Chat Button
                 Container(
                   decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF1C1F3A) : Colors.white.withValues(alpha: 0.6),
+                    color: isDark ? const Color(0xFF171B21) : Colors.white.withValues(alpha: 0.6),
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderMedium,
+                      color: isDark ? const Color(0xFF262B33) : GlassConstants.borderMedium,
                     ),
                   ),
                   child: IconButton(
@@ -174,7 +174,7 @@ class _ChatbotScreenState extends ConsumerState<ChatbotScreen>
                     icon: Icon(
                       Icons.refresh_rounded,
                       size: 19,
-                      color: isDark ? const Color(0xFF9B9FCC) : GlassConstants.textMuted,
+                      color: isDark ? const Color(0xFFA3AAB5) : GlassConstants.textMuted,
                     ),
                     onPressed: () => ref.read(chatbotServiceProvider.notifier).clearHistory(),
                   ),
@@ -247,7 +247,7 @@ class _MessageBubbleState extends State<_MessageBubble> {
         ),
         duration: const Duration(seconds: 2),
         behavior: SnackBarBehavior.floating,
-        backgroundColor: const Color(0xFF1C1F3A),
+        backgroundColor: const Color(0xFF171B21),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
           side: const BorderSide(color: GlassConstants.neonCyan, width: 0.8),
@@ -303,7 +303,7 @@ class _MessageBubbleState extends State<_MessageBubble> {
                           ? null
                           : Border.all(
                               color: isDark
-                                  ? const Color(0xFF2A2D4A)
+                                  ? const Color(0xFF262B33)
                                   : GlassConstants.borderMedium,
                               width: 1,
                             ),
@@ -356,7 +356,7 @@ class _MessageBubbleState extends State<_MessageBubble> {
                         style: TextStyle(
                           fontFamily: 'JetBrainsMono',
                           fontSize: 10,
-                          color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                          color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
                         ),
                       ),
                       if (!isUser && _hovered) ...[
@@ -374,7 +374,7 @@ class _MessageBubbleState extends State<_MessageBubble> {
                                   size: 11,
                                   color: _copied
                                       ? GlassConstants.neonGreen
-                                      : (isDark ? const Color(0xFF9B9FCC) : GlassConstants.textMuted),
+                                      : (isDark ? const Color(0xFFA3AAB5) : GlassConstants.textMuted),
                                 ),
                                 const SizedBox(width: 3),
                                 Text(
@@ -384,7 +384,7 @@ class _MessageBubbleState extends State<_MessageBubble> {
                                     fontSize: 9.5,
                                     color: _copied
                                         ? GlassConstants.neonGreen
-                                        : (isDark ? const Color(0xFF9B9FCC) : GlassConstants.textMuted),
+                                        : (isDark ? const Color(0xFFA3AAB5) : GlassConstants.textMuted),
                                   ),
                                 ),
                               ],
@@ -490,7 +490,7 @@ class _ConfirmationCard extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F1122) : Colors.white.withValues(alpha: 0.8),
+        color: isDark ? const Color(0xFF0E1014) : Colors.white.withValues(alpha: 0.8),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: GlassConstants.neonCyan.withValues(alpha: 0.5), width: 1.2),
         boxShadow: [
@@ -539,7 +539,7 @@ class _ConfirmationCard extends ConsumerWidget {
                   'Cancel',
                   style: TextStyle(
                     fontFamily: 'JetBrainsMono',
-                    color: isDark ? const Color(0xFF9B9FCC) : GlassConstants.textMuted,
+                    color: isDark ? const Color(0xFFA3AAB5) : GlassConstants.textMuted,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -583,7 +583,7 @@ class _PredictionExplanationCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F1122) : Colors.white.withValues(alpha: 0.8),
+        color: isDark ? const Color(0xFF0E1014) : Colors.white.withValues(alpha: 0.8),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: GlassConstants.neonViolet.withValues(alpha: 0.5)),
       ),
@@ -654,7 +654,7 @@ class _SystemStatusCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F1122) : Colors.white.withValues(alpha: 0.8),
+        color: isDark ? const Color(0xFF0E1014) : Colors.white.withValues(alpha: 0.8),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: GlassConstants.neonCyan.withValues(alpha: 0.4)),
       ),
@@ -708,7 +708,7 @@ class _PredictionHistoryCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F1122) : Colors.white.withValues(alpha: 0.8),
+        color: isDark ? const Color(0xFF0E1014) : Colors.white.withValues(alpha: 0.8),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: GlassConstants.borderMedium),
       ),
@@ -735,7 +735,7 @@ class _PredictionHistoryCard extends StatelessWidget {
                       style: TextStyle(
                         fontFamily: 'JetBrainsMono',
                         fontSize: 11,
-                        color: isDark ? const Color(0xFF9B9FCC) : GlassConstants.textMuted,
+                        color: isDark ? const Color(0xFFA3AAB5) : GlassConstants.textMuted,
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -773,7 +773,7 @@ class _ModelStatusCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F1122) : Colors.white.withValues(alpha: 0.8),
+        color: isDark ? const Color(0xFF0E1014) : Colors.white.withValues(alpha: 0.8),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: GlassConstants.neonViolet.withValues(alpha: 0.5)),
       ),
@@ -825,7 +825,7 @@ class _ScheduleListCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0F1122) : Colors.white.withValues(alpha: 0.8),
+        color: isDark ? const Color(0xFF0E1014) : Colors.white.withValues(alpha: 0.8),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: GlassConstants.neonCyan.withValues(alpha: 0.4)),
       ),
@@ -878,10 +878,10 @@ class _MetricChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1C1F3A) : GlassConstants.violetFill,
+        color: isDark ? const Color(0xFF171B21) : GlassConstants.violetFill,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderMedium,
+          color: isDark ? const Color(0xFF262B33) : GlassConstants.borderMedium,
         ),
       ),
       child: Row(
@@ -891,7 +891,7 @@ class _MetricChip extends StatelessWidget {
             '$label: ',
             style: TextStyle(
               fontSize: 10.5,
-              color: isDark ? const Color(0xFF9B9FCC) : GlassConstants.textMuted,
+              color: isDark ? const Color(0xFFA3AAB5) : GlassConstants.textMuted,
             ),
           ),
           Text(
@@ -956,7 +956,7 @@ class _RichContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final baseColor = isUser
         ? Colors.white
-        : (isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary);
+        : (isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary);
     final lines = text.split('\n');
 
     final widgets = <Widget>[];
@@ -1052,11 +1052,11 @@ class _TableBlock extends StatelessWidget {
     final accent = isUser ? Colors.white : GlassConstants.neonCyan;
     final borderC = isUser
         ? Colors.white.withValues(alpha: 0.3)
-        : (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderMedium);
+        : (isDark ? const Color(0xFF262B33) : GlassConstants.borderMedium);
     final evenBg = isUser
         ? Colors.white.withValues(alpha: 0.08)
         : (isDark
-            ? const Color(0xFF14162A)
+            ? const Color(0xFF12151A)
             : GlassConstants.violetFill.withValues(alpha: 0.4));
 
     return ClipRRect(
@@ -1115,7 +1115,7 @@ class _TableBlock extends StatelessWidget {
                             color: isUser
                                 ? Colors.white
                                 : (isDark
-                                    ? const Color(0xFFE8EAFF)
+                                    ? const Color(0xFFE6E8EB)
                                     : GlassConstants.textPrimary),
                           ),
                         ),
@@ -1177,7 +1177,7 @@ class _TypingIndicatorState extends State<_TypingIndicator>
               ),
               border: Border.all(
                 color: widget.isDark
-                    ? const Color(0xFF2A2D4A)
+                    ? const Color(0xFF262B33)
                     : GlassConstants.borderMedium,
               ),
             ),
@@ -1232,7 +1232,7 @@ class _InputBar extends StatelessWidget {
       decoration: BoxDecoration(
         border: Border(
           top: BorderSide(
-            color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+            color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
           ),
         ),
       ),
@@ -1245,20 +1245,20 @@ class _InputBar extends StatelessWidget {
               style: TextStyle(
                 fontSize: 14,
                 color: isDark
-                    ? const Color(0xFFE8EAFF)
+                    ? const Color(0xFFE6E8EB)
                     : GlassConstants.textPrimary,
               ),
               decoration: InputDecoration(
                 hintText: 'Ask ZARI anything...',
                 hintStyle: TextStyle(
                   color: isDark
-                      ? const Color(0xFF6B6F9A)
+                      ? const Color(0xFF8A929E)
                       : GlassConstants.textMuted,
                   fontSize: 13.5,
                 ),
                 filled: true,
                 fillColor: isDark
-                    ? const Color(0xFF0D0E1A)
+                    ? const Color(0xFF0B0D10)
                     : GlassConstants.inputBackground,
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 20,
@@ -1268,7 +1268,7 @@ class _InputBar extends StatelessWidget {
                   borderRadius: GlassConstants.pillRadius,
                   borderSide: BorderSide(
                     color: isDark
-                        ? const Color(0xFF2A2D4A)
+                        ? const Color(0xFF262B33)
                         : GlassConstants.borderMedium,
                   ),
                 ),
@@ -1276,7 +1276,7 @@ class _InputBar extends StatelessWidget {
                   borderRadius: GlassConstants.pillRadius,
                   borderSide: BorderSide(
                     color: isDark
-                        ? const Color(0xFF2A2D4A)
+                        ? const Color(0xFF262B33)
                         : GlassConstants.borderMedium,
                   ),
                 ),

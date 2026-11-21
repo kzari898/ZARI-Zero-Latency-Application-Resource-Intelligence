@@ -1,6 +1,7 @@
 // ============================================================
 //  screens/welcome/welcome_screen.dart
-//  ZARI – Light vibrant welcome page v2
+//  ZARI – welcome page v3
+//  Says what ZARI does in one line, one main action, flat ground.
 // ============================================================
 
 import 'package:flutter/material.dart';
@@ -16,192 +17,143 @@ class WelcomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final size  = MediaQuery.sizeOf(context);
+    final reduceMotion = MediaQuery.of(context).disableAnimations;
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      body: Stack(
-        children: [
-          // ── Gradient backdrop ────────────────────────────
-          Positioned(
-            top: -120, left: -80,
-            child: Container(
-              width: 500, height: 500,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: GlassConstants.neonViolet.withValues(alpha: isDark ? 0.18 : 0.12),
-              ),
-            ),
-          ),
-          Positioned(
-            bottom: -80, right: -60,
-            child: Container(
-              width: 400, height: 400,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: GlassConstants.neonCyan.withValues(alpha: isDark ? 0.15 : 0.10),
-              ),
-            ),
-          ),
-          Positioned(
-            top: size.height * 0.5, left: size.width * 0.4,
-            child: Container(
-              width: 250, height: 250,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: GlassConstants.neonPink.withValues(alpha: isDark ? 0.10 : 0.07),
-              ),
-            ),
-          ),
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final wide = box.maxWidth >= 880;
+            final content = wide
+                ? const Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(flex: 6, child: _Pitch()),
+                      SizedBox(width: 56),
+                      Expanded(flex: 4, child: _ActionCard()),
+                    ],
+                  )
+                : const Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [_Pitch(), SizedBox(height: 32), _ActionCard()],
+                  );
 
-          // ── Main content ────────────────────────────────
-          Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1100),
-              child: Padding(
-                padding: const EdgeInsets.all(40),
-                child: Row(
-                  children: [
-                    // Left: branding
-                    Expanded(
-                      flex: 6,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _LogoMark(),
-                          const SizedBox(height: 36),
-
-                          Text(
-                            'WELCOME TO',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              letterSpacing: 4,
-                              color: GlassConstants.neonViolet,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          ShaderMask(
-                            shaderCallback: (bounds) =>
-                                GlassConstants.cyanGradient.createShader(bounds),
-                            child: Text(
-                              'ZARI',
-                              style: theme.textTheme.displayLarge?.copyWith(
-                                color: Colors.white,
-                                letterSpacing: 12,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'Zero-latency Application Resource Intelligence',
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'A premium desktop intelligence platform for system insight, '
-                            'ML-powered prediction and resource safety.',
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
-                            ),
-                          ),
-                          const SizedBox(height: 28),
-
-                          // Feature chips
-                          Wrap(
-                            spacing: 10, runSpacing: 10,
-                            children: const [
-                              _Chip(icon: Icons.psychology_rounded,   label: 'AI Inference',   color: GlassConstants.neonViolet),
-                              _Chip(icon: Icons.memory_rounded,       label: 'RAM Control',    color: GlassConstants.neonCyan),
-                              _Chip(icon: Icons.shield_rounded,       label: 'Safety Guard',   color: GlassConstants.neonRed),
-                              _Chip(icon: Icons.receipt_long_rounded, label: 'Activity Logs',  color: GlassConstants.neonAmber),
-                              _Chip(icon: Icons.eco_rounded,          label: 'Green Mode',     color: GlassConstants.neonGreen),
-                              _Chip(icon: Icons.schedule_rounded,     label: 'Scheduler',      color: Color(0xFFFF4DAD)),
-                            ],
-                          ),
-                        ],
-                      ),
+            return Center(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.symmetric(horizontal: wide ? 48 : 20, vertical: 40),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1080),
+                  // Enters once on load; rests at once under reduced motion.
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(begin: reduceMotion ? 1 : 0, end: 1),
+                    duration: const Duration(milliseconds: 520),
+                    curve: Curves.easeOutCubic,
+                    builder: (_, t, child) => Opacity(
+                      opacity: t,
+                      child: Transform.translate(offset: Offset(0, 12 * (1 - t)), child: child),
                     ),
-
-                    const SizedBox(width: 40),
-
-                    // Right: action card
-                    Expanded(
-                      flex: 4,
-                      child: GlassCard(
-                        padding: const EdgeInsets.all(32),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'GET STARTED',
-                              style: theme.textTheme.headlineMedium?.copyWith(
-                                color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Sign in to your account or create a new one.',
-                              style: theme.textTheme.bodyMedium,
-                            ),
-                            const SizedBox(height: 28),
-
-                            SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton.icon(
-                                onPressed: () => context.go(AppRoutes.signIn),
-                                icon: const Icon(Icons.login_rounded, size: 18),
-                                label: const Text('SIGN IN'),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            SizedBox(
-                              width: double.infinity,
-                              child: OutlinedButton.icon(
-                                onPressed: () => context.go(AppRoutes.createAccount),
-                                icon: const Icon(Icons.person_add_rounded, size: 18),
-                                label: const Text('CREATE ACCOUNT'),
-                              ),
-                            ),
-                            const SizedBox(height: 24),
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: isDark ? const Color(0xFF1C1F3A) : GlassConstants.violetFill,
-                                borderRadius: GlassConstants.smallRadius,
-                                border: Border.all(color: (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderPrimary).withValues(alpha: 0.3)),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.info_outline_rounded, size: 14, color: GlassConstants.neonViolet),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Uses Firebase for secure authentication.',
-                                      style: TextStyle(
-                                        fontFamily: 'JetBrainsMono',
-                                        fontSize: 10, letterSpacing: 0.5,
-                                        color: GlassConstants.neonViolet,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
+                    child: content,
+                  ),
                 ),
               ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+// ── Left: what ZARI is ────────────────────────────────────────
+class _Pitch extends StatelessWidget {
+  const _Pitch();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(children: [
+          const _LogoMark(),
+          const SizedBox(width: 12),
+          Text('ZARI', style: theme.textTheme.headlineSmall),
+        ]),
+        const SizedBox(height: 40),
+        Text('Your next app, loaded\nbefore you open it.',
+            style: theme.textTheme.displayMedium),
+        const SizedBox(height: 16),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Text(
+            'ZARI learns which app you reach for next, preloads it into memory, '
+            'and backs off when your PC passes 75 °C or the battery runs low.',
+            style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant, fontSize: 16),
+          ),
+        ),
+        const SizedBox(height: 28),
+        const Wrap(
+          spacing: 8, runSpacing: 8,
+          children: [
+            _Chip(icon: Icons.psychology_rounded,   label: 'Next-app prediction'),
+            _Chip(icon: Icons.memory_rounded,       label: 'RAM preloading'),
+            _Chip(icon: Icons.shield_rounded,       label: 'Heat and battery guard'),
+            _Chip(icon: Icons.eco_rounded,          label: 'Green Mode'),
+            _Chip(icon: Icons.schedule_rounded,     label: 'Quiet hours'),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// ── Right: the one action ─────────────────────────────────────
+class _ActionCard extends StatelessWidget {
+  const _ActionCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return GlassCard(
+      padding: const EdgeInsets.all(32),
+      borderRadius: GlassConstants.largeRadius,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Get started', style: theme.textTheme.headlineMedium),
+          const SizedBox(height: 6),
+          Text('Sign in to your account or create a new one.',
+              style: theme.textTheme.bodyMedium),
+          const SizedBox(height: 28),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: () => context.go(AppRoutes.signIn),
+              icon: const Icon(Icons.login_rounded, size: 18),
+              label: const Text('Sign in'),
             ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => context.go(AppRoutes.createAccount),
+              icon: const Icon(Icons.person_add_rounded, size: 18),
+              label: const Text('Create account'),
+            ),
+          ),
+          const SizedBox(height: 24),
+          Row(
+            children: [
+              Icon(Icons.lock_outline_rounded, size: 14, color: theme.colorScheme.onSurfaceVariant),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('Sign-in is handled by Firebase Authentication.',
+                    style: theme.textTheme.bodySmall),
+              ),
+            ],
           ),
         ],
       ),
@@ -211,23 +163,20 @@ class WelcomeScreen extends ConsumerWidget {
 
 // ── Logo mark ─────────────────────────────────────────────────
 class _LogoMark extends StatelessWidget {
+  const _LogoMark();
+
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 72, height: 72,
+      width: 40, height: 40,
       decoration: BoxDecoration(
-        gradient: GlassConstants.cyanGradient,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: GlassConstants.accentShadow,
+        color: GlassConstants.neonViolet,
+        borderRadius: GlassConstants.defaultRadius,
       ),
       alignment: Alignment.center,
-      child: const Text(
+      child: Text(
         'Z',
-        style: TextStyle(
-          fontFamily: 'JetBrainsMono',
-          fontSize: 40, fontWeight: FontWeight.w800,
-          color: Colors.white,
-        ),
+        style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: Colors.white),
       ),
     );
   }
@@ -237,31 +186,24 @@ class _LogoMark extends StatelessWidget {
 class _Chip extends StatelessWidget {
   final IconData icon;
   final String   label;
-  final Color    color;
-  const _Chip({required this.icon, required this.label, required this.color});
+  const _Chip({required this.icon, required this.label});
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
+        color: scheme.surface,
         borderRadius: GlassConstants.pillRadius,
-        border: Border.all(color: color.withValues(alpha: 0.25)),
+        border: Border.all(color: scheme.outline),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: color),
+          Icon(icon, size: 14, color: scheme.primary),
           const SizedBox(width: 8),
-          Text(
-            label.toUpperCase(),
-            style: TextStyle(
-              fontFamily: 'JetBrainsMono',
-              fontSize: 10, letterSpacing: 1.5,
-              color: color, fontWeight: FontWeight.w700,
-            ),
-          ),
+          Text(label, style: Theme.of(context).textTheme.titleSmall),
         ],
       ),
     );

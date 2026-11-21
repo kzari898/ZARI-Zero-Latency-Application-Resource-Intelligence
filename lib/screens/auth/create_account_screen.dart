@@ -301,18 +301,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              GlassConstants.neonViolet.withValues(alpha: 0.08),
-              GlassConstants.neonCyan.withValues(alpha: 0.04),
-              theme.scaffoldBackgroundColor,
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
+      body: SizedBox.expand(
         child: FadeTransition(
           opacity: _fadeAnim,
           child: Padding(
@@ -352,37 +341,22 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  gradient: GlassConstants.cyanGradient,
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: GlassConstants.cardShadow,
+                  color: GlassConstants.neonViolet,
+                  borderRadius: GlassConstants.defaultRadius,
                 ),
                 alignment: Alignment.center,
-                child: const Text(
-                  'Z',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontFamily: 'JetBrainsMono',
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
+                child: Text('Z', style: theme.textTheme.headlineSmall?.copyWith(color: Colors.white)),
               ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'CREATE ACCOUNT',
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        letterSpacing: 2,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
+                    Text('Create account', style: theme.textTheme.headlineSmall),
                     Text(
                       'Set your login credentials',
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                        color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
                       ),
                     ),
                   ],
@@ -395,14 +369,8 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          Container(
-            height: 2,
-            decoration: BoxDecoration(
-              gradient: GlassConstants.cyanGradient,
-              borderRadius: GlassConstants.pillRadius,
-            ),
-          ),
+          const SizedBox(height: 20),
+          const Divider(),
           const SizedBox(height: 24),
 
           // Email Field
@@ -571,7 +539,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
                     )
                   : const Icon(Icons.arrow_forward_rounded, size: 18),
               label: Text(
-                _isLoading ? 'CREATING ACCOUNT...' : 'NEXT →',
+                _isLoading ? 'Creating account…' : 'Next',
                 style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.2),
               ),
             ),
@@ -609,33 +577,29 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
           width: 64,
           height: 64,
           decoration: BoxDecoration(
-            gradient: GlassConstants.cyanGradient,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: GlassConstants.accentShadow,
+            color: GlassConstants.neonViolet.withValues(alpha: 0.12),
+            borderRadius: GlassConstants.largeRadius,
           ),
           alignment: Alignment.center,
           child: const Icon(
             Icons.mark_email_read_rounded,
-            size: 34,
-            color: Colors.white,
+            size: 32,
+            color: GlassConstants.neonViolet,
           ),
         ),
         const SizedBox(height: 20),
 
         // Title & Subtitle
         Text(
-          'ACTIVATE YOUR EMAIL',
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.w800,
-            letterSpacing: 2,
-          ),
+          'Activate your email',
+          style: theme.textTheme.headlineSmall,
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 8),
         Text(
           'We have sent a verification email with an activation button to:',
           style: theme.textTheme.bodyMedium?.copyWith(
-            color: isDark ? const Color(0xFF8B8FA8) : GlassConstants.textMuted,
+            color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
           ),
           textAlign: TextAlign.center,
         ),
@@ -665,18 +629,18 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF16192E) : Colors.black.withValues(alpha: 0.03),
+            color: theme.colorScheme.onSurface.withValues(alpha: 0.04),
             borderRadius: GlassConstants.smallRadius,
-            border: Border.all(color: GlassConstants.borderWeak),
+            border: Border.all(color: theme.colorScheme.outline),
           ),
-          child: const Row(
+          child: Row(
             children: [
-              Icon(Icons.info_outline_rounded, size: 16, color: GlassConstants.neonCyan),
-              SizedBox(width: 8),
+              const Icon(Icons.info_outline_rounded, size: 16, color: GlassConstants.neonCyan),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'Click the verification link in the email we sent (check your spam folder too), then tap below to continue to your profile setup.',
-                  style: TextStyle(fontSize: 11, color: GlassConstants.textMuted, height: 1.3),
+                  style: theme.textTheme.bodySmall,
                 ),
               ),
             ],
@@ -689,7 +653,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: GlassConstants.greenFill,
+              color: GlassConstants.neonGreen.withValues(alpha: 0.10),
               borderRadius: GlassConstants.smallRadius,
               border: Border.all(color: GlassConstants.borderSuccess),
             ),
@@ -741,21 +705,14 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
           height: 48,
           child: ElevatedButton.icon(
             onPressed: _isChecking ? null : _checkActivationAndProceed,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: GlassConstants.neonCyan,
-              foregroundColor: const Color(0xFF06070F),
-            ),
             icon: _isChecking
-                ? const SizedBox(
+                ? SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF06070F)),
+                    child: CircularProgressIndicator(strokeWidth: 2, color: theme.colorScheme.onPrimary),
                   )
                 : const Icon(Icons.verified_user_rounded, size: 18),
-            label: Text(
-              _isChecking ? 'VERIFYING ACTIVATION...' : "I'VE ACTIVATED MY EMAIL →",
-              style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.1),
-            ),
+            label: Text(_isChecking ? 'Checking activation…' : "I've activated my email"),
           ),
         ),
         const SizedBox(height: 12),
@@ -774,10 +731,10 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
                 : const Icon(Icons.forward_to_inbox_rounded, size: 16),
             label: Text(
               _isResending
-                  ? 'SENDING...'
+                  ? 'Sending…'
                   : (_resendCooldown > 0
-                      ? 'RESEND EMAIL IN ${_resendCooldown}s'
-                      : 'RESEND ACTIVATION EMAIL'),
+                      ? 'Resend email in ${_resendCooldown}s'
+                      : 'Resend activation email'),
               style: const TextStyle(fontSize: 11),
             ),
           ),

@@ -118,7 +118,7 @@ class ZombieDetectorScreen extends ConsumerWidget {
                       style: TextStyle(
                           fontFamily: 'JetBrainsMono',
                           fontSize: 10,
-                          color: isDark ? const Color(0xFFE8EAFF) : const Color(0xFF007A99),
+                          color: isDark ? const Color(0xFFE6E8EB) : const Color(0xFF007A99),
                           height: 1.6),
                       children: const [
                         TextSpan(
@@ -318,9 +318,9 @@ class _InfoChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: const Color(0xFFFF4567).withValues(alpha: 0.10),
+        color: const Color(0xFFE5484D).withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: const Color(0xFFFF4567).withValues(alpha: 0.25)),
+        border: Border.all(color: const Color(0xFFE5484D).withValues(alpha: 0.25)),
       ),
       child: Text(
         '$label: $value',

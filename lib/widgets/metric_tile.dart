@@ -68,21 +68,21 @@ class _MetricTileState extends State<MetricTile>
           animation: _lift,
           builder: (_, __) => AnimatedContainer(
             duration: const Duration(milliseconds: 200),
-            transform: Matrix4.translationValues(0, -_lift.value * 4, 0),
+            // Only a tappable tile lifts; a static one just answers with its border.
+            transform: Matrix4.translationValues(0, widget.onTap != null ? -_lift.value * 2 : 0, 0),
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
               color: widget.isHighlighted
                   ? accent.withValues(alpha: 0.08)
-                  : (_hovered ? accent.withValues(alpha: 0.04) : (isDark ? const Color(0xFF14162A) : Colors.white)),
+                  : (isDark ? const Color(0xFF12151A) : Colors.white),
               borderRadius: GlassConstants.defaultRadius,
               border: Border.all(
                 color: _hovered || widget.isHighlighted
-                    ? accent.withValues(alpha: 0.35)
-                    : (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak),
-                width: 1.5,
+                    ? accent.withValues(alpha: 0.45)
+                    : (isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
               ),
-              boxShadow: _hovered
-                  ? [BoxShadow(color: accent.withValues(alpha: 0.18), blurRadius: 20, offset: const Offset(0,6))]
+              boxShadow: _hovered && widget.onTap != null
+                  ? GlassConstants.accentShadow
                   : GlassConstants.cardShadow,
             ),
             child: Column(
@@ -107,8 +107,8 @@ class _MetricTileState extends State<MetricTile>
                       child: Text(
                         widget.label.toUpperCase(),
                         style: theme.textTheme.labelSmall?.copyWith(
-                          color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
-                          letterSpacing: 1.2,
+                          color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
+                          letterSpacing: 0.6,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -138,7 +138,7 @@ class _MetricTileState extends State<MetricTile>
                         child: Text(
                           widget.unit!,
                           style: theme.textTheme.bodyMedium?.copyWith(
-                            color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                            color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -153,7 +153,7 @@ class _MetricTileState extends State<MetricTile>
                     widget.subtitle!,
                     style: theme.textTheme.bodySmall?.copyWith(
                       fontSize: 10,
-                      color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                      color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
                       fontWeight: FontWeight.w500,
                     ),
                     maxLines: 1,

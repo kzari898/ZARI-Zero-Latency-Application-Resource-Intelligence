@@ -781,7 +781,7 @@ class _FeatureVectorCard extends StatelessWidget {
                   SizedBox(
                     width: 90,
                     child: Text(_labels[i],
-                      style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted),
+                      style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
                     ),
                   ),
                   Expanded(
@@ -794,7 +794,7 @@ class _FeatureVectorCard extends StatelessWidget {
                         child: LinearProgressIndicator(
                           value: anim,
                           minHeight: 4,
-                          backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+                          backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
                           valueColor: const AlwaysStoppedAnimation<Color>(GlassConstants.neonViolet),
                         ),
                       ),
@@ -977,7 +977,7 @@ class _PreloadedDeck extends ConsumerWidget {
                               style: TextStyle(
                                 fontFamily: 'JetBrainsMono',
                                 fontSize: 10,
-                                color: isDark ? const Color(0xFF8A90B2) : Colors.black54,
+                                color: isDark ? const Color(0xFF8A929E) : Colors.black54,
                               ),
                             ),
                           ],
@@ -1076,7 +1076,7 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
         : GlassConstants.neonCyan;
     final bgColor     = preload
         ? (isDark ? const Color(0xFF132A24) : GlassConstants.greenFill)
-        : (isDark ? const Color(0xFF14162A) : GlassConstants.cyanFill);
+        : (isDark ? const Color(0xFF12151A) : GlassConstants.cyanFill);
     final borderColor = preload ? GlassConstants.borderSuccess
         : GlassConstants.borderPrimary;
 
@@ -1184,7 +1184,7 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                           ],
                         ),
                         progressColor: accent,
-                        backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+                        backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
                         circularStrokeCap: CircularStrokeCap.round,
                         animation: true,
                         animationDuration: 800,
@@ -1203,7 +1203,7 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                                 LinearProgressIndicator(
                                   value: p.confidenceScore,
                                   minHeight: 8,
-                                  backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+                                  backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
                                   valueColor: AlwaysStoppedAnimation<Color>(accent),
                                 ),
                                 // 85% threshold marker
@@ -1270,7 +1270,7 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                                 style: TextStyle(
                                   fontFamily: 'JetBrainsMono',
                                   fontSize: 11,
-                                  color: idx == 0 ? accent : const Color(0xFF6B6F9A),
+                                  color: idx == 0 ? accent : const Color(0xFF8A929E),
                                 ),
                               ),
                             ),
@@ -1281,7 +1281,7 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                                 style: TextStyle(
                                   fontFamily: 'JetBrainsMono',
                                   fontSize: 12,
-                                  color: idx == 0 ? accent : (isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary),
+                                  color: idx == 0 ? accent : (isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary),
                                 ),
                               ),
                             ),
@@ -1291,7 +1291,7 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                                 child: LinearProgressIndicator(
                                   value: item.probability,
                                   minHeight: 4,
-                                  backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+                                  backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
                                   valueColor: AlwaysStoppedAnimation<Color>(
                                     barColor.withValues(alpha: 0.7),
                                   ),

@@ -1,226 +1,200 @@
 // ============================================================
 //  core/theme/app_theme.dart
 //  ZARI – Light + Dark Material 3 themes
-//  Electric violet + sky cyan + mint teal
+//  Alabaster (light) / Charcoal Ink (dark) grounds, cobalt accent.
+//  Space Grotesk headings, Inter text, JetBrains Mono for data.
 // ============================================================
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../constants/glass_constants.dart';
 
+class _Palette {
+  final Color bg, surface, card, border, text, muted, primary, input;
+  const _Palette({
+    required this.bg, required this.surface, required this.card,
+    required this.border, required this.text, required this.muted,
+    required this.primary, required this.input,
+  });
+}
+
 abstract final class AppTheme {
-  // ── Light palette ──────────────────────────────────────────
-  static const Color _bg          = Color(0xFFF0F2FF);
-  static const Color _surface     = Color(0xFFFFFFFF);
-  static const Color _primary     = Color(0xFF6C47FF);
-  static const Color _secondary   = Color(0xFF00C9FF);
-  static const Color _tertiary    = Color(0xFF00D4A8);
-  static const Color _danger      = Color(0xFFFF4567);
-  static const Color _textPrimary = Color(0xFF1A1D3A);
-  static const Color _textMuted   = Color(0xFF7B82A8);
-  static const Color _border      = Color(0xFFE4E6F5);
-
-  // ── Dark palette ───────────────────────────────────────────
-  static const Color _darkBg      = Color(0xFF0D0E1A);
-  static const Color _darkSurface = Color(0xFF14162A);
-  static const Color _darkCard    = Color(0xFF1C1F3A);
-  static const Color _darkBorder  = Color(0xFF2A2D4A);
-  static const Color _darkText    = Color(0xFFE8EAFF);
-  static const Color _darkMuted   = Color(0xFF6B6F9A);
-
-  // ── Light Theme ────────────────────────────────────────────
-  static ThemeData get lightTheme => ThemeData(
-    useMaterial3: true,
-    brightness: Brightness.light,
-    colorScheme: const ColorScheme.light(
-      surface:                 _surface,
-      primary:                 _primary,
-      secondary:               _secondary,
-      tertiary:                _tertiary,
-      error:                   _danger,
-      onSurface:               _textPrimary,
-      onPrimary:               Colors.white,
-      onSecondary:             Colors.white,
-      surfaceContainerHighest: _bg,
-      outline:                 _border,
-    ),
-    scaffoldBackgroundColor: _bg,
-    fontFamily: GoogleFonts.spaceGrotesk().fontFamily,
-    textTheme: TextTheme(
-      displayLarge:   GoogleFonts.spaceGrotesk(fontSize: 57, fontWeight: FontWeight.w800, letterSpacing: -1.5, color: _textPrimary),
-      displayMedium:  GoogleFonts.spaceGrotesk(fontSize: 45, fontWeight: FontWeight.w700, color: _textPrimary),
-      headlineLarge:  GoogleFonts.spaceGrotesk(fontSize: 32, fontWeight: FontWeight.w700, letterSpacing: 2, color: _textPrimary),
-      headlineMedium: GoogleFonts.spaceGrotesk(fontSize: 24, fontWeight: FontWeight.w700, color: _textPrimary),
-      headlineSmall:  GoogleFonts.spaceGrotesk(fontSize: 20, fontWeight: FontWeight.w700, color: _textPrimary),
-      titleLarge:     GoogleFonts.spaceGrotesk(fontSize: 18, fontWeight: FontWeight.w600, letterSpacing: 0.5, color: _textPrimary),
-      bodyLarge:      GoogleFonts.spaceGrotesk(fontSize: 16, fontWeight: FontWeight.w400, color: _textPrimary),
-      bodyMedium:     GoogleFonts.spaceGrotesk(fontSize: 14, fontWeight: FontWeight.w400, color: _textMuted),
-      labelLarge:     GoogleFonts.jetBrainsMono(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1.5, color: _primary),
-      labelSmall:     GoogleFonts.jetBrainsMono(fontSize: 10, letterSpacing: 2, color: _textMuted),
-    ),
-    appBarTheme: AppBarTheme(
-      backgroundColor: Colors.transparent, elevation: 0, scrolledUnderElevation: 0,
-      titleTextStyle: GoogleFonts.spaceGrotesk(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: 3, color: _textPrimary),
-    ),
-    cardTheme: CardThemeData(
-      color: _surface, elevation: 0, shadowColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: GlassConstants.defaultRadius,
-        side: const BorderSide(color: _border),
-      ),
-      margin: EdgeInsets.zero,
-    ),
-    elevatedButtonTheme: ElevatedButtonThemeData(
-      style: ElevatedButton.styleFrom(
-        backgroundColor: _primary, foregroundColor: Colors.white,
-        textStyle: GoogleFonts.spaceGrotesk(fontSize: 14, fontWeight: FontWeight.w700, letterSpacing: 1.5),
-        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        elevation: 0, shadowColor: Colors.transparent,
-      ),
-    ),
-    outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        foregroundColor: _primary,
-        side: const BorderSide(color: _primary, width: 1.5),
-        textStyle: GoogleFonts.spaceGrotesk(fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: 1.2),
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-    ),
-    textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(
-        foregroundColor: _primary,
-        textStyle: GoogleFonts.spaceGrotesk(fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0.5),
-      ),
-    ),
-    inputDecorationTheme: InputDecorationTheme(
-      filled: true, fillColor: GlassConstants.inputBackground,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      border:        OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _border)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _border)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _primary, width: 2)),
-      errorBorder:   OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _danger, width: 1.5)),
-      labelStyle: GoogleFonts.spaceGrotesk(color: _textMuted, fontSize: 14),
-      hintStyle:  GoogleFonts.spaceGrotesk(color: _textMuted, fontSize: 14),
-    ),
-    checkboxTheme: CheckboxThemeData(
-      fillColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? _primary : Colors.transparent),
-      side: const BorderSide(color: _border, width: 1.5),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-    ),
-    dividerTheme: const DividerThemeData(color: _border, thickness: 1, space: 1),
-    navigationRailTheme: NavigationRailThemeData(
-      backgroundColor: Colors.transparent,
-      selectedIconTheme:   const IconThemeData(color: _primary,   size: 22),
-      unselectedIconTheme: const IconThemeData(color: _textMuted, size: 20),
-      selectedLabelTextStyle:   GoogleFonts.spaceGrotesk(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.8, color: _primary),
-      unselectedLabelTextStyle: GoogleFonts.spaceGrotesk(fontSize: 11, color: _textMuted),
-      indicatorColor: const Color(0x206C47FF),
-      useIndicator: true,
-    ),
-    progressIndicatorTheme: const ProgressIndicatorThemeData(color: _primary, linearTrackColor: _border),
+  static const _light = _Palette(
+    bg:      GlassConstants.scaffoldBg,
+    surface: Color(0xFFFFFFFF),
+    card:    Color(0xFFFFFFFF),
+    border:  GlassConstants.borderWeak,
+    text:    GlassConstants.textPrimary,
+    muted:   GlassConstants.textMuted,
+    primary: GlassConstants.neonViolet,
+    input:   GlassConstants.inputBackground,
   );
 
-  // ── Dark Theme ─────────────────────────────────────────────
-  static ThemeData get darkTheme => ThemeData(
-    useMaterial3: true,
-    brightness: Brightness.dark,
-    colorScheme: const ColorScheme.dark(
-      surface:                 _darkSurface,
-      primary:                 _primary,
-      secondary:               _secondary,
-      tertiary:                _tertiary,
-      error:                   _danger,
-      onSurface:               _darkText,
-      onPrimary:               Colors.white,
-      onSecondary:             Colors.white,
-      surfaceContainerHighest: _darkCard,
-      outline:                 _darkBorder,
-    ),
-    scaffoldBackgroundColor: _darkBg,
-    fontFamily: GoogleFonts.spaceGrotesk().fontFamily,
-    textTheme: TextTheme(
-      displayLarge:   GoogleFonts.spaceGrotesk(fontSize: 57, fontWeight: FontWeight.w800, color: _darkText),
-      displayMedium:  GoogleFonts.spaceGrotesk(fontSize: 45, fontWeight: FontWeight.w700, color: _darkText),
-      headlineLarge:  GoogleFonts.spaceGrotesk(fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: 2, color: _darkText),
-      headlineMedium: GoogleFonts.spaceGrotesk(fontSize: 24, fontWeight: FontWeight.w700, color: _darkText),
-      headlineSmall:  GoogleFonts.spaceGrotesk(fontSize: 20, fontWeight: FontWeight.w700, color: _darkText),
-      titleLarge:     GoogleFonts.spaceGrotesk(fontSize: 18, fontWeight: FontWeight.w700, color: _darkText),
-      bodyLarge:      GoogleFonts.spaceGrotesk(fontSize: 16, fontWeight: FontWeight.w500, color: _darkText),
-      bodyMedium:     GoogleFonts.spaceGrotesk(fontSize: 14, fontWeight: FontWeight.w400, color: _darkMuted),
-      labelLarge:     GoogleFonts.jetBrainsMono(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1.5, color: _primary),
-      labelSmall:     GoogleFonts.jetBrainsMono(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 2, color: _darkMuted),
-    ),
-    appBarTheme: AppBarTheme(
-      backgroundColor: Colors.transparent, elevation: 0, scrolledUnderElevation: 0,
-      titleTextStyle: GoogleFonts.spaceGrotesk(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: 3, color: _darkText),
-    ),
-    cardTheme: CardThemeData(
-      color: _darkCard, elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: GlassConstants.defaultRadius,
-        side: const BorderSide(color: _darkBorder),
-      ),
-      margin: EdgeInsets.zero,
-    ),
-    elevatedButtonTheme: ElevatedButtonThemeData(
-      style: ElevatedButton.styleFrom(
-        backgroundColor: _primary, foregroundColor: Colors.white,
-        textStyle: GoogleFonts.spaceGrotesk(fontSize: 14, fontWeight: FontWeight.w700, letterSpacing: 1.5),
-        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        elevation: 0,
-      ),
-    ),
-    outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        foregroundColor: _primary,
-        side: const BorderSide(color: _primary, width: 1.5),
-        textStyle: GoogleFonts.spaceGrotesk(fontSize: 14, fontWeight: FontWeight.w600),
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-    ),
-    textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(
-        foregroundColor: _primary,
-        textStyle: GoogleFonts.spaceGrotesk(fontSize: 13, fontWeight: FontWeight.w600),
-      ),
-    ),
-    inputDecorationTheme: InputDecorationTheme(
-      filled: true, fillColor: _darkCard,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      border:        OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _darkBorder)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _darkBorder)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _primary, width: 2)),
-      errorBorder:   OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: _danger, width: 1.5)),
-      labelStyle: const TextStyle(color: _darkMuted),
-      hintStyle:  const TextStyle(color: _darkMuted),
-    ),
-    checkboxTheme: CheckboxThemeData(
-      fillColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? _primary : Colors.transparent),
-      side: const BorderSide(color: _darkBorder, width: 1.5),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-    ),
-    dividerTheme: const DividerThemeData(color: _darkBorder, thickness: 1, space: 1),
-    switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? _primary : _darkMuted),
-      trackColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? const Color(0x406C47FF) : _darkBorder),
-    ),
-    navigationRailTheme: NavigationRailThemeData(
-      backgroundColor: Colors.transparent,
-      selectedIconTheme:   const IconThemeData(color: _primary,   size: 22),
-      unselectedIconTheme: const IconThemeData(color: _darkMuted, size: 20),
-      selectedLabelTextStyle:   GoogleFonts.spaceGrotesk(fontSize: 11, fontWeight: FontWeight.w700, color: _primary),
-      unselectedLabelTextStyle: GoogleFonts.spaceGrotesk(fontSize: 11, color: _darkMuted),
-      indicatorColor: const Color(0x206C47FF),
-      useIndicator: true,
-    ),
-    progressIndicatorTheme: const ProgressIndicatorThemeData(color: _primary, linearTrackColor: _darkBorder),
+  static const _dark = _Palette(
+    bg:      Color(0xFF0B0D10),
+    surface: Color(0xFF12151A),
+    card:    Color(0xFF12151A),
+    border:  Color(0xFF262B33),
+    text:    Color(0xFFE6E8EB),
+    muted:   Color(0xFF8A929E),
+    primary: Color(0xFF5B9BF0), // lighter cobalt: 6.8:1 on the dark card
+    input:   Color(0xFF171B21),
   );
+
+  static ThemeData get lightTheme => _build(Brightness.light, _light);
+  static ThemeData get darkTheme  => _build(Brightness.dark,  _dark);
+
+  static ThemeData _build(Brightness b, _Palette p) {
+    final isDark = b == Brightness.dark;
+    final base = ColorScheme.fromSeed(seedColor: p.primary, brightness: b);
+    final scheme = base.copyWith(
+      surface:                 p.surface,
+      primary:                 p.primary,
+      onPrimary:               isDark ? const Color(0xFF0B0D10) : Colors.white,
+      secondary:               GlassConstants.neonCyan,
+      onSecondary:             Colors.white,
+      tertiary:                GlassConstants.neonGreen,
+      error:                   GlassConstants.neonRed,
+      onSurface:               p.text,
+      onSurfaceVariant:        p.muted,
+      surfaceContainerHighest: p.card,
+      outline:                 p.border,
+      outlineVariant:          p.border,
+    );
+
+    TextStyle head(double size, FontWeight w, [double ls = 0]) =>
+        GoogleFonts.spaceGrotesk(fontSize: size, fontWeight: w, letterSpacing: ls, color: p.text, height: 1.15);
+    TextStyle body(double size, FontWeight w, Color c) =>
+        GoogleFonts.inter(fontSize: size, fontWeight: w, color: c, height: 1.45);
+
+    final radius = BorderRadius.circular(8);
+    OutlineInputBorder field(Color c, [double w = 1]) =>
+        OutlineInputBorder(borderRadius: radius, borderSide: BorderSide(color: c, width: w));
+
+    return ThemeData(
+      useMaterial3: true,
+      brightness: b,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: p.bg,
+      fontFamily: GoogleFonts.inter().fontFamily,
+      textTheme: TextTheme(
+        displayLarge:   head(52, FontWeight.w700, -1.2),
+        displayMedium:  head(40, FontWeight.w700, -0.8),
+        headlineLarge:  head(30, FontWeight.w700, -0.5),
+        headlineMedium: head(24, FontWeight.w700, -0.3),
+        headlineSmall:  head(20, FontWeight.w600, -0.2),
+        titleLarge:     body(17, FontWeight.w600, p.text),
+        titleMedium:    body(15, FontWeight.w600, p.text),
+        titleSmall:     body(13, FontWeight.w600, p.text),
+        bodyLarge:      body(15, FontWeight.w400, p.text),
+        bodyMedium:     body(14, FontWeight.w400, p.muted),
+        bodySmall:      body(12, FontWeight.w400, p.muted),
+        labelLarge:     GoogleFonts.jetBrainsMono(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: p.primary),
+        labelMedium:    GoogleFonts.jetBrainsMono(fontSize: 11, fontWeight: FontWeight.w500, letterSpacing: 0.6, color: p.muted),
+        labelSmall:     GoogleFonts.jetBrainsMono(fontSize: 10, fontWeight: FontWeight.w500, letterSpacing: 0.8, color: p.muted),
+      ),
+      appBarTheme: AppBarTheme(
+        backgroundColor: Colors.transparent, elevation: 0, scrolledUnderElevation: 0,
+        foregroundColor: p.text,
+        titleTextStyle: head(20, FontWeight.w600, -0.2),
+      ),
+      cardTheme: CardThemeData(
+        color: p.card, elevation: 0, shadowColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: GlassConstants.defaultRadius,
+          side: BorderSide(color: p.border),
+        ),
+        margin: EdgeInsets.zero,
+      ),
+      // Buttons: one solid + one outline pair, same height, press darkens.
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: p.primary, foregroundColor: scheme.onPrimary,
+          textStyle: body(14, FontWeight.w600, scheme.onPrimary),
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+          shape: RoundedRectangleBorder(borderRadius: radius),
+          elevation: 0, shadowColor: Colors.transparent,
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: p.primary, foregroundColor: scheme.onPrimary,
+          textStyle: body(14, FontWeight.w600, scheme.onPrimary),
+          minimumSize: const Size(0, 44),
+          shape: RoundedRectangleBorder(borderRadius: radius),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: p.text,
+          side: BorderSide(color: isDark ? const Color(0xFF353B45) : GlassConstants.borderMedium),
+          textStyle: body(14, FontWeight.w600, p.text),
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          shape: RoundedRectangleBorder(borderRadius: radius),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: p.primary,
+          textStyle: body(13, FontWeight.w600, p.primary),
+          shape: RoundedRectangleBorder(borderRadius: radius),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true, fillColor: p.input,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        border:             field(p.border),
+        enabledBorder:      field(p.border),
+        focusedBorder:      field(p.primary, 2),
+        errorBorder:        field(GlassConstants.neonRed, 1.5),
+        focusedErrorBorder: field(GlassConstants.neonRed, 2),
+        labelStyle: body(14, FontWeight.w400, p.muted),
+        hintStyle:  body(14, FontWeight.w400, p.muted),
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith(
+            (s) => s.contains(WidgetState.selected) ? p.primary : Colors.transparent),
+        side: BorderSide(color: p.muted, width: 1.5),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+            (s) => s.contains(WidgetState.selected) ? Colors.white : p.muted),
+        trackColor: WidgetStateProperty.resolveWith(
+            (s) => s.contains(WidgetState.selected) ? p.primary : p.border),
+        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+      ),
+      dividerTheme: DividerThemeData(color: p.border, thickness: 1, space: 1),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFFE6E8EB) : const Color(0xFF16181D),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        textStyle: body(12, FontWeight.w500, isDark ? const Color(0xFF16181D) : Colors.white),
+        waitDuration: const Duration(milliseconds: 400),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: isDark ? const Color(0xFF1F242B) : const Color(0xFF16181D),
+        contentTextStyle: body(13, FontWeight.w500, Colors.white),
+        shape: RoundedRectangleBorder(borderRadius: radius),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: p.surface,
+        shape: RoundedRectangleBorder(borderRadius: GlassConstants.largeRadius, side: BorderSide(color: p.border)),
+      ),
+      navigationRailTheme: NavigationRailThemeData(
+        backgroundColor: Colors.transparent,
+        selectedIconTheme:   IconThemeData(color: p.primary, size: 22),
+        unselectedIconTheme: IconThemeData(color: p.muted,   size: 20),
+        selectedLabelTextStyle:   body(11, FontWeight.w600, p.primary),
+        unselectedLabelTextStyle: body(11, FontWeight.w500, p.muted),
+        indicatorColor: p.primary.withValues(alpha: 0.12),
+        useIndicator: true,
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: p.primary, linearTrackColor: p.border),
+    );
+  }
 }

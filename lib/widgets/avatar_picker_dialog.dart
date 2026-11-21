@@ -158,7 +158,7 @@ class _AvatarPickerDialogState extends State<AvatarPickerDialog> {
         child: GlassCard(
           padding: const EdgeInsets.all(28),
           borderColor: GlassConstants.neonViolet.withValues(alpha: 0.35),
-          backgroundColor: isDark ? const Color(0xFF14162A) : Colors.white,
+          backgroundColor: isDark ? const Color(0xFF12151A) : Colors.white,
           shadows: GlassConstants.cardShadow,
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -240,10 +240,10 @@ class _AvatarPickerDialogState extends State<AvatarPickerDialog> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   decoration: BoxDecoration(
-                    color: (isDark ? const Color(0xFF1E2140) : GlassConstants.violetFill).withValues(alpha: 0.5),
+                    color: (isDark ? const Color(0xFF1C2128) : GlassConstants.violetFill).withValues(alpha: 0.5),
                     borderRadius: GlassConstants.defaultRadius,
                     border: Border.all(
-                      color: (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak),
+                      color: (isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
                     ),
                   ),
                   child: Row(
@@ -257,7 +257,7 @@ class _AvatarPickerDialogState extends State<AvatarPickerDialog> {
                             fontFamily: 'JetBrainsMono',
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
+                            color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
                           ),
                         ),
                       ),
@@ -353,7 +353,7 @@ class _OptionTile extends StatelessWidget {
                   fontFamily: 'JetBrainsMono',
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
+                  color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
                 ),
               ),
               const SizedBox(height: 4),
@@ -361,7 +361,7 @@ class _OptionTile extends StatelessWidget {
                 subtitle,
                 style: TextStyle(
                   fontSize: 11,
-                  color: isDark ? const Color(0xFF9AA0C2) : GlassConstants.textMuted,
+                  color: isDark ? const Color(0xFFA3AAB5) : GlassConstants.textMuted,
                 ),
               ),
             ],

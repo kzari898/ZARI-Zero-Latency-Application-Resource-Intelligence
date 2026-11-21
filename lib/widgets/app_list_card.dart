@@ -122,9 +122,9 @@ class _AppListCardState extends ConsumerState<AppListCard> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF14162A) : Colors.white,
+        color: isDark ? const Color(0xFF12151A) : Colors.white,
         borderRadius: GlassConstants.largeRadius,
-        border: Border.all(color: c.withValues(alpha: 0.25), width: 1.5),
+        border: Border.all(color: c.withValues(alpha: 0.25)),
         boxShadow: GlassConstants.cardShadow,
       ),
       child: Column(
@@ -185,7 +185,7 @@ class _AppListCardState extends ConsumerState<AppListCard> {
             const SizedBox(height: 14),
             Container(
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF0D0E1A) : GlassConstants.inputBackground,
+                color: isDark ? const Color(0xFF0B0D10) : GlassConstants.inputBackground,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: c.withValues(alpha: 0.35), width: 1.2),
                 boxShadow: [
@@ -215,14 +215,14 @@ class _AppListCardState extends ConsumerState<AppListCard> {
                               fontFamily: 'JetBrainsMono',
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
+                              color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
                             ),
                             decoration: InputDecoration(
                               hintText: 'Search or filter installed apps & games...',
                               hintStyle: TextStyle(
                                 fontFamily: 'JetBrainsMono',
                                 fontSize: 12,
-                                color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                                color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
                               ),
                               border: InputBorder.none,
                               isDense: true,
@@ -234,7 +234,7 @@ class _AppListCardState extends ConsumerState<AppListCard> {
                         if (_searchQuery.isNotEmpty)
                           IconButton(
                             icon: const Icon(Icons.clear_rounded, size: 14),
-                            color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                            color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(),
                             onPressed: () => _searchCtrl.clear(),
@@ -403,7 +403,7 @@ class _AppListCardState extends ConsumerState<AppListCard> {
                                               fontFamily: 'JetBrainsMono',
                                               fontSize: 12,
                                               fontWeight: FontWeight.w600,
-                                              color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
+                                              color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
                                             ),
                                           ),
                                         ),

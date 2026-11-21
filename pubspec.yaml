@@ -86,18 +86,14 @@ flutter:
     - assets/models/
     - assets/videos/
 
-#  fonts:
-#    - family: Rajdhani
-#      fonts:
-#        - asset: assets/fonts/Rajdhani-Regular.ttf
-#        - asset: assets/fonts/Rajdhani-Medium.ttf
-#          weight: 500
-#        - asset: assets/fonts/Rajdhani-SemiBold.ttf
-#          weight: 600
-#        - asset: assets/fonts/Rajdhani-Bold.ttf
-#          weight: 700
-#    - family: JetBrainsMono
-#      fonts:
-#        - asset: assets/fonts/JetBrainsMono-Regular.ttf
-#        - asset: assets/fonts/JetBrainsMono-Bold.ttf
-#          weight: 700
+  # Bundled so the 210 `fontFamily: 'JetBrainsMono'` styles resolve offline (OFL, see assets/fonts).
+  fonts:
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Regular.ttf
+        - asset: assets/fonts/JetBrainsMono-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/JetBrainsMono-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/JetBrainsMono-Bold.ttf
+          weight: 700

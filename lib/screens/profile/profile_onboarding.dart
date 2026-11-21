@@ -280,7 +280,7 @@ class _ProfileOnboardingScreenState
                               ? GlassConstants.neonViolet
                               : (isCompleted
                                   ? GlassConstants.neonCyan
-                                  : (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderMedium)),
+                                  : (isDark ? const Color(0xFF262B33) : GlassConstants.borderMedium)),
                           borderRadius: GlassConstants.pillRadius,
                         ),
                       );
@@ -630,7 +630,7 @@ class _StepCard extends StatelessWidget {
           Text(
             subtitle,
             style: theme.textTheme.bodyMedium?.copyWith(
-              color: isDark ? const Color(0xFF8B8FA8) : GlassConstants.textMuted,
+              color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
             ),
             textAlign: TextAlign.center,
           ),
@@ -694,7 +694,7 @@ class _PhotoStep extends StatelessWidget {
                     color: GlassConstants.neonViolet,
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: isDark ? const Color(0xFF14162A) : Colors.white,
+                      color: isDark ? const Color(0xFF12151A) : Colors.white,
                       width: 2,
                     ),
                   ),
@@ -838,7 +838,7 @@ class _SinglePermissionStep extends StatelessWidget {
           Text(
             subtitle,
             style: theme.textTheme.bodyMedium?.copyWith(
-              color: isDark ? const Color(0xFF8B8FA8) : GlassConstants.textMuted,
+              color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
             ),
             textAlign: TextAlign.center,
           ),

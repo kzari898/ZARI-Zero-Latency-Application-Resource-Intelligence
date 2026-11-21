@@ -187,25 +187,25 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
                 child: Container(
                   height: 42,
                   decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF0D0E1A) : GlassConstants.inputBackground,
+                    color: isDark ? const Color(0xFF0B0D10) : GlassConstants.inputBackground,
                     borderRadius: GlassConstants.smallRadius,
-                    border: Border.all(color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak),
+                    border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
                   ),
                   child: TextField(
                     onChanged: (val) => setState(() => _searchQuery = val),
                     style: TextStyle(
                       fontFamily: 'JetBrainsMono',
                       fontSize: 12,
-                      color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
+                      color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
                     ),
                     decoration: InputDecoration(
                       hintText: 'Search by app name, WiFi SSID, or session ID...',
                       hintStyle: TextStyle(
                         fontFamily: 'JetBrainsMono',
                         fontSize: 12,
-                        color: isDark ? const Color(0xFF6B6F9A) : Colors.grey,
+                        color: isDark ? const Color(0xFF8A929E) : Colors.grey,
                       ),
-                      prefixIcon: Icon(Icons.search_rounded, size: 18, color: isDark ? const Color(0xFF6B6F9A) : Colors.grey),
+                      prefixIcon: Icon(Icons.search_rounded, size: 18, color: isDark ? const Color(0xFF8A929E) : Colors.grey),
                       border: InputBorder.none,
                       contentPadding: const EdgeInsets.symmetric(vertical: 10),
                     ),
@@ -455,7 +455,7 @@ class _FilterChipTab extends StatelessWidget {
           border: Border.all(
             color: isSelected
                 ? GlassConstants.neonCyan
-                : (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak),
+                : (isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
           ),
         ),
         child: Text(
@@ -466,7 +466,7 @@ class _FilterChipTab extends StatelessWidget {
             fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
             color: isSelected
                 ? GlassConstants.neonCyan
-                : (isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted),
+                : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
           ),
         ),
       ),
@@ -517,9 +517,9 @@ class _EmptyLogsState extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF14162A) : GlassConstants.cyanFill,
+              color: isDark ? const Color(0xFF12151A) : GlassConstants.cyanFill,
               borderRadius: GlassConstants.smallRadius,
-              border: Border.all(color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderPrimary),
+              border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderPrimary),
             ),
             child: const Row(
               mainAxisSize: MainAxisSize.min,
@@ -626,7 +626,7 @@ class _SnapshotCardState extends State<_SnapshotCard> {
                             style: TextStyle(
                               fontFamily: 'JetBrainsMono',
                               fontSize: 10,
-                              color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                              color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
                             ),
                           ),
                           if (s.isOfficeNetwork) ...[
@@ -750,7 +750,7 @@ class _SnapshotCardState extends State<_SnapshotCard> {
                         fontFamily: 'JetBrainsMono',
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
-                        color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                        color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
                       ),
                     ),
                   ),
@@ -761,7 +761,7 @@ class _SnapshotCardState extends State<_SnapshotCard> {
                             style: TextStyle(
                               fontFamily: 'JetBrainsMono',
                               fontSize: 11,
-                              color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                              color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
                             ),
                           )
                         : Wrap(
@@ -773,10 +773,10 @@ class _SnapshotCardState extends State<_SnapshotCard> {
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: isDark ? const Color(0xFF14162A) : GlassConstants.cyanFill,
+                                  color: isDark ? const Color(0xFF12151A) : GlassConstants.cyanFill,
                                   borderRadius: GlassConstants.smallRadius,
                                   border: Border.all(
-                                      color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak),
+                                      color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,

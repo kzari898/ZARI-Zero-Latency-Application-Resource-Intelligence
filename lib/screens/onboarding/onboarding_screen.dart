@@ -168,48 +168,33 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       body: Center(
-        child: SizedBox(
-          width: 440,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
+          child: SizedBox(
+          width: 420,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Logo
               Container(
-                width: 56,
-                height: 56,
+                width: 44,
+                height: 44,
                 decoration: BoxDecoration(
-                  gradient: GlassConstants.cyanGradient,
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: GlassConstants.cardShadow,
+                  color: GlassConstants.neonViolet,
+                  borderRadius: GlassConstants.defaultRadius,
                 ),
                 alignment: Alignment.center,
-                child: const Text(
-                  'Z',
-                  style: TextStyle(
-                    fontFamily: 'Rajdhani',
-                    fontSize: 32,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF06070F),
-                  ),
-                ),
+                child: Text('Z', style: theme.textTheme.headlineSmall?.copyWith(color: Colors.white)),
               ),
-              const SizedBox(height: 32),
-              Text('WELCOME TO', style: theme.textTheme.labelSmall),
-              const SizedBox(height: 4),
-              Text(
-                'Z.A.R.I.',
-                style: theme.textTheme.displayMedium?.copyWith(
-                  color: GlassConstants.neonCyan,
-                  letterSpacing: 8,
-                ),
-              ),
+              const SizedBox(height: 28),
+              Text('Sign in to ZARI', style: theme.textTheme.headlineLarge),
               const SizedBox(height: 8),
               Text(
-                'Zero-latency Application Resource Intelligence',
+                'Use the email and password you registered with.',
                 style: theme.textTheme.bodyMedium,
               ),
-              const SizedBox(height: 40),
+              const SizedBox(height: 32),
 
               // Email
               TextField(
@@ -240,7 +225,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: GlassConstants.greenFill,
+                    color: GlassConstants.neonGreen.withValues(alpha: 0.10),
                     borderRadius: GlassConstants.smallRadius,
                     border: Border.all(
                       color: GlassConstants.borderSuccess.withValues(alpha: 0.4),
@@ -272,7 +257,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: GlassConstants.redFill,
+                    color: GlassConstants.neonRed.withValues(alpha: 0.10),
                     borderRadius: GlassConstants.smallRadius,
                     border: Border.all(
                       color: GlassConstants.borderDanger.withValues(alpha: 0.4),
@@ -315,7 +300,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                   )
                                 : const Icon(Icons.forward_to_inbox_rounded, size: 14),
                             label: Text(
-                              _isResending ? 'SENDING...' : 'RESEND ACTIVATION EMAIL',
+                              _isResending ? 'Sending…' : 'Resend activation email',
                               style: const TextStyle(fontSize: 11),
                             ),
                           ),
@@ -333,15 +318,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 child: ElevatedButton(
                   onPressed: _isLoading ? null : _signIn,
                   child: _isLoading
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 18,
                           height: 18,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Colors.black,
+                            color: theme.colorScheme.onPrimary,
                           ),
                         )
-                      : const Text('SIGN IN'),
+                      : const Text('Sign in'),
                 ),
               ),
               const SizedBox(height: 12),
@@ -351,8 +336,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 width: double.infinity,
                 child: TextButton(
                   onPressed: _isLoading ? null : () => context.go(AppRoutes.forgotPassword),
-                  child: const Text('Forgot Password?',
-                    style: TextStyle(color: GlassConstants.neonCyan, fontSize: 13)),
+                  child: const Text('Forgot password?'),
                 ),
               ),
               const SizedBox(height: 4),
@@ -363,10 +347,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 child: OutlinedButton.icon(
                   onPressed: _isLoading ? null : () => context.go(AppRoutes.createAccount),
                   icon: const Icon(Icons.person_add_rounded, size: 16),
-                  label: const Text('CREATE AN ACCOUNT'),
+                  label: const Text('Create an account'),
                 ),
               ),
             ],
+          ),
           ),
         ),
       ),

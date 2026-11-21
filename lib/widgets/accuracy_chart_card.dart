@@ -73,11 +73,10 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF14162A) : Colors.white,
+        color: isDark ? const Color(0xFF12151A) : Colors.white,
         borderRadius: GlassConstants.largeRadius,
         border: Border.all(
-          color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
-          width: 1.5,
+          color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
         ),
         boxShadow: GlassConstants.cardShadow,
       ),
@@ -173,7 +172,7 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
                 lineTouchData: LineTouchData(
                   handleBuiltInTouches: true,
                   touchTooltipData: LineTouchTooltipData(
-                    getTooltipColor: (_) => const Color(0xFF14162A),
+                    getTooltipColor: (_) => const Color(0xFF12151A),
                     getTooltipItems: (touchedSpots) {
                       if (touchedSpots.isEmpty) return [];
                       final idx = touchedSpots.first.spotIndex;
@@ -239,7 +238,7 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
                   horizontalInterval: 1,
                   getDrawingHorizontalLine: (_) => FlLine(
                     color: isDark
-                        ? const Color(0xFF2A2D4A).withValues(alpha: 0.5)
+                        ? const Color(0xFF262B33).withValues(alpha: 0.5)
                         : GlassConstants.borderWeak,
                     strokeWidth: 1,
                     dashArray: [4, 4],
@@ -263,7 +262,7 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
                             ? GlassConstants.neonGreen
                             : isWrong
                                 ? GlassConstants.neonRed
-                                : (isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted);
+                                : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted);
 
                         return Padding(
                           padding: const EdgeInsets.only(top: 8),
@@ -291,7 +290,7 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
                         style: TextStyle(
                           fontFamily: 'JetBrainsMono',
                           fontSize: 9,
-                          color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                          color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
                         ),
                       ),
                     ),
@@ -395,11 +394,10 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
     return Container(
       padding: const EdgeInsets.all(32),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF14162A) : Colors.white,
+        color: isDark ? const Color(0xFF12151A) : Colors.white,
         borderRadius: GlassConstants.largeRadius,
         border: Border.all(
-          color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
-          width: 1.5,
+          color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
         ),
         boxShadow: GlassConstants.cardShadow,
       ),

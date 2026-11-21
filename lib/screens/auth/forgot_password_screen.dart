@@ -96,16 +96,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     final isDark = theme.brightness == Brightness.dark;
 
     return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: isDark
-                ? const [Color(0xFF04060A), Color(0xFF080C14), Color(0xFF0D121F)]
-                : const [Color(0xFFE2E8F0), Color(0xFFCBD5E1), Color(0xFFF1F5F9)],
-          ),
-        ),
+      body: SizedBox.expand(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
@@ -131,9 +122,9 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _badge(Icons.lock_reset_rounded, GlassConstants.cyanGradient),
+        _badge(Icons.lock_reset_rounded),
         const SizedBox(height: 20),
-        _title(theme, 'RECOVER ACCESS'),
+        _title(theme, 'Reset your password'),
         const SizedBox(height: 8),
         _muted(isDark,
             'Enter your registered email address. We will email you a secure link to set a new password.'),
@@ -145,29 +136,19 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _isLoading ? null : _sendResetLink(),
           style: const TextStyle(fontSize: 14),
-          decoration: InputDecoration(
-            labelText: 'Registered Email Address',
+          decoration: const InputDecoration(
+            labelText: 'Registered email address',
             hintText: 'user@example.com',
-            prefixIcon: const Icon(Icons.email_outlined, size: 20),
-            filled: true,
-            fillColor: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.03),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: isDark ? Colors.white12 : Colors.black12),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: GlassConstants.neonCyan, width: 1.5),
-            ),
+            prefixIcon: Icon(Icons.email_outlined, size: 20),
           ),
         ),
         const SizedBox(height: 24),
-        _primaryButton('SEND RESET LINK', _isLoading ? null : () => _sendResetLink()),
+        _primaryButton(theme, 'Send reset link', _isLoading ? null : () => _sendResetLink()),
         const SizedBox(height: 16),
         TextButton.icon(
           onPressed: () => context.go(AppRoutes.signIn),
           icon: const Icon(Icons.arrow_back_rounded, size: 16),
-          label: const Text('Back to Sign In'),
+          label: const Text('Back to sign in'),
         ),
       ],
     );
@@ -177,14 +158,13 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   //  STEP 2: Link sent - instructions
   // ════════════════════════════════════════════════════════════
   Widget _buildLinkSentStep(ThemeData theme, bool isDark) {
-    final mutedColor = isDark ? const Color(0xFF94A3B8) : GlassConstants.textMuted;
+    final mutedColor = theme.colorScheme.onSurfaceVariant;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _badge(Icons.mark_email_read_rounded,
-            const LinearGradient(colors: [GlassConstants.neonCyan, GlassConstants.neonViolet])),
+        _badge(Icons.mark_email_read_rounded),
         const SizedBox(height: 20),
-        _title(theme, 'CHECK YOUR EMAIL'),
+        _title(theme, 'Check your email'),
         const SizedBox(height: 8),
         RichText(
           textAlign: TextAlign.center,
@@ -194,9 +174,9 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
               const TextSpan(text: 'If an account exists for '),
               TextSpan(
                 text: _emailCtrl.text.trim(),
-                style: const TextStyle(
+                style: TextStyle(
                   fontWeight: FontWeight.bold,
-                  color: GlassConstants.neonCyan,
+                  color: theme.colorScheme.onSurface,
                   fontFamily: 'JetBrainsMono',
                 ),
               ),
@@ -211,7 +191,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
         _step(isDark, '2', 'Click the reset link and choose a new password on the page that opens.'),
         _step(isDark, '3', 'Come back here and sign in with your new password.'),
         const SizedBox(height: 20),
-        _primaryButton('BACK TO SIGN IN', () => context.go(AppRoutes.signIn)),
+        _primaryButton(theme, 'Back to sign in', () => context.go(AppRoutes.signIn)),
         const SizedBox(height: 12),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -222,11 +202,11 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                 _error = null;
                 _info = null;
               }),
-              child: const Text('Change Email'),
+              child: const Text('Change email'),
             ),
             TextButton(
               onPressed: (_cooldownSeconds > 0 || _isLoading) ? null : () => _sendResetLink(resend: true),
-              child: Text(_cooldownSeconds > 0 ? 'Resend in ${_cooldownSeconds}s' : 'Resend Link'),
+              child: Text(_cooldownSeconds > 0 ? 'Resend in ${_cooldownSeconds}s' : 'Resend link'),
             ),
           ],
         ),
@@ -236,34 +216,22 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
 
   // ── Small building blocks ────────────────────────────────────
 
-  Widget _badge(IconData icon, Gradient gradient) => Container(
+  Widget _badge(IconData icon) => Container(
         width: 56,
         height: 56,
         decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: gradient,
-          boxShadow: [BoxShadow(color: GlassConstants.neonCyan.withValues(alpha: 0.3), blurRadius: 16)],
+          color: GlassConstants.neonViolet.withValues(alpha: 0.12),
+          borderRadius: GlassConstants.largeRadius,
         ),
-        child: Icon(icon, color: const Color(0xFF06070F), size: 28),
+        child: Icon(icon, color: GlassConstants.neonViolet, size: 28),
       );
 
-  Widget _title(ThemeData theme, String text) => Text(
-        text,
-        style: theme.textTheme.headlineSmall?.copyWith(
-          fontWeight: FontWeight.bold,
-          letterSpacing: 2,
-          fontFamily: 'Rajdhani',
-        ),
-      );
+  Widget _title(ThemeData theme, String text) => Text(text, style: theme.textTheme.headlineSmall);
 
   Widget _muted(bool isDark, String text) => Text(
         text,
         textAlign: TextAlign.center,
-        style: TextStyle(
-          color: isDark ? const Color(0xFF94A3B8) : GlassConstants.textMuted,
-          fontSize: 13,
-          height: 1.5,
-        ),
+        style: Theme.of(context).textTheme.bodyMedium,
       );
 
   Widget _step(bool isDark, String n, String text) => Padding(
@@ -287,30 +255,25 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.4,
-                    color: isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155),
+                    color: Theme.of(context).colorScheme.onSurface,
                   )),
             ),
           ],
         ),
       );
 
-  Widget _primaryButton(String label, VoidCallback? onPressed) => SizedBox(
+  Widget _primaryButton(ThemeData theme, String label, VoidCallback? onPressed) => SizedBox(
         width: double.infinity,
         height: 48,
         child: ElevatedButton(
           onPressed: onPressed,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: GlassConstants.neonCyan,
-            foregroundColor: const Color(0xFF06070F),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
           child: _isLoading
-              ? const SizedBox(
+              ? SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF06070F)),
+                  child: CircularProgressIndicator(strokeWidth: 2, color: theme.colorScheme.onPrimary),
                 )
-              : Text(label, style: const TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1.5)),
+              : Text(label),
         ),
       );
 

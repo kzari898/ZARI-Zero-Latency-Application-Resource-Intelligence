@@ -202,14 +202,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         colors: isDark
-                            ? [const Color(0xFF1E2140), const Color(0xFF14162A)]
+                            ? [const Color(0xFF1C2128), const Color(0xFF12151A)]
                             : [GlassConstants.violetFill, Colors.white],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
                       borderRadius: GlassConstants.largeRadius,
                       border: Border.all(
-                        color: (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderPrimary).withValues(alpha: 0.3),
+                        color: (isDark ? const Color(0xFF262B33) : GlassConstants.borderPrimary).withValues(alpha: 0.3),
                       ),
                       boxShadow: GlassConstants.accentShadow,
                     ),
@@ -245,7 +245,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                                   color: GlassConstants.neonViolet,
                                   shape: BoxShape.circle,
                                   border: Border.all(
-                                    color: isDark ? const Color(0xFF14162A) : Colors.white,
+                                    color: isDark ? const Color(0xFF12151A) : Colors.white,
                                     width: 2,
                                   ),
                                 ),
@@ -366,9 +366,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                                   decoration: BoxDecoration(
-                                    color: (isDark ? const Color(0xFF1E2140) : GlassConstants.inputBackground),
+                                    color: (isDark ? const Color(0xFF1C2128) : GlassConstants.inputBackground),
                                     borderRadius: GlassConstants.smallRadius,
-                                    border: Border.all(color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak),
+                                    border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
                                   ),
                                   child: Row(
                                     children: [
@@ -498,10 +498,10 @@ class _ZariPreferencesCard extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF14162A) : Colors.white,
+        color: isDark ? const Color(0xFF12151A) : Colors.white,
         borderRadius: GlassConstants.defaultRadius,
         border: Border.all(
-          color: (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak),
+          color: (isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
           width: 1.5,
         ),
         boxShadow: GlassConstants.cardShadow,
@@ -682,10 +682,10 @@ class _ZariStatsModule extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF14162A) : Colors.white,
+        color: isDark ? const Color(0xFF12151A) : Colors.white,
         borderRadius: GlassConstants.defaultRadius,
         border: Border.all(
-          color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+          color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
           width: 1.5,
         ),
         boxShadow: GlassConstants.cardShadow,
@@ -721,10 +721,10 @@ class _ZariStatsModule extends StatelessWidget {
               decoration: BoxDecoration(
                 color: isGreen
                     ? (isDark ? const Color(0xFF132A24) : GlassConstants.greenFill)
-                    : (isDark ? const Color(0xFF1C1F3A) : GlassConstants.cardBackground),
+                    : (isDark ? const Color(0xFF171B21) : GlassConstants.cardBackground),
                 borderRadius: GlassConstants.defaultRadius,
                 border: Border.all(
-                  color: isGreen ? GlassConstants.borderSuccess : (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderMedium),
+                  color: isGreen ? GlassConstants.borderSuccess : (isDark ? const Color(0xFF262B33) : GlassConstants.borderMedium),
                   width: 1.5,
                 ),
               ),
@@ -763,7 +763,7 @@ class _ZariStatsModule extends StatelessWidget {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                               decoration: BoxDecoration(
-                                color: (isGreen ? GlassConstants.neonGreen : const Color(0xFF6B6F9A)).withValues(alpha: 0.15),
+                                color: (isGreen ? GlassConstants.neonGreen : const Color(0xFF8A929E)).withValues(alpha: 0.15),
                                 borderRadius: GlassConstants.pillRadius,
                               ),
                               child: Text(
@@ -772,7 +772,7 @@ class _ZariStatsModule extends StatelessWidget {
                                   fontFamily: 'JetBrainsMono',
                                   fontSize: 9,
                                   fontWeight: FontWeight.w700,
-                                  color: isGreen ? GlassConstants.neonGreen : const Color(0xFF6B6F9A),
+                                  color: isGreen ? GlassConstants.neonGreen : const Color(0xFF8A929E),
                                 ),
                               ),
                             ),
@@ -967,10 +967,10 @@ class _SectionCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF14162A) : Colors.white,
+        color: isDark ? const Color(0xFF12151A) : Colors.white,
         borderRadius: GlassConstants.defaultRadius,
         border: Border.all(
-          color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+          color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
           width: 1.5,
         ),
         boxShadow: GlassConstants.cardShadow,
@@ -1012,7 +1012,7 @@ class _DetailRow extends StatelessWidget {
               fontFamily: mono ? 'JetBrainsMono' : null,
               fontSize: mono ? 11 : 14,
               fontWeight: FontWeight.w600,
-              color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
+              color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
             ),
           ),
         ),
@@ -1033,10 +1033,10 @@ class _SystemInfoCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF14162A) : Colors.white,
+        color: isDark ? const Color(0xFF12151A) : Colors.white,
         borderRadius: GlassConstants.defaultRadius,
         border: Border.all(
-          color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+          color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
           width: 1.5,
         ),
         boxShadow: GlassConstants.cardShadow,

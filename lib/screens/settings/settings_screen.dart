@@ -143,7 +143,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF14162A),
+        backgroundColor: const Color(0xFF12151A),
         shape: RoundedRectangleBorder(
           borderRadius: GlassConstants.largeRadius,
           side: const BorderSide(color: GlassConstants.neonAmber, width: 1.5),
@@ -157,7 +157,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         content: const Text(
           'This will purge all local behavioral logs and context snapshot telemetry. Your trained model and app settings will remain intact.',
-          style: TextStyle(color: Color(0xFF9AA0C2), fontSize: 13),
+          style: TextStyle(color: Color(0xFFA3AAB5), fontSize: 13),
         ),
         actions: [
           TextButton(
@@ -194,7 +194,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF14162A),
+        backgroundColor: const Color(0xFF12151A),
         shape: RoundedRectangleBorder(
           borderRadius: GlassConstants.largeRadius,
           side: const BorderSide(color: GlassConstants.neonRed, width: 1.5),
@@ -208,7 +208,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         content: const Text(
           'WARNING: This action will permanently erase all behavioral logs, context vectors, and inference history on this computer.',
-          style: TextStyle(color: Color(0xFF9AA0C2), fontSize: 13),
+          style: TextStyle(color: Color(0xFFA3AAB5), fontSize: 13),
         ),
         actions: [
           TextButton(
@@ -245,7 +245,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final result = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF14162A),
+        backgroundColor: const Color(0xFF12151A),
         shape: RoundedRectangleBorder(
           borderRadius: GlassConstants.largeRadius,
           side: BorderSide(
@@ -351,7 +351,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 trailing: DropdownButton<int>(
                   value: prefs.retrainFrequencyDays,
                   underline: const SizedBox.shrink(),
-                  dropdownColor: const Color(0xFF1C1F3A),
+                  dropdownColor: const Color(0xFF171B21),
                   style: const TextStyle(
                     fontFamily: 'JetBrainsMono',
                     fontSize: 12,
@@ -380,7 +380,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 trailing: DropdownButton<String>(
                   value: prefs.modelSource,
                   underline: const SizedBox.shrink(),
-                  dropdownColor: const Color(0xFF1C1F3A),
+                  dropdownColor: const Color(0xFF171B21),
                   style: const TextStyle(
                     fontFamily: 'JetBrainsMono',
                     fontSize: 12,
@@ -443,7 +443,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF14162A),
+                          color: const Color(0xFF12151A),
                           borderRadius: GlassConstants.smallRadius,
                           border: Border.all(
                             color: _trainStatus.startsWith('Training complete')
@@ -560,7 +560,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 color: GlassConstants.neonViolet,
                 trailing: DropdownButton<String>(
                   value: prefs.predictionFrequency,
-                  dropdownColor: isDark ? const Color(0xFF1E2140) : Colors.white,
+                  dropdownColor: isDark ? const Color(0xFF1C2128) : Colors.white,
                   underline: const SizedBox.shrink(),
                   items: const [
                     DropdownMenuItem(value: 'high', child: Text('Aggressive (3s)')),
@@ -805,7 +805,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 color: GlassConstants.neonAmber,
                 trailing: DropdownButton<int>(
                   value: prefs.dataRetentionDays,
-                  dropdownColor: isDark ? const Color(0xFF1E2140) : Colors.white,
+                  dropdownColor: isDark ? const Color(0xFF1C2128) : Colors.white,
                   underline: const SizedBox.shrink(),
                   items: const [
                     DropdownMenuItem(value: 7, child: Text('7 Days')),
@@ -1133,8 +1133,8 @@ class _SectionWrapper extends StatelessWidget {
 
     return GlassCard(
       padding: const EdgeInsets.all(24),
-      backgroundColor: isDark ? const Color(0xFF14162A) : Colors.white,
-      borderColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+      backgroundColor: isDark ? const Color(0xFF12151A) : Colors.white,
+      borderColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1360,7 +1360,7 @@ class _ModelInfoCard extends StatelessWidget {
     return GlassCard(
       padding: const EdgeInsets.all(24),
       borderColor: GlassConstants.neonViolet.withValues(alpha: 0.35),
-      backgroundColor: isDark ? const Color(0xFF1C1F3A) : Colors.white,
+      backgroundColor: isDark ? const Color(0xFF171B21) : Colors.white,
       shadows: GlassConstants.cardShadow,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1459,16 +1459,16 @@ class _ModelInfoCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF14162A) : GlassConstants.inputBackground,
+              color: isDark ? const Color(0xFF12151A) : GlassConstants.inputBackground,
               borderRadius: GlassConstants.smallRadius,
-              border: Border.all(color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak),
+              border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
             ),
             child: Row(
               children: [
                 Icon(
                   Icons.info_outline_rounded,
                   size: 14,
-                  color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                  color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -1477,7 +1477,7 @@ class _ModelInfoCard extends StatelessWidget {
                     style: TextStyle(
                       fontFamily: 'JetBrainsMono',
                       fontSize: 10,
-                      color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted.withValues(alpha: 0.9),
+                      color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted.withValues(alpha: 0.9),
                     ),
                   ),
                 ),
@@ -1539,7 +1539,7 @@ class _ModelStatTile extends StatelessWidget {
               fontFamily: 'JetBrainsMono',
               fontSize: 13,
               fontWeight: FontWeight.w700,
-              color: isDark ? const Color(0xFFE8EAFF) : const Color(0xFF0F172A),
+              color: isDark ? const Color(0xFFE6E8EB) : const Color(0xFF0F172A),
             ),
           ),
         ],

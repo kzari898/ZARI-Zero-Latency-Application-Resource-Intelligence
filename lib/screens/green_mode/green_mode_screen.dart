@@ -58,7 +58,7 @@ class _GreenModeScreenState extends ConsumerState<GreenModeScreen>
     final accent      = isGreen ? GlassConstants.neonGreen : GlassConstants.neonCyan;
     final fillColor   = isGreen
         ? (isDark ? const Color(0xFF132A24) : GlassConstants.greenFill)
-        : (isDark ? const Color(0xFF14162A) : GlassConstants.cyanFill);
+        : (isDark ? const Color(0xFF12151A) : GlassConstants.cyanFill);
     final borderColor = isGreen ? GlassConstants.borderSuccess : GlassConstants.borderPrimary;
 
     return FadeTransition(
@@ -230,7 +230,7 @@ class _ToggleCard extends StatelessWidget {
                 shape: BoxShape.circle,
                 color: isGreen
                     ? GlassConstants.neonGreen.withValues(alpha: 0.15)
-                    : (isDark ? const Color(0xFF14162A) : Colors.white),
+                    : (isDark ? const Color(0xFF12151A) : Colors.white),
                 border: Border.all(color: accent.withValues(alpha: 0.4), width: 2),
               ),
               child: Icon(
@@ -270,7 +270,7 @@ class _ToggleCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(20),
                   color: isGreen
                       ? GlassConstants.neonGreen.withValues(alpha: 0.25)
-                      : (isDark ? const Color(0xFF14162A) : GlassConstants.cardBackground),
+                      : (isDark ? const Color(0xFF12151A) : GlassConstants.cardBackground),
                   border: Border.all(color: accent.withValues(alpha: 0.5), width: 1.5),
                 ),
                 child: Stack(
@@ -290,7 +290,7 @@ class _ToggleCard extends StatelessWidget {
                         child: Icon(
                           isGreen ? Icons.eco_rounded : Icons.power_settings_new_rounded,
                           size: 16,
-                          color: const Color(0xFF06070F),
+                          color: const Color(0xFF08090B),
                         ),
                       ),
                     ),
@@ -482,7 +482,7 @@ class _MetricBar extends StatelessWidget {
             curve: Curves.easeOutCubic,
             builder: (_, v, __) => LinearProgressIndicator(
               value: v, minHeight: 6,
-              backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+              backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
               valueColor: AlwaysStoppedAnimation<Color>(color),
             ),
           ),
@@ -561,7 +561,7 @@ class _EcoGoalsCard extends StatelessWidget {
               curve: Curves.easeOutCubic,
               builder: (_, v, __) => LinearProgressIndicator(
                 value: v, minHeight: 10,
-                backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+                backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
                 valueColor: const AlwaysStoppedAnimation<Color>(GlassConstants.neonGreen),
               ),
             ),
@@ -570,7 +570,7 @@ class _EcoGoalsCard extends StatelessWidget {
           Text(
             todayPct >= 1.0 ? '🎉 Daily goal reached!' : '${(todayPct * 100).round()}% of daily goal completed',
             style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 9,
-                color: todayPct >= 1.0 ? GlassConstants.neonGreen : (isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted)),
+                color: todayPct >= 1.0 ? GlassConstants.neonGreen : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted)),
           ),
           const SizedBox(height: 20),
 
@@ -593,10 +593,10 @@ class _EcoGoalsCard extends StatelessWidget {
               duration: const Duration(milliseconds: 300),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: unlocked ? (isDark ? const Color(0xFF132A24) : GlassConstants.greenFill) : (isDark ? const Color(0xFF14162A) : GlassConstants.cardBackground),
+                color: unlocked ? (isDark ? const Color(0xFF132A24) : GlassConstants.greenFill) : (isDark ? const Color(0xFF12151A) : GlassConstants.cardBackground),
                 borderRadius: GlassConstants.pillRadius,
                 border: Border.all(
-                  color: unlocked ? GlassConstants.borderSuccess : (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak),
+                  color: unlocked ? GlassConstants.borderSuccess : (isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
                   width: unlocked ? 1.5 : 1,
                 ),
                 boxShadow: unlocked ? [BoxShadow(color: GlassConstants.neonGreen.withValues(alpha: 0.2), blurRadius: 8)] : [],
@@ -608,12 +608,12 @@ class _EcoGoalsCard extends StatelessWidget {
                   name.split(' ').skip(1).join(' '),
                   style: TextStyle(
                     fontFamily: 'JetBrainsMono', fontSize: 10, fontWeight: FontWeight.w700,
-                    color: unlocked ? GlassConstants.neonGreen : const Color(0xFF6B6F9A),
+                    color: unlocked ? GlassConstants.neonGreen : const Color(0xFF8A929E),
                   ),
                 ),
                 if (!unlocked) ...[
                   const SizedBox(width: 4),
-                  const Icon(Icons.lock_outline_rounded, size: 10, color: Color(0xFF6B6F9A)),
+                  const Icon(Icons.lock_outline_rounded, size: 10, color: Color(0xFF8A929E)),
                 ],
               ]),
             );

@@ -172,7 +172,7 @@ class _PermissionsWizardScreenState extends State<PermissionsWizardScreen> {
                           Text(
                             p['title'],
                             style: theme.textTheme.headlineSmall?.copyWith(
-                              color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
+                              color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
                               fontWeight: FontWeight.bold,
                               letterSpacing: 2,
                             ),
@@ -183,7 +183,7 @@ class _PermissionsWizardScreenState extends State<PermissionsWizardScreen> {
                             p['description'],
                             textAlign: TextAlign.center,
                             style: theme.textTheme.bodyLarge?.copyWith(
-                              color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                              color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
                               height: 1.5,
                             ),
                           ),
@@ -233,7 +233,7 @@ class _PermissionsWizardScreenState extends State<PermissionsWizardScreen> {
                               Text(
                                 isWindowsPlan ? 'Validate & enable background service' : 'I agree to grant this permission',
                                 style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
+                                  color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
                                 ),
                               ),
                             ],
@@ -261,7 +261,7 @@ class _PermissionsWizardScreenState extends State<PermissionsWizardScreen> {
                                 decoration: BoxDecoration(
                                   color: dotIndex == _currentIndex 
                                       ? GlassConstants.neonCyan 
-                                      : (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak),
+                                      : (isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                               ),

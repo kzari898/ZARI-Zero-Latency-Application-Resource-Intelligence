@@ -305,7 +305,7 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF14162A),
+        backgroundColor: const Color(0xFF12151A),
         shape: RoundedRectangleBorder(
           borderRadius: GlassConstants.largeRadius,
           side: const BorderSide(color: GlassConstants.neonRed, width: 1.5),
@@ -319,7 +319,7 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
         ),
         content: const Text(
           'You will be signed out of your account on this device. Local offline prediction logs will remain saved locally.',
-          style: TextStyle(color: Color(0xFF9AA0C2), fontSize: 13),
+          style: TextStyle(color: Color(0xFFA3AAB5), fontSize: 13),
         ),
         actions: [
           TextButton(
@@ -411,8 +411,8 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
           // ── Section 1: Active Account Identity & Verification ─
           GlassCard(
             padding: const EdgeInsets.all(24),
-            backgroundColor: isDark ? const Color(0xFF14162A) : Colors.white,
-            borderColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+            backgroundColor: isDark ? const Color(0xFF12151A) : Colors.white,
+            borderColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -553,8 +553,8 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
           // ── Section 2: Password Management ───────────────────
           GlassCard(
             padding: const EdgeInsets.all(24),
-            backgroundColor: isDark ? const Color(0xFF14162A) : Colors.white,
-            borderColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+            backgroundColor: isDark ? const Color(0xFF12151A) : Colors.white,
+            borderColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -689,9 +689,9 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
                                   : const Icon(Icons.mail_outline_rounded, size: 16),
                               label: const Text('Forgot Current Password? Send Reset Email'),
                               style: OutlinedButton.styleFrom(
-                                foregroundColor: isDark ? const Color(0xFFB0B5DF) : GlassConstants.textMuted,
+                                foregroundColor: isDark ? const Color(0xFFB6BBC4) : GlassConstants.textMuted,
                                 side: BorderSide(
-                                  color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+                                  color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
                                 ),
                                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                               ),
@@ -709,8 +709,8 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
           // ── Section 3: Email Address Management ──────────────
           GlassCard(
             padding: const EdgeInsets.all(24),
-            backgroundColor: isDark ? const Color(0xFF14162A) : Colors.white,
-            borderColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+            backgroundColor: isDark ? const Color(0xFF12151A) : Colors.white,
+            borderColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -809,7 +809,7 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
           // ── Section 4: Sign Out / Danger Zone ────────────────
           GlassCard(
             padding: const EdgeInsets.all(24),
-            backgroundColor: isDark ? const Color(0xFF14162A) : Colors.white,
+            backgroundColor: isDark ? const Color(0xFF12151A) : Colors.white,
             borderColor: GlassConstants.neonRed.withValues(alpha: 0.35),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

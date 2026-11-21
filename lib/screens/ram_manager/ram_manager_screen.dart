@@ -212,7 +212,7 @@ class _RamUsageBar extends StatelessWidget {
               builder: (_, v, __) => LinearProgressIndicator(
                 value: v,
                 minHeight: 10,
-                backgroundColor: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak,
+                backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
                 valueColor: AlwaysStoppedAnimation<Color>(color),
               ),
             ),
@@ -255,7 +255,7 @@ class _RamSegment extends StatelessWidget {
           style: TextStyle(
             fontFamily: 'JetBrainsMono',
             fontSize: 11,
-            color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+            color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
           ),
         ),
       ],
@@ -350,7 +350,7 @@ class _ProcessToolbar extends StatelessWidget {
             style: TextStyle(
               fontFamily: 'JetBrainsMono',
               fontSize: 13,
-              color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
+              color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
             ),
             decoration: const InputDecoration(
               hintText: 'Filter processes...',
@@ -364,20 +364,20 @@ class _ProcessToolbar extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF1C1F3A) : GlassConstants.cardBackground,
+            color: isDark ? const Color(0xFF171B21) : GlassConstants.cardBackground,
             borderRadius: GlassConstants.smallRadius,
             border: Border.all(
-              color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderMedium,
+              color: isDark ? const Color(0xFF262B33) : GlassConstants.borderMedium,
             ),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
               value: sortBy,
-              dropdownColor: isDark ? const Color(0xFF1C1F3A) : Colors.white,
+              dropdownColor: isDark ? const Color(0xFF171B21) : Colors.white,
               style: TextStyle(
                 fontFamily: 'JetBrainsMono',
                 fontSize: 12,
-                color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
+                color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
               ),
               items: const [
                 DropdownMenuItem(value: 'memory', child: Text('Sort: Memory')),
@@ -399,12 +399,12 @@ class _ProcessToolbar extends StatelessWidget {
             decoration: BoxDecoration(
               color: showZombiesOnly
                   ? (isDark ? const Color(0xFF28141D) : GlassConstants.redFill)
-                  : (isDark ? const Color(0xFF1C1F3A) : GlassConstants.cardBackground),
+                  : (isDark ? const Color(0xFF171B21) : GlassConstants.cardBackground),
               borderRadius: GlassConstants.smallRadius,
               border: Border.all(
                 color: showZombiesOnly
                     ? (isDark ? GlassConstants.borderDanger.withValues(alpha: 0.5) : GlassConstants.borderDanger)
-                    : (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderMedium),
+                    : (isDark ? const Color(0xFF262B33) : GlassConstants.borderMedium),
               ),
             ),
             child: Row(
@@ -414,7 +414,7 @@ class _ProcessToolbar extends StatelessWidget {
                   size: 16,
                   color: showZombiesOnly
                       ? GlassConstants.neonRed
-                      : (isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted),
+                      : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
                 ),
                 const SizedBox(width: 6),
                 Text(
@@ -426,7 +426,7 @@ class _ProcessToolbar extends StatelessWidget {
                     letterSpacing: 1,
                     color: showZombiesOnly
                         ? GlassConstants.neonRed
-                        : (isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted),
+                        : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
                   ),
                 ),
               ],
@@ -448,7 +448,7 @@ class _ProcessTableHeader extends StatelessWidget {
       fontSize: 10,
       fontWeight: FontWeight.w700,
       letterSpacing: 1.5,
-      color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+      color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
     );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -499,7 +499,7 @@ class _ProcessRowState extends State<_ProcessRow> {
               : _hovered
               ? (isDark
                   ? Colors.white.withValues(alpha: 0.06)
-                  : const Color(0xFF6C47FF).withValues(alpha: 0.05))
+                  : const Color(0xFF2B72E0).withValues(alpha: 0.05))
               : Colors.transparent,
           border: isZomb
               ? const Border(
@@ -552,7 +552,7 @@ class _ProcessRowState extends State<_ProcessRow> {
                         color: isZomb
                             ? GlassConstants.neonRed
                             : (isDark
-                                ? const Color(0xFFE8EAFF)
+                                ? const Color(0xFFE6E8EB)
                                 : GlassConstants.textPrimary),
                       ),
                       overflow: TextOverflow.ellipsis,
@@ -565,7 +565,7 @@ class _ProcessRowState extends State<_ProcessRow> {
                         style: TextStyle(
                           fontFamily: 'JetBrainsMono',
                           fontSize: 10,
-                          color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                          color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -610,7 +610,7 @@ class _ProcessRowState extends State<_ProcessRow> {
                   fontSize: 13,
                   color: p.cpuPercent > 15
                       ? GlassConstants.neonAmber
-                      : (isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted),
+                      : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
                 ),
                 textAlign: TextAlign.right,
               ),
@@ -628,7 +628,7 @@ class _ProcessRowState extends State<_ProcessRow> {
                   letterSpacing: 1,
                   color: isZomb
                       ? GlassConstants.neonRed
-                      : (isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted),
+                      : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
                 ),
                 textAlign: TextAlign.right,
               ),
@@ -759,7 +759,7 @@ class _PreloadedRamShelf extends StatelessWidget {
                 Text(
                   'Standby memory pre-warmed for zero-latency launch',
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: isDark ? const Color(0xFF8A90B2) : Colors.black54,
+                    color: isDark ? const Color(0xFF8A929E) : Colors.black54,
                     fontSize: 11,
                   ),
                 ),

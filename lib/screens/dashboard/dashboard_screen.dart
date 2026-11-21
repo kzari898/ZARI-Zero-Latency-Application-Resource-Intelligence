@@ -21,6 +21,7 @@ import '../../services/app_prefs_service.dart';
 import '../../services/green_mode_service.dart';
 import '../../services/game_mode_service.dart';
 import '../../screens/inference/feature_inference_screen.dart';
+import '../../widgets/glass_card.dart';
 import '../../widgets/metric_tile.dart';
 import '../../widgets/status_indicator.dart';
 import '../../widgets/app_list_card.dart';
@@ -187,10 +188,9 @@ class _Header extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final isGreenMode = ref.watch(greenModeProvider);
-    final hour  = DateTime.now().hour;
-    final greeting = hour < 12 ? '🌅  GOOD MORNING'
-        : hour < 17 ? '☀️  GOOD AFTERNOON' : '🌙  GOOD EVENING';
     final now  = DateTime.now();
+    final greeting = now.hour < 12 ? 'Good morning'
+        : now.hour < 17 ? 'Good afternoon' : 'Good evening';
     final time = '${now.hour.toString().padLeft(2,'0')}:${now.minute.toString().padLeft(2,'0')}';
 
     return Row(
@@ -199,30 +199,56 @@ class _Header extends ConsumerWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(greeting,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: GlassConstants.neonViolet, letterSpacing: 2,
-                )),
-            const SizedBox(height: 6),
-            ShaderMask(
-              shaderCallback: (b) => GlassConstants.cyanGradient.createShader(b),
-              child: Text('Z.A.R.I Dashboard',
-                  style: theme.textTheme.headlineLarge?.copyWith(
-                    color: Colors.white, letterSpacing: 4, fontWeight: FontWeight.w800,
-                  )),
-            ),
+            Text('$greeting · $time', style: theme.textTheme.bodyMedium),
             const SizedBox(height: 4),
-            Text('Real-time intelligence dashboard · $time',
+            Text('Dashboard', style: theme.textTheme.headlineLarge),
+            const SizedBox(height: 4),
+            Text('Live memory, predictions and preloading on this PC',
                 style: theme.textTheme.bodyMedium),
           ],
         ),
         const Spacer(),
         const _GameModePill(),
-        const SizedBox(width: 12),
+        const SizedBox(width: 10),
         _EcoModePill(isGreenMode: isGreenMode),
-        const SizedBox(width: 12),
-        _StatusPill(),
+        const SizedBox(width: 10),
+        const _Pill(
+          color: GlassConstants.neonGreen,
+          child: StatusIndicator(status: SystemStatus.running, label: 'ZARI ACTIVE'),
+        ),
       ],
+    );
+  }
+}
+
+/// One status-pill look for the header: tinted fill, thin border, no glow.
+class _Pill extends StatelessWidget {
+  final Color color;
+  final IconData? icon;
+  final String? label;
+  final Widget? child;
+  const _Pill({required this.color, this.icon, this.label, this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(minHeight: 40),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(color.withValues(alpha: 0.10), Theme.of(context).colorScheme.surface),
+        borderRadius: GlassConstants.pillRadius,
+        border: Border.all(color: color.withValues(alpha: 0.45)),
+      ),
+      child: child ?? Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[Icon(icon, color: color, size: 16), const SizedBox(width: 8)],
+          Text(label ?? '', style: TextStyle(
+            fontFamily: 'JetBrainsMono', fontSize: 11,
+            fontWeight: FontWeight.w600, color: color, letterSpacing: 0.6,
+          )),
+        ],
+      ),
     );
   }
 }
@@ -234,42 +260,10 @@ class _GameModePill extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final game = ref.watch(gameModeProvider);
     if (!game.isGamingActive) return const SizedBox.shrink();
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: GlassConstants.neonViolet.withValues(alpha: 0.15),
-        borderRadius: GlassConstants.pillRadius,
-        border: Border.all(color: GlassConstants.neonViolet, width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: GlassConstants.neonViolet.withValues(alpha: 0.35),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            Icons.sports_esports_rounded,
-            color: GlassConstants.neonViolet,
-            size: 16,
-          ),
-          const SizedBox(width: 8),
-          Text(
-            '🎮 ${game.activeGameName.toUpperCase()} · ${game.formattedDuration}',
-            style: const TextStyle(
-              fontFamily: 'JetBrainsMono',
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: GlassConstants.neonViolet,
-              letterSpacing: 1.2,
-            ),
-          ),
-        ],
-      ),
+    return _Pill(
+      color: GlassConstants.neonViolet,
+      icon: Icons.sports_esports_rounded,
+      label: '${game.activeGameName} · ${game.formattedDuration}',
     );
   }
 }
@@ -280,102 +274,17 @@ class _EcoModePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final color = isGreenMode ? GlassConstants.neonGreen : GlassConstants.neonAmber;
-    final bgColor = isGreenMode
-        ? (isDark ? const Color(0xFF132A24) : GlassConstants.greenFill)
-        : (isDark ? const Color(0xFF281F10) : GlassConstants.neonAmber.withValues(alpha: 0.10));
-    final borderColor = isGreenMode
-        ? GlassConstants.borderSuccess
-        : (isDark ? GlassConstants.neonAmber.withValues(alpha: 0.5) : GlassConstants.neonAmber.withValues(alpha: 0.35));
-
-    return InkWell(
-      onTap: () => context.push(AppRoutes.greenMode),
-      borderRadius: GlassConstants.pillRadius,
-      child: Tooltip(
-        message: isGreenMode
-            ? 'Green Mode is Active (Lower CPU & RAM polling)'
-            : 'Standard Mode (Click to configure Green Mode)',
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: GlassConstants.pillRadius,
-            border: Border.all(color: borderColor, width: 1.5),
-            boxShadow: [
-              if (isGreenMode)
-                BoxShadow(
-                  color: GlassConstants.neonGreen.withValues(alpha: 0.20),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
-                ),
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                isGreenMode ? Icons.eco_rounded : Icons.bolt_rounded,
-                color: color,
-                size: 16,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                isGreenMode ? 'ECO ACTIVE' : 'STANDARD',
-                style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: color,
-                  letterSpacing: 1.2,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusPill extends StatefulWidget {
-  @override
-  State<_StatusPill> createState() => _StatusPillState();
-}
-
-class _StatusPillState extends State<_StatusPill>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _ctrl;
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(vsync: this,
-        duration: const Duration(milliseconds: 1200))..repeat(reverse: true);
-  }
-  @override
-  void dispose() { _ctrl.dispose(); super.dispose(); }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final baseFill = isDark ? const Color(0xFF132A24) : GlassConstants.greenFill;
-    return AnimatedBuilder(
-      animation: _ctrl,
-      builder: (_, __) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-        decoration: BoxDecoration(
-          color: Color.lerp(baseFill,
-              GlassConstants.neonGreen.withValues(alpha: isDark ? 0.25 : 0.18), _ctrl.value),
-          borderRadius: GlassConstants.pillRadius,
-          border: Border.all(color: GlassConstants.borderSuccess, width: 1.5),
-          boxShadow: [BoxShadow(
-            color: GlassConstants.neonGreen.withValues(alpha: 0.20 * _ctrl.value),
-            blurRadius: 12, offset: const Offset(0, 4),
-          )],
-        ),
-        child: const StatusIndicator(
-          status: SystemStatus.running,
-          label: 'ZARI ACTIVE',
+    return Tooltip(
+      message: isGreenMode
+          ? 'Green Mode is on (lower CPU and RAM polling)'
+          : 'Standard mode. Click to set up Green Mode',
+      child: InkWell(
+        onTap: () => context.push(AppRoutes.greenMode),
+        borderRadius: GlassConstants.pillRadius,
+        child: _Pill(
+          color: isGreenMode ? GlassConstants.neonGreen : GlassConstants.neonAmber,
+          icon: isGreenMode ? Icons.eco_rounded : Icons.bolt_rounded,
+          label: isGreenMode ? 'ECO ACTIVE' : 'STANDARD',
         ),
       ),
     );
@@ -394,7 +303,9 @@ class _MetricsRow extends ConsumerWidget {
     final modelInfo = prefs?.modelInfo;
     final hit = ref.watch(liveHitRateProvider).value;
 
-    return Row(
+    // IntrinsicHeight + stretch: every tile matches the tallest one.
+    return IntrinsicHeight(child: Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(child: MetricTile(
           label: 'RAM Used', icon: Icons.memory_rounded,
@@ -406,14 +317,12 @@ class _MetricsRow extends ConsumerWidget {
         Expanded(child: MetricTile(
           label: 'RAM Free', icon: Icons.check_circle_outline_rounded,
           value: ram != null ? ram.freeGb.toStringAsFixed(1) : '--', unit: 'GB',
-          valueColor: GlassConstants.neonGreen,
         )),
         const SizedBox(width: 12),
         Expanded(child: MetricTile(
           // Estimated from a per-preload constant; not a measured launch time.
           label: 'Time Saved (est.)', icon: Icons.bolt_rounded,
           value: prefs?.timeSavedLabel ?? '0.0s', unit: '',
-          valueColor: GlassConstants.neonAmber,
           subtitle: '${prefs?.preloadCount ?? 0} preloads',
         )),
         const SizedBox(width: 12),
@@ -421,7 +330,6 @@ class _MetricsRow extends ConsumerWidget {
           // Measured: predicted app opened within 10 min (backend-scored).
           label: 'Hit Rate (7d)', icon: Icons.track_changes_rounded,
           value: hit?.label ?? '--', unit: '',
-          valueColor: GlassConstants.neonGreen,
           subtitle: hit == null || hit.scored == 0
               ? 'no scored predictions yet'
               : '${hit.hits}/${hit.scored} opened ≤10 min',
@@ -431,7 +339,6 @@ class _MetricsRow extends ConsumerWidget {
           // Held-out accuracy on the most recent data, from training_status.json.
           label: 'Model Accuracy', icon: Icons.psychology_rounded,
           value: modelInfo?.accuracyLabel ?? '--', unit: '',
-          valueColor: GlassConstants.neonCyan,
           subtitle: (modelInfo?.heldOutSummary.isNotEmpty ?? false)
               ? modelInfo!.heldOutSummary
               : '${modelInfo?.datasetLabel ?? "--"} samples',
@@ -440,7 +347,6 @@ class _MetricsRow extends ConsumerWidget {
         Expanded(child: MetricTile(
           label: 'Processes', icon: Icons.apps_rounded,
           value: monitor.processes.length.toString(), unit: '',
-          valueColor: GlassConstants.neonViolet,
         )),
         const SizedBox(width: 12),
         Expanded(child: MetricTile(
@@ -451,7 +357,7 @@ class _MetricsRow extends ConsumerWidget {
           isHighlighted: monitor.zombieProcesses.isNotEmpty,
         )),
       ],
-    );
+    ));
   }
 
   Color _ramColor(double pct) {
@@ -479,9 +385,9 @@ class _RamGaugeCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF14162A) : Colors.white,
+        color: isDark ? const Color(0xFF12151A) : Colors.white,
         borderRadius: GlassConstants.largeRadius,
-        border: Border.all(color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak, width: 1.5),
+        border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
         boxShadow: GlassConstants.cardShadow,
       ),
       child: Column(
@@ -583,7 +489,7 @@ class _EnginePipelineCard extends ConsumerWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final st = ref.watch(engineStatusProvider).value;
-    final muted = isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted;
+    final muted = isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted;
     final mono = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11, color: isDark ? Colors.white70 : Colors.black87);
 
     Widget stat(String label, String value, Color color) => Expanded(
@@ -599,9 +505,9 @@ class _EnginePipelineCard extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF14162A) : Colors.white,
+        color: isDark ? const Color(0xFF12151A) : Colors.white,
         borderRadius: GlassConstants.defaultRadius,
-        border: Border.all(color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak, width: 1.5),
+        border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
         boxShadow: GlassConstants.cardShadow,
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -667,7 +573,7 @@ class _EnginePipelineCard extends ConsumerWidget {
             '${st.audioDevice != null ? ' • audio ${st.audioDevice}${st.headphones ? ' (headphones)' : ''}' : ''}'
             '${st.game != null ? ' • game ${st.game}' : ''}'
             '${st.unavailableApps.isNotEmpty ? ' • not installed: ${st.unavailableApps.join(', ')}' : ''}',
-            style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 9, color: muted),
+            style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: muted),
           ),
         ],
       ]),
@@ -684,8 +590,8 @@ class _SparklineCard extends ConsumerWidget {
     final history = ref.watch(ramHistoryProvider);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final muted = isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted;
-    final mono = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 9, color: muted);
+    final muted = isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted;
+    final mono = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: muted);
 
     if (history.length < 2) {
       return Container(
@@ -717,9 +623,9 @@ class _SparklineCard extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF14162A) : Colors.white,
+        color: isDark ? const Color(0xFF12151A) : Colors.white,
         borderRadius: GlassConstants.defaultRadius,
-        border: Border.all(color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak, width: 1.5),
+        border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
         boxShadow: GlassConstants.cardShadow,
       ),
       child: Column(
@@ -767,13 +673,13 @@ class _SparklineCard extends ConsumerWidget {
                   verticalInterval: 60,
                   horizontalInterval: (range.max - range.min) / 4,
                   getDrawingHorizontalLine: (_) => FlLine(
-                    color: isDark ? const Color(0xFF2A2D4A).withValues(alpha: 0.6) : GlassConstants.borderWeak,
+                    color: isDark ? const Color(0xFF262B33).withValues(alpha: 0.6) : GlassConstants.borderWeak,
                     strokeWidth: 1,
                     dashArray: [4, 4],
                   ),
                   getDrawingVerticalLine: (_) => FlLine(
                     color: isDark
-                        ? const Color(0xFF2A2D4A).withValues(alpha: 0.35)
+                        ? const Color(0xFF262B33).withValues(alpha: 0.35)
                         : GlassConstants.borderWeak.withValues(alpha: 0.5),
                     strokeWidth: 1,
                   ),
@@ -832,7 +738,7 @@ class _SparklineCard extends ConsumerWidget {
                     isCurved: true,
                     curveSmoothness: 0.2,
                     preventCurveOverShooting: true,
-                    gradient: const LinearGradient(colors: [GlassConstants.neonViolet, GlassConstants.neonCyan]),
+                    color: GlassConstants.neonViolet,
                     barWidth: 2.2,
                     isStrokeCapRound: true,
                     dotData: FlDotData(
@@ -840,7 +746,7 @@ class _SparklineCard extends ConsumerWidget {
                       checkToShowDot: (spot, _) => spot.x == spots.last.x,
                       getDotPainter: (spot, percent, barData, index) => FlDotCirclePainter(
                         radius: 4,
-                        color: GlassConstants.neonCyan,
+                        color: GlassConstants.neonViolet,
                         strokeWidth: 2,
                         strokeColor: Colors.white,
                       ),
@@ -849,8 +755,8 @@ class _SparklineCard extends ConsumerWidget {
                       show: true,
                       gradient: LinearGradient(
                         colors: [
-                          GlassConstants.neonCyan.withValues(alpha: 0.25),
-                          GlassConstants.neonViolet.withValues(alpha: 0.04),
+                          GlassConstants.neonViolet.withValues(alpha: 0.20),
+                          GlassConstants.neonViolet.withValues(alpha: 0.0),
                         ],
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
@@ -883,139 +789,94 @@ class _LiveInferenceBadge extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme      = Theme.of(context);
-    final isDark     = theme.brightness == Brightness.dark;
     final predState  = ref.watch(predictionProvider);
     final prediction = predState.prediction;
     final appName    = prediction?.predictedAppName ?? '---';
     final confidence = prediction?.confidenceScore  ?? 0.0;
     final shouldPreload = prediction?.shouldPreload  ?? false;
-    final accentColor   = shouldPreload ? GlassConstants.neonGreen : GlassConstants.neonCyan;
+    final accentColor   = shouldPreload ? GlassConstants.neonGreen : GlassConstants.neonViolet;
 
-    return GestureDetector(
+    return GlassCard(
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(22),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: shouldPreload
-
-                ? [isDark ? const Color(0xFF132A24) : const Color(0xFFDFF9F3), isDark ? const Color(0xFF14162A) : Colors.white]
-                : [isDark ? const Color(0xFF1F1838) : GlassConstants.violetFill, isDark ? const Color(0xFF14162A) : Colors.white],
-            begin: Alignment.topLeft, end: Alignment.bottomRight,
-          ),
-          borderRadius: GlassConstants.largeRadius,
-          border: Border.all(
-            color: shouldPreload
-                ? (isDark ? GlassConstants.neonGreen.withValues(alpha: 0.5) : GlassConstants.borderSuccess)
-                : (isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderPrimary),
-            width: 1.5,
-          ),
-          boxShadow: shouldPreload ? GlassConstants.successShadow : GlassConstants.accentShadow,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: accentColor.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(Icons.psychology_rounded, color: accentColor, size: 18),
+      padding: const EdgeInsets.all(22),
+      borderRadius: GlassConstants.largeRadius,
+      borderColor: shouldPreload ? accentColor.withValues(alpha: 0.5) : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: accentColor.withValues(alpha: 0.12),
+                    borderRadius: GlassConstants.smallRadius,
                   ),
-                  const SizedBox(width: 10),
-                  Text('ML PREDICTION', style: theme.textTheme.labelSmall),
-                ]),
-                if (shouldPreload) _PreloadBadge(),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Text(appName,
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  color: accentColor, fontWeight: FontWeight.w800,
-                )),
-            const SizedBox(height: 4),
-            Text('Predicted next application to launch',
-                style: theme.textTheme.bodyMedium),
-            const SizedBox(height: 12),
-            Row(children: [
-              Text('${(confidence * 100).toStringAsFixed(1)}%',
-                  style: TextStyle(fontFamily: 'JetBrainsMono',
-                      fontSize: 14, fontWeight: FontWeight.w700, color: accentColor)),
-              const SizedBox(width: 8),
-              Expanded(child: ClipRRect(
-                borderRadius: GlassConstants.pillRadius,
-                child: LinearProgressIndicator(
-                  value: confidence, minHeight: 6,
-                  backgroundColor: accentColor.withValues(alpha: 0.10),
-                  valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+                  child: Icon(Icons.psychology_rounded, color: accentColor, size: 18),
                 ),
-              )),
-            ]),
-            const SizedBox(height: 12),
-            Row(children: [
-              Icon(Icons.open_in_new_rounded, size: 12, color: accentColor),
-              const SizedBox(width: 6),
-              Text('TAP TO VIEW FULL INFERENCE',
-                  style: theme.textTheme.labelSmall?.copyWith(color: accentColor)),
-            ]),
-          ],
-        ),
+                const SizedBox(width: 10),
+                Text('ML PREDICTION', style: theme.textTheme.labelSmall),
+              ]),
+              if (shouldPreload) const _PreloadBadge(),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text(appName, style: theme.textTheme.headlineMedium),
+          const SizedBox(height: 4),
+          Text('Predicted next application to launch',
+              style: theme.textTheme.bodyMedium),
+          const SizedBox(height: 12),
+          Row(children: [
+            Text('${(confidence * 100).toStringAsFixed(1)}%',
+                style: TextStyle(fontFamily: 'JetBrainsMono',
+                    fontSize: 14, fontWeight: FontWeight.w700, color: accentColor)),
+            const SizedBox(width: 8),
+            Expanded(child: ClipRRect(
+              borderRadius: GlassConstants.pillRadius,
+              child: LinearProgressIndicator(
+                value: confidence, minHeight: 6,
+                backgroundColor: accentColor.withValues(alpha: 0.12),
+                valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+              ),
+            )),
+          ]),
+          const SizedBox(height: 12),
+          Row(children: [
+            Text('Open full inference',
+                style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary)),
+            const SizedBox(width: 4),
+            Icon(Icons.arrow_forward_rounded, size: 14, color: theme.colorScheme.primary),
+          ]),
+        ],
       ),
     );
   }
 }
 
-class _PreloadBadge extends StatefulWidget {
-  @override
-  State<_PreloadBadge> createState() => _PreloadBadgeState();
-}
-
-class _PreloadBadgeState extends State<_PreloadBadge>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _ctrl;
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(vsync: this,
-        duration: const Duration(milliseconds: 1000))..repeat(reverse: true);
-  }
-  @override
-  void dispose() { _ctrl.dispose(); super.dispose(); }
+class _PreloadBadge extends StatelessWidget {
+  const _PreloadBadge();
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final baseFill = isDark ? const Color(0xFF132A24) : GlassConstants.greenFill;
-    return AnimatedBuilder(
-      animation: _ctrl,
-      builder: (_, __) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: Color.lerp(baseFill,
-              GlassConstants.neonGreen.withValues(alpha: isDark ? 0.35 : 0.28), _ctrl.value),
-          borderRadius: GlassConstants.pillRadius,
-          border: Border.all(color: GlassConstants.borderSuccess),
-          boxShadow: [BoxShadow(
-            color: GlassConstants.neonGreen.withValues(alpha: 0.20 * _ctrl.value),
-            blurRadius: 8,
-          )],
-        ),
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.bolt_rounded, size: 11, color: GlassConstants.neonGreen),
-            SizedBox(width: 4),
-            Text('PRE-LOAD', style: TextStyle(fontFamily: 'JetBrainsMono',
-                fontSize: 9, fontWeight: FontWeight.w800,
-                letterSpacing: 1.5, color: GlassConstants.neonGreen)),
-          ],
-        ),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: GlassConstants.neonGreen.withValues(alpha: 0.14),
+        borderRadius: GlassConstants.pillRadius,
+        border: Border.all(color: GlassConstants.neonGreen.withValues(alpha: 0.5)),
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.bolt_rounded, size: 12, color: GlassConstants.neonGreen),
+          SizedBox(width: 4),
+          Text('PRE-LOAD', style: TextStyle(fontFamily: 'JetBrainsMono',
+              fontSize: 10, fontWeight: FontWeight.w700,
+              letterSpacing: 0.8, color: GlassConstants.neonGreen)),
+        ],
       ),
     );
   }
@@ -1115,9 +976,9 @@ class _ActivityFeed extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF14162A) : Colors.white,
+        color: isDark ? const Color(0xFF12151A) : Colors.white,
         borderRadius: GlassConstants.largeRadius,
-        border: Border.all(color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak, width: 1.5),
+        border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
         boxShadow: GlassConstants.cardShadow,
       ),
       child: Column(
@@ -1150,7 +1011,7 @@ class _ActivityFeed extends ConsumerWidget {
                   SizedBox(width: 5),
                   Text('LIVE',
                     style: TextStyle(
-                      fontFamily: 'JetBrainsMono', fontSize: 9,
+                      fontFamily: 'JetBrainsMono', fontSize: 10,
                       color: GlassConstants.neonGreen, fontWeight: FontWeight.w700,
                       letterSpacing: 1.2,
                     )),
@@ -1165,7 +1026,7 @@ class _ActivityFeed extends ConsumerWidget {
                     child: Text('Waiting for system data…',
                       style: TextStyle(
                         fontFamily: 'JetBrainsMono', fontSize: 11,
-                        color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted,
+                        color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
                       )),
                   )
                 : ListView.builder(
@@ -1218,7 +1079,7 @@ class _ActivityRow extends StatelessWidget {
                 ),
                 if (!isLast)
                   Expanded(child: Center(
-                    child: Container(width: 1.5, color: isDark ? const Color(0xFF2A2D4A) : GlassConstants.borderWeak),
+                    child: Container(width: 1, color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
                   )),
               ],
             ),
@@ -1233,7 +1094,7 @@ class _ActivityRow extends StatelessWidget {
                 children: [
                   Text(item.text,
                     style: theme.textTheme.bodyMedium?.copyWith(
-                      color: isDark ? const Color(0xFFE8EAFF) : GlassConstants.textPrimary,
+                      color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
                       fontWeight: FontWeight.w500,
                     )),
                   const SizedBox(height: 2),
@@ -1249,8 +1110,8 @@ class _ActivityRow extends StatelessWidget {
                       const SizedBox(width: 5),
                       Text(item.time,
                         style: TextStyle(
-                          fontFamily: 'JetBrainsMono', fontSize: 9,
-                          color: isDark ? const Color(0xFF6B6F9A) : GlassConstants.textMuted, letterSpacing: 0.5,
+                          fontFamily: 'JetBrainsMono', fontSize: 10,
+                          color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted, letterSpacing: 0.5,
                         )),
                     ],
                   ),
