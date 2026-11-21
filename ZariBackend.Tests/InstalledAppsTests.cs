@@ -160,4 +160,50 @@ public class HeavyAppPrelauncherTests
         }
         finally { Directory.Delete(root, true); }
     }
+
+    [Fact]
+    public void Game_files_of_every_type_are_warmed_including_unreal_paks()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"zari_game_{Guid.NewGuid():N}", "Games", "G");
+        try
+        {
+            string bin = Path.Combine(root, "Binaries", "Win64");
+            Directory.CreateDirectory(bin);
+            Directory.CreateDirectory(Path.Combine(root, "Content", "Paks"));
+            string exe = Path.Combine(bin, "G-Win64-Shipping.exe");
+            File.WriteAllText(exe, "MZ");
+            File.WriteAllText(Path.Combine(root, "Content", "Paks", "g.pak"), "x");
+            File.WriteAllText(Path.Combine(root, "Content", "music.bnk"), "x");
+
+            Assert.True(AppWarmer.LooksLikeGame(exe));
+            var all = AppWarmer.FilesToWarm(exe, allFiles: true).Select(Path.GetFileName).ToList();
+            Assert.Contains("g.pak", all);                                    // Content\Paks reached from Binaries\Win64
+            Assert.Contains("music.bnk", all);                                // any data file, not only exe/dll types
+            Assert.DoesNotContain("music.bnk", AppWarmer.FilesToWarm(exe).Select(Path.GetFileName));
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(Path.GetDirectoryName(root))!, true); }
+    }
+
+    [Theory]
+    [InlineData(@"E:\Games\Gun\Gun.exe", true)]
+    [InlineData(@"D:\SteamLibrary\steamapps\common\Combat Master\CombatMaster.exe", true)]
+    [InlineData(@"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe", false)]
+    [InlineData(@"C:\Program Files\Microsoft VS Code\Code.exe", false)]
+    public void Games_are_recognised_by_install_path(string exe, bool game) =>
+        Assert.Equal(game, AppWarmer.LooksLikeGame(exe));
+
+    [Fact]
+    public void A_running_app_counts_as_open_even_without_a_window()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"zari_loc_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var loc = new AppLocator(Path.Combine(dir, "app_paths.json"));
+            loc.Learn("zz self", Environment.ProcessPath!);              // this test process: running, no window
+            loc.Learn("edge", Environment.ProcessPath!);                 // Edge startup boost: running, but not "open"
+            Assert.Equal(new[] { "zz self" }, loc.RunningLabels(new[] { "zz self", "zz not running app", "edge" }));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

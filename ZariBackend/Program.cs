@@ -498,7 +498,11 @@ _ = Task.Run(async () =>
         var networkScores = engine.ScoreNetwork(raw);
 
         // Shadow-score both models on every tick so each has a live hit rate.
-        var openSet = new HashSet<string>(ctx.RunningApps.Select(AppName.Normalize));
+        // "Open" = a visible window OR the app's process running in the tray/background.
+        var knownLabels = (forestScores?.Labels ?? Enumerable.Empty<string>())
+            .Concat(networkScores?.Labels ?? Enumerable.Empty<string>()).Concat(prefs.PinnedApps);
+        var openApps = ctx.RunningApps.Concat(locator.RunningLabels(knownLabels)).ToList();
+        var openSet = new HashSet<string>(openApps.Select(AppName.Normalize));
         var notInstalled = installed.Unavailable;   // uninstalled / never found on this PC
         foreach (var (name, sc) in new[] { (ModelHealth.Forest, forestScores), (ModelHealth.Network, networkScores) })
         {
@@ -520,8 +524,8 @@ _ = Task.Run(async () =>
                      : ReferenceEquals(primary, networkScores) ? forestScores : null;
 
         var plan = PreloadPlanner.Plan(primary.Labels, primary.Probs, verifier?.Labels, verifier?.Probs,
-                                       ctx.RunningApps, prefs, notInstalled);
-        var prediction = engine.ToResult(primary, plan, ctx.RunningApps);
+                                       openApps, prefs, notInstalled);
+        var prediction = engine.ToResult(primary, plan, openApps);
         engineStatus.Prediction = prediction;
         engineStatus.Plan = plan;
 

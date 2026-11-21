@@ -182,6 +182,26 @@ namespace ZariBackend
             finally { CloseHandle(h); }
         }
 
+        /// <summary>
+        /// Labels whose executable is running now, with or without a window: an app in the
+        /// tray or background (Spotify, WhatsApp, Steam, Edge startup boost) is already loaded,
+        /// so it must not be predicted, preloaded or offered in a toast.
+        /// </summary>
+        public List<string> RunningLabels(IEnumerable<string> labels)
+        {
+            var running = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in Process.GetProcesses()) { using (p) running.Add(p.ProcessName); }
+            return labels.Where(l => !WindowOnlyApps.Contains(AppName.Normalize(l)) &&
+                                     Resolve(l) is { } exe && running.Contains(Path.GetFileNameWithoutExtension(exe)))
+                         .Distinct().ToList();
+        }
+
+        /// <summary>
+        /// Apps that run hidden from boot (Edge startup boost, Steam -silent): their background
+        /// process says nothing about use, so they count as open only with a visible window.
+        /// </summary>
+        public static readonly HashSet<string> WindowOnlyApps = new(StringComparer.Ordinal) { "edge", "steam client webhelper" };
+
         /// <summary>Full path of the executable for a model label, or null if it cannot be found.</summary>
         public string? Resolve(string label)
         {

@@ -72,11 +72,16 @@ namespace ZariBackend
             // Java IDEs (Android Studio, IntelliJ, PyCharm...) load ~1-3 GB of jars at
             // startup; a 512 MB budget stops half-way. They get the files they really
             // load, in load order, and a budget sized to free RAM (keeping 3 GB free).
+            // Games get the same large budget over all their data files (textures, sound banks,
+            // packs): starting a game hidden is not possible (fullscreen mode switch, audio), so
+            // loading its files into RAM is how a game is "loaded in the background".
             string? ideRoot = JvmIdeRoot(exePath);
-            long budget = ideRoot == null ? _budget
+            bool game = ideRoot == null && LooksLikeGame(exePath);
+            bool heavy = ideRoot != null || game;
+            long budget = !heavy ? _budget
                 : Math.Clamp((freeRam ?? 0) - 3L * 1024 * 1024 * 1024, _budget, MaxIdeBudgetBytes);
-            int maxFiles = ideRoot == null ? MaxFiles : 20000;
-            var order = ideRoot == null ? FilesToWarm(exePath) : JvmIdeFiles(exePath, ideRoot);
+            int maxFiles = !heavy ? MaxFiles : 20000;
+            var order = ideRoot != null ? JvmIdeFiles(exePath, ideRoot) : FilesToWarm(exePath, allFiles: game);
 
             var sw = Stopwatch.StartNew();
             int files = 0; long bytes = 0;
@@ -115,12 +120,15 @@ namespace ZariBackend
         /// For apps that keep the exe in a "bin" folder (Android Studio, JetBrains,
         /// Java apps) the install root above "bin" is warmed.
         /// </summary>
-        internal static IEnumerable<string> FilesToWarm(string exePath)
+        internal static IEnumerable<string> FilesToWarm(string exePath, bool allFiles = false)
         {
             yield return exePath;
             string dir = Path.GetDirectoryName(exePath)!;
             string root = string.Equals(Path.GetFileName(dir), "bin", StringComparison.OrdinalIgnoreCase)
                 ? Path.GetDirectoryName(dir) ?? dir : dir;
+            // Unreal games: <Game>\Binaries\Win64\X.exe, data in <Game>\Content\Paks.
+            if (string.Equals(Path.GetFileName(Path.GetDirectoryName(dir)), "Binaries", StringComparison.OrdinalIgnoreCase))
+                root = Path.GetDirectoryName(Path.GetDirectoryName(dir)!) ?? root;
 
             // Never sweep a whole system folder (explorer.exe, notepad.exe, Taskmgr.exe live there).
             string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
@@ -134,7 +142,7 @@ namespace ZariBackend
                 string[] entries;
                 try { entries = Directory.GetFiles(d); } catch { continue; }
                 foreach (var f in entries.OrderBy(f => !f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)))
-                    if (!string.Equals(f, exePath, StringComparison.OrdinalIgnoreCase) && WarmExtensions.Contains(Path.GetExtension(f)))
+                    if (!string.Equals(f, exePath, StringComparison.OrdinalIgnoreCase) && (allFiles || WarmExtensions.Contains(Path.GetExtension(f))))
                         yield return f;
                 if (depth >= 4) continue;
                 try
@@ -151,6 +159,12 @@ namespace ZariBackend
                 catch { }
             }
         }
+
+        /// <summary>A game install (Steam/Epic/Xbox/GOG library or a "Games" folder), judged by its path.</summary>
+        internal static bool LooksLikeGame(string exePath) =>
+            new[] { @"\steamapps\common\", @"\Epic Games\", @"\XboxGames\", @"\GOG Games\", @"\Games\" }
+                .Any(m => exePath.Contains(m, StringComparison.OrdinalIgnoreCase)) &&
+            !exePath.Contains(@"\Epic Games\Launcher\", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>Install root of a JetBrains/Java IDE (has jbr\ and lib\*.jar next to bin\), else null.</summary>
         internal static string? JvmIdeRoot(string exePath)

@@ -17,7 +17,9 @@
 //    - at most one pre-launch per app per 30 minutes;
 //    - if the user has not brought it to the front within 30 minutes it is
 //      closed gracefully (WM_CLOSE); once the user uses it, it is theirs.
-//  Note: the IDE's splash screen is visible for about a second while it starts.
+//  Out of sight from the first window: a WinEvent hook (WindowGuard) hides the
+//  splash screen and minimises every other window the app shows the moment it
+//  appears, instead of waiting ~7 s for the main frame and minimising it then.
 // ============================================================
 
 using System.Collections.Concurrent;
@@ -32,6 +34,8 @@ namespace ZariBackend
         public const long MinFreeRamBytes = 6L * 1024 * 1024 * 1024;
         public static readonly TimeSpan Cooldown = TimeSpan.FromMinutes(30);
         public static readonly TimeSpan UnusedTimeout = TimeSpan.FromMinutes(30);
+        /// <summary>How long new windows of a pre-launched app are kept out of sight (covers project loading).</summary>
+        public static readonly TimeSpan GuardFor = TimeSpan.FromMinutes(3);
 
         private sealed class Launched
         {
@@ -40,6 +44,7 @@ namespace ZariBackend
             public IntPtr Window { get; set; }
             public DateTime At { get; init; }
             public bool UsedByUser { get; set; }
+            public WindowGuard? Guard { get; set; }
         }
 
         private readonly ConcurrentDictionary<string, Launched> _launched = new(StringComparer.Ordinal);
@@ -74,26 +79,36 @@ namespace ZariBackend
 
             _lastAttempt[pick.App] = DateTime.Now;
             IntPtr userWindow = GetForegroundWindow();
+            // The hook is in place before the process exists, so not even the splash screen gets a frame on screen.
+            var guard = new WindowGuard(exe!, userWindow);
             Process? p;
-            try { p = Process.Start(new ProcessStartInfo(exe!) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! }); }
-            catch (Exception ex) { return $"[Prelaunch] {pick.App}: start failed: {ex.Message}"; }
-            if (p == null) return $"[Prelaunch] {pick.App}: start failed";
+            try
+            {
+                p = Process.Start(new ProcessStartInfo(exe!)
+                {
+                    UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)!,
+                    WindowStyle = ProcessWindowStyle.Minimized,   // honoured by apps that read nCmdShow
+                });
+            }
+            catch (Exception ex) { guard.Dispose(); return $"[Prelaunch] {pick.App}: start failed: {ex.Message}"; }
+            if (p == null) { guard.Dispose(); return $"[Prelaunch] {pick.App}: start failed"; }
 
             var sw = Stopwatch.StartNew();
             IntPtr main = IntPtr.Zero;
-            while (sw.Elapsed < TimeSpan.FromSeconds(90) && !ct.IsCancellationRequested)
+            while (sw.Elapsed < TimeSpan.FromSeconds(90) && !ct.IsCancellationRequested && !guard.UserTookOver)
             {
-                main = MainIdeWindow(exe!);
+                main = guard.MainWindow() ?? MainIdeWindow(exe!);
                 if (main != IntPtr.Zero) break;
                 await Task.Delay(100, ct).ContinueWith(_ => { });
             }
-            if (main == IntPtr.Zero) return $"[Prelaunch] {pick.App}: started, no main window within 90 s";
+            if (guard.UserTookOver) { guard.Dispose(); p.Dispose(); return $"[Prelaunch] {pick.App}: the user opened it while it was starting"; }
+            if (main == IntPtr.Zero) { guard.Dispose(); p.Dispose(); return $"[Prelaunch] {pick.App}: started, no main window within 90 s"; }
 
-            ShowWindow(main, SW_SHOWMINNOACTIVE);           // out of the user's way
+            ShowWindow(main, SW_SHOWMINNOACTIVE);           // no-op when the guard already minimised it
             if (userWindow != IntPtr.Zero) SetForegroundWindow(userWindow);
-            _launched[pick.App] = new Launched { App = pick.App, Pid = p.Id, Window = main, At = DateTime.Now };
+            _launched[pick.App] = new Launched { App = pick.App, Pid = p.Id, Window = main, At = DateTime.Now, Guard = guard };
             p.Dispose();
-            return $"[Prelaunch] {pick.App}: running minimised after {sw.Elapsed.TotalSeconds:F1} s – opens in < 1 s";
+            return $"[Prelaunch] {pick.App}: running minimised after {sw.Elapsed.TotalSeconds:F1} s (kept out of sight from the start) – opens in < 1 s";
         }
 
         /// <summary>Call every tick: marks pre-launched apps the user brought up; closes unused ones after 30 min.</summary>
@@ -104,11 +119,14 @@ namespace ZariBackend
             foreach (var (app, l) in _launched)
             {
                 bool alive = IsWindow(l.Window);
-                if (!alive) { _launched.TryRemove(app, out _); continue; }
-                if (fg == l.Window || !IsIconic(l.Window)) l.UsedByUser = true;
-                if (l.UsedByUser) { _launched.TryRemove(app, out _); log.Add($"[Prelaunch] {app}: opened by the user"); continue; }
+                if (!alive) { l.Guard?.Dispose(); _launched.TryRemove(app, out _); continue; }
+                if (l.Guard != null && now - l.At > GuardFor) { l.Guard.Dispose(); l.Guard = null; }
+                // While guarded, the app un-minimising itself is undone by the guard; only the user's own action counts.
+                if (l.Guard != null ? l.Guard.UserTookOver : fg == l.Window || !IsIconic(l.Window)) l.UsedByUser = true;
+                if (l.UsedByUser) { l.Guard?.Dispose(); _launched.TryRemove(app, out _); log.Add($"[Prelaunch] {app}: opened by the user"); continue; }
                 if (now - l.At > UnusedTimeout)
                 {
+                    l.Guard?.Dispose();
                     PostMessage(l.Window, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
                     _launched.TryRemove(app, out _);
                     log.Add($"[Prelaunch] {app}: not used within {UnusedTimeout.TotalMinutes:F0} min – closed");
@@ -129,6 +147,123 @@ namespace ZariBackend
                 if (t.Length > 0 && !t.Equals("splash", StringComparison.OrdinalIgnoreCase)) return h;
             }
             return IntPtr.Zero;
+        }
+
+        /// <summary>
+        /// Keeps a pre-launched app out of sight from its very first window. A WinEvent hook
+        /// (own thread + message loop) sees every top-level window the app shows: splash screens
+        /// are hidden, other windows minimised without activation, and focus goes back to the
+        /// user's window. If the app's window comes to the front or un-minimises right after
+        /// real user input (taskbar click, Start menu, toast), the user has taken over and the
+        /// guard steps aside.
+        /// </summary>
+        public sealed class WindowGuard : IDisposable
+        {
+            // Calibration: a taskbar click / Enter reaches the window well within this time.
+            private const uint UserInputMs = 1500;
+
+            private readonly string _exeName;
+            private readonly IntPtr _userWindow;
+            private readonly ConcurrentDictionary<uint, bool> _isTarget = new();
+            private readonly ConcurrentQueue<IntPtr> _seen = new();
+            private readonly ManualResetEventSlim _ready = new();
+            private WinEventProc? _proc;        // field keeps the delegate alive for the native hook
+            private uint _threadId;
+            private volatile bool _userTookOver;
+
+            public bool UserTookOver => _userTookOver;
+
+            public WindowGuard(string exe, IntPtr userWindow)
+            {
+                _exeName = Path.GetFileName(exe);
+                _userWindow = userWindow;
+                new Thread(Run) { IsBackground = true, Name = "PrelaunchWindowGuard" }.Start();
+                _ready.Wait(2000);
+            }
+
+            /// <summary>The app's first titled, non-splash, unowned window still alive (its main frame), or null.</summary>
+            public IntPtr? MainWindow()
+            {
+                foreach (var h in _seen)
+                    if (IsWindow(h) && GetWindow(h, GW_OWNER) == IntPtr.Zero && Title(h) is { Length: > 0 } t && !IsSplash(t))
+                        return h;
+                return null;
+            }
+
+            private void Run()
+            {
+                _threadId = GetCurrentThreadId();
+                _proc = OnEvent;
+                const uint flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+                var hooks = new[]
+                {
+                    SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, IntPtr.Zero, _proc, 0, 0, flags),
+                    SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _proc, 0, 0, flags),
+                    SetWinEventHook(EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZEEND, IntPtr.Zero, _proc, 0, 0, flags),
+                };
+                _ready.Set();
+                while (GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0) { TranslateMessage(ref msg); DispatchMessage(ref msg); }
+                foreach (var h in hooks) if (h != IntPtr.Zero) UnhookWinEvent(h);
+            }
+
+            private void OnEvent(IntPtr hook, uint evt, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
+            {
+                try
+                {
+                    if (_userTookOver || hwnd == IntPtr.Zero || idObject != OBJID_WINDOW || idChild != 0) return;
+                    if (GetAncestor(hwnd, GA_ROOT) != hwnd) return;
+                    GetWindowThreadProcessId(hwnd, out uint pid);
+                    if (!_isTarget.GetOrAdd(pid, id => string.Equals(Path.GetFileName(AppLocator.ImagePath((int)id)), _exeName,
+                                                                     StringComparison.OrdinalIgnoreCase))) return;
+
+                    if (evt != EVENT_OBJECT_SHOW && MsSinceUserInput() < UserInputMs) { _userTookOver = true; return; }
+                    if (!_seen.Contains(hwnd)) _seen.Enqueue(hwnd);
+                    ShowWindowAsync(hwnd, IsSplash(Title(hwnd)) ? SW_HIDE : SW_SHOWMINNOACTIVE);
+                    if (evt == EVENT_SYSTEM_FOREGROUND && _userWindow != IntPtr.Zero) SetForegroundWindow(_userWindow);
+                }
+                catch { /* a window that vanished mid-event: nothing to hide */ }
+            }
+
+            private static bool IsSplash(string title) => title.Contains("splash", StringComparison.OrdinalIgnoreCase);
+
+            private static uint MsSinceUserInput()
+            {
+                var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+                return GetLastInputInfo(ref info) ? unchecked((uint)Environment.TickCount - info.dwTime) : uint.MaxValue;
+            }
+
+            public void Dispose()
+            {
+                if (_threadId != 0) PostThreadMessage(_threadId, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+            }
+
+            private delegate void WinEventProc(IntPtr hook, uint evt, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
+            [StructLayout(LayoutKind.Sequential)] private struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+            [StructLayout(LayoutKind.Sequential)] private struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public int x, y; }
+
+            private const uint EVENT_SYSTEM_FOREGROUND = 0x0003, EVENT_SYSTEM_MINIMIZEEND = 0x0017, EVENT_OBJECT_SHOW = 0x8002;
+            private const uint WINEVENT_OUTOFCONTEXT = 0x0000, WINEVENT_SKIPOWNPROCESS = 0x0002, WM_QUIT = 0x0012, GA_ROOT = 2, GW_OWNER = 4;
+            private const int OBJID_WINDOW = 0, SW_HIDE = 0;
+
+            [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr hmod, WinEventProc proc, uint pid, uint tid, uint flags);
+            [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);
+            [DllImport("user32.dll")] private static extern int GetMessage(out MSG msg, IntPtr h, uint min, uint max);
+            [DllImport("user32.dll")] private static extern bool TranslateMessage(ref MSG msg);
+            [DllImport("user32.dll")] private static extern IntPtr DispatchMessage(ref MSG msg);
+            [DllImport("user32.dll")] private static extern bool PostThreadMessage(uint tid, uint msg, IntPtr w, IntPtr l);
+            [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr h, uint flags);
+            [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr h, uint cmd);
+            [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+            [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr h, int cmd);
+            [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+            [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+        }
+
+        private static string Title(IntPtr h)
+        {
+            var sb = new System.Text.StringBuilder(GetWindowTextLength(h) + 1);
+            GetWindowText(h, sb, sb.Capacity);
+            return sb.ToString();
         }
 
         private const int SW_SHOWMINNOACTIVE = 7;
