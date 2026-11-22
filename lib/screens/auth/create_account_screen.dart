@@ -19,6 +19,7 @@ import '../../services/email_address_validator.dart';
 import '../../services/firebase_service.dart';
 import '../../services/profile_service.dart';
 import '../../widgets/glass_card.dart';
+import '../../core/motion/motion.dart';
 
 class CreateAccountScreen extends ConsumerStatefulWidget {
   const CreateAccountScreen({super.key});
@@ -486,9 +487,10 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
           ),
 
           // Error alert
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            Container(
+          Reveal(child: _error == null ? null : Padding(
+            key: ValueKey(_error),
+            padding: const EdgeInsets.only(top: 12),
+            child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
                 color: GlassConstants.neonRed.withValues(alpha: 0.1),
@@ -517,7 +519,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
                 ],
               ),
             ),
-          ],
+          )),
 
           const SizedBox(height: 22),
 
@@ -531,13 +533,13 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
                 backgroundColor: GlassConstants.neonViolet,
                 foregroundColor: Colors.white,
               ),
-              icon: _isLoading
+              icon: AnimatedSwitcher(duration: Motion.of(context, Motion.panel), child: _isLoading
                   ? const SizedBox(
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                     )
-                  : const Icon(Icons.arrow_forward_rounded, size: 18),
+                  : const Icon(Icons.arrow_forward_rounded, size: 18)),
               label: Text(
                 _isLoading ? 'Creating account…' : 'Next',
                 style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.2),
@@ -673,9 +675,10 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
         ],
 
         // Error Alert
-        if (_error != null) ...[
-          const SizedBox(height: 12),
-          Container(
+        Reveal(child: _error == null ? null : Padding(
+          key: ValueKey(_error),
+          padding: const EdgeInsets.only(top: 12),
+          child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               color: GlassConstants.neonRed.withValues(alpha: 0.1),
@@ -695,7 +698,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
               ],
             ),
           ),
-        ],
+        )),
 
         const SizedBox(height: 22),
 
@@ -705,13 +708,13 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
           height: 48,
           child: ElevatedButton.icon(
             onPressed: _isChecking ? null : _checkActivationAndProceed,
-            icon: _isChecking
+            icon: AnimatedSwitcher(duration: Motion.of(context, Motion.panel), child: _isChecking
                 ? SizedBox(
                     width: 18,
                     height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2, color: theme.colorScheme.onPrimary),
                   )
-                : const Icon(Icons.verified_user_rounded, size: 18),
+                : const Icon(Icons.verified_user_rounded, size: 18)),
             label: Text(_isChecking ? 'Checking activation…' : "I've activated my email"),
           ),
         ),

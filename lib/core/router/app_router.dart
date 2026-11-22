@@ -31,6 +31,7 @@ import '../../screens/not_found/not_found_screen.dart';
 import '../../screens/shell/app_shell.dart';
 import '../../screens/chatbot/chatbot_screen.dart';
 import '../../services/auth_service.dart';
+import '../motion/motion.dart';
 
 class _GoRouterRefreshStream extends ChangeNotifier {
   _GoRouterRefreshStream(Stream<dynamic> stream) {
@@ -285,18 +286,18 @@ CustomTransitionPage<void> _fadeScalePage({
   return CustomTransitionPage<void>(
     key: key,
     child: child,
-    transitionDuration: const Duration(milliseconds: 350),
-    reverseTransitionDuration: const Duration(milliseconds: 250),
+    transitionDuration: Motion.slide,
+    reverseTransitionDuration: Motion.hoverIn,
+    // Shared-axis style: the new page fades in while rising 8 px (a scale read as a zoom on desktop).
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
-      final curvedAnim = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutCubic,
-      );
+      if (Motion.reduced(context)) return child;
+      final t = CurvedAnimation(parent: animation, curve: Motion.enterCurve);
       return FadeTransition(
-        opacity: curvedAnim,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.95, end: 1.0).animate(curvedAnim),
+        opacity: t,
+        child: AnimatedBuilder(
+          animation: t,
           child: child,
+          builder: (_, c) => Transform.translate(offset: Offset(0, (1 - t.value) * 8), child: c),
         ),
       );
     },

@@ -7,6 +7,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import '../core/constants/glass_constants.dart';
 import '../services/app_prefs_service.dart';
+import '../core/motion/motion.dart';
 
 class AccuracyChartCard extends StatefulWidget {
   final List<InferenceRecord> records;
@@ -17,6 +18,8 @@ class AccuracyChartCard extends StatefulWidget {
 }
 
 class _AccuracyChartCardState extends State<AccuracyChartCard> {
+  static bool _revealed = false;   // the draw-in plays once per session
+
   int? _touchedIndex;
 
   @override
@@ -163,7 +166,14 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
           // ── Line Graph ──────────────────────────────────────
           SizedBox(
             height: 200,
-            child: LineChart(
+            // Draws in left to right the first time it is shown in a session.
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: _revealed || Motion.reduced(context) ? 1 : 0, end: 1),
+              duration: Motion.chart * 1.5,
+              curve: Motion.ease,
+              onEnd: () => _revealed = true,
+              builder: (_, t, chart) => ClipRect(clipper: _RevealClipper(t), child: chart),
+              child: LineChart(
               LineChartData(
                 minX: 0,
                 maxX: math.max(1.0, (records.length - 1).toDouble()),
@@ -365,7 +375,9 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
                   ),
                 ],
               ),
-              duration: const Duration(milliseconds: 400),
+              duration: Motion.of(context, Motion.chart),
+              curve: Motion.ease,
+            ),
             ),
           ),
           const SizedBox(height: 14),
@@ -455,8 +467,9 @@ class _StatBubble extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        AnimatedNumber(
           value,
+          duration: Motion.chart,
           style: TextStyle(
             fontFamily: 'JetBrainsMono',
             fontSize: 18,
@@ -477,4 +490,15 @@ class _StatBubble extends StatelessWidget {
       ],
     ),
   );
+}
+
+
+/// Clips to the left [t] fraction of the width (the chart's draw-in).
+class _RevealClipper extends CustomClipper<Rect> {
+  final double t;
+  const _RevealClipper(this.t);
+  @override
+  Rect getClip(Size size) => Rect.fromLTWH(0, -8, size.width * t, size.height + 16);
+  @override
+  bool shouldReclip(_RevealClipper old) => old.t != t;
 }

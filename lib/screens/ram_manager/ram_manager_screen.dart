@@ -12,6 +12,7 @@ import '../../models/ram_metrics.dart';
 import '../../services/action_engine_service.dart';
 import '../../services/system_monitor.dart';
 import '../../widgets/glass_card.dart';
+import '../../core/motion/motion.dart';
 
 class RamManagerScreen extends ConsumerStatefulWidget {
   const RamManagerScreen({super.key});
@@ -20,9 +21,7 @@ class RamManagerScreen extends ConsumerStatefulWidget {
   ConsumerState<RamManagerScreen> createState() => _RamManagerScreenState();
 }
 
-class _RamManagerScreenState extends ConsumerState<RamManagerScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _fadeCtrl;
+class _RamManagerScreenState extends ConsumerState<RamManagerScreen> {
   String _sortBy = 'memory';   // 'memory' | 'cpu' | 'name'
   bool   _showZombiesOnly = false;
   String _filter = '';
@@ -31,15 +30,10 @@ class _RamManagerScreenState extends ConsumerState<RamManagerScreen>
   @override
   void initState() {
     super.initState();
-    _fadeCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 500),
-    )..forward();
   }
 
   @override
   void dispose() {
-    _fadeCtrl.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -74,8 +68,8 @@ class _RamManagerScreenState extends ConsumerState<RamManagerScreen>
     final theme     = Theme.of(context);
     final notifier  = ref.read(systemMonitorProvider.notifier);
 
-    return FadeTransition(
-      opacity: CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut),
+    return Entrance(
+      id: 'ram-manager',
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
@@ -177,12 +171,17 @@ class _RamUsageBar extends StatelessWidget {
     final theme   = Theme.of(context);
     final isDark  = theme.brightness == Brightness.dark;
     final pct     = ram.usagePercent / 100;
-    final color   = ram.usagePercent > 85
+    final target  = ram.usagePercent > 85
         ? GlassConstants.neonRed
         : ram.usagePercent > 65
         ? GlassConstants.neonAmber
         : GlassConstants.neonCyan;
 
+    return TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: target),
+      duration: Motion.of(context, Motion.chart),
+      builder: (context, c, _) {
+    final color = c ?? target;
     return GlassCard(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -192,8 +191,9 @@ class _RamUsageBar extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text('MEMORY ALLOCATION', style: theme.textTheme.labelSmall),
-              Text(
+              AnimatedNumber(
                 '${ram.usedGb.toStringAsFixed(1)} / ${ram.totalGb.toStringAsFixed(0)} GB',
+                duration: Motion.chart,
                 style: TextStyle(
                   fontFamily: 'JetBrainsMono',
                   fontSize: 13,
@@ -207,8 +207,8 @@ class _RamUsageBar extends StatelessWidget {
             borderRadius: GlassConstants.pillRadius,
             child: TweenAnimationBuilder<double>(
               tween: Tween(begin: 0, end: pct),
-              duration: const Duration(milliseconds: 800),
-              curve: Curves.easeOutCubic,
+              duration: Motion.of(context, Motion.chart),
+              curve: Motion.ease,
               builder: (_, v, __) => LinearProgressIndicator(
                 value: v,
                 minHeight: 10,
@@ -228,6 +228,8 @@ class _RamUsageBar extends StatelessWidget {
           ),
         ],
       ),
+    );
+      },
     );
   }
 }
@@ -250,8 +252,9 @@ class _RamSegment extends StatelessWidget {
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 6),
-        Text(
+        AnimatedNumber(
           '$label: ${value.toStringAsFixed(1)} GB',
+          duration: Motion.chart,
           style: TextStyle(
             fontFamily: 'JetBrainsMono',
             fontSize: 11,
@@ -273,6 +276,7 @@ class _ClearRamButton extends ConsumerStatefulWidget {
 
 class _ClearRamButtonState extends ConsumerState<_ClearRamButton> {
   bool _loading = false;
+  bool _done = false;   // shows a check for 1.5 s after a successful clear
 
   Future<void> _onClear() async {
     final initialAvail = ref.read(systemMonitorProvider).ramMetrics?.availableGb ?? 0.0;
@@ -292,22 +296,34 @@ class _ClearRamButtonState extends ConsumerState<_ClearRamButton> {
         backgroundColor: ok ? GlassConstants.neonGreen : GlassConstants.neonRed,
       ));
     }
-    setState(() => _loading = false);
+    setState(() { _loading = false; _done = ok; });
+    if (ok) {
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      if (mounted) setState(() => _done = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return ElevatedButton.icon(
       onPressed: _loading ? null : _onClear,
-      icon: _loading
-          ? const SizedBox(
-              width: 16, height: 16,
-              child: CircularProgressIndicator(
-                strokeWidth: 2, color: Colors.white,
-              ),
-            )
-          : const Icon(Icons.cleaning_services_rounded, size: 18),
-      label: Text(_loading ? 'CLEARING...' : 'CLEAR STANDBY RAM'),
+      icon: AnimatedSwitcher(
+        duration: Motion.of(context, Motion.panel),
+        transitionBuilder: (c, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: c)),
+        child: _loading
+            ? const SizedBox(
+                key: ValueKey('busy'),
+                width: 16, height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+              )
+            : Icon(_done ? Icons.check_rounded : Icons.cleaning_services_rounded,
+                key: ValueKey(_done), size: 18),
+      ),
+      label: AnimatedSwitcher(
+        duration: Motion.of(context, Motion.panel),
+        child: Text(_loading ? 'CLEARING...' : _done ? 'CLEARED' : 'CLEAR STANDBY RAM',
+            key: ValueKey('$_loading$_done')),
+      ),
       style: ElevatedButton.styleFrom(
         backgroundColor: GlassConstants.neonViolet,
         foregroundColor: Colors.white,
@@ -849,4 +865,4 @@ class _PreloadedRamShelf extends StatelessWidget {
       ),
     );
   }
-}
+}

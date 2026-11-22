@@ -14,6 +14,7 @@ import '../../services/system_monitor.dart';
 import '../../services/green_mode_service.dart';
 import '../../services/cloud_sync_manager.dart';
 import '../../widgets/safety_overlay.dart';
+import '../../core/motion/motion.dart';
 
 class _NavItem {
   final String   route;
@@ -187,7 +188,7 @@ class _ZariNavigationRail extends ConsumerWidget {
           Tooltip(
             message: isGreenMode ? 'ZARI · Green Mode on' : 'ZARI',
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 400),
+              duration: Motion.of(context, const Duration(milliseconds: 400)),
               width: 44, height: 44,
               decoration: BoxDecoration(
                 color: isGreenMode ? GlassConstants.neonGreen : GlassConstants.neonViolet,
@@ -210,19 +211,39 @@ class _ZariNavigationRail extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
 
-          // ── Nav items ─────────────────────────────────
+          // ── Nav items: one highlight slides to the selected page ──
           Expanded(
-            child: ListView.builder(
-              itemCount: _navItems.length,
+            child: SingleChildScrollView(
               padding: const EdgeInsets.only(bottom: 8),
-              itemBuilder: (_, i) {
-                final item = _navItems[i];
-                return _NavRailItem(
-                  item: item,
-                  isActive: i == selectedIndex,
-                  onTap: () => context.go(item.route),
+              child: Builder(builder: (context) {
+                final extent = _NavRailItem.extent(context);
+                return Stack(
+                  children: [
+                    AnimatedPositioned(
+                      duration: Motion.of(context, Motion.slide),
+                      curve: Motion.travel,
+                      top: selectedIndex * extent + 2,
+                      left: 10, right: 10, height: extent - 4,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: scheme.primary.withValues(alpha: 0.12),
+                          borderRadius: GlassConstants.smallRadius,
+                        ),
+                      ),
+                    ),
+                    Column(
+                      children: [
+                        for (var i = 0; i < _navItems.length; i++)
+                          _NavRailItem(
+                            item: _navItems[i],
+                            isActive: i == selectedIndex,
+                            onTap: () => context.go(_navItems[i].route),
+                          ),
+                      ],
+                    ),
+                  ],
                 );
-              },
+              }),
             ),
           ),
 
@@ -241,6 +262,10 @@ class _NavRailItem extends StatefulWidget {
   final bool         isActive;
   final VoidCallback onTap;
   const _NavRailItem({required this.item, required this.isActive, required this.onTap});
+
+  /// Row height (icon + label + padding), grown with the user's text size.
+  static double extent(BuildContext context) =>
+      48 + MediaQuery.textScalerOf(context).scale(10.5 * 1.1);
   @override
   State<_NavRailItem> createState() => _NavRailItemState();
 }
@@ -274,21 +299,25 @@ class _NavRailItemState extends State<_NavRailItem> {
           onTap: widget.onTap,
           child: AnimatedScale(
             scale: _pressed ? 0.96 : 1.0,
-            duration: const Duration(milliseconds: 90),
+            duration: Motion.of(context, Motion.press),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
+              duration: Motion.of(context, _hovered ? Motion.hoverIn : Motion.hoverOut),
+              height: _NavRailItem.extent(context) - 4,
               margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-              padding: const EdgeInsets.symmetric(vertical: 9),
+              // The active fill is the sliding highlight behind the items; hover gets a faint one.
               decoration: BoxDecoration(
-                color: active
-                    ? scheme.primary.withValues(alpha: 0.12)
-                    : (_hovered ? scheme.onSurface.withValues(alpha: 0.05) : Colors.transparent),
+                color: !active && _hovered ? scheme.onSurface.withValues(alpha: 0.05) : Colors.transparent,
                 borderRadius: GlassConstants.smallRadius,
               ),
               child: Column(
-                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(active ? widget.item.activeIcon : widget.item.icon, color: fg, size: 22),
+                  AnimatedScale(
+                    scale: active ? 1.08 : 1,
+                    duration: Motion.of(context, Motion.slide),
+                    curve: Motion.enterCurve,
+                    child: Icon(active ? widget.item.activeIcon : widget.item.icon, color: fg, size: 22),
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     widget.item.label,

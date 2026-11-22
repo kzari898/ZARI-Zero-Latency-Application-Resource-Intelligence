@@ -24,6 +24,7 @@ import '../../services/action_engine_service.dart';
 import '../../services/installed_apps_service.dart';
 import '../../services/engine_status_service.dart';
 import '../../widgets/glass_card.dart';
+import '../../core/motion/motion.dart';
 
 /// ── Prediction state provider ────────────────────────────────
 final predictionProvider =
@@ -444,17 +445,10 @@ class FeatureInferenceScreen extends ConsumerStatefulWidget {
 }
 
 class _FeatureInferenceScreenState
-    extends ConsumerState<FeatureInferenceScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _fadeCtrl;
-
+    extends ConsumerState<FeatureInferenceScreen> {
   @override
   void initState() {
     super.initState();
-    _fadeCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 500),
-    )..forward();
 
     // Predictions are automatic: the background engine predicts every 3 s,
     // whether this app is open or not, and the screen shows its result live.
@@ -465,12 +459,6 @@ class _FeatureInferenceScreenState
         ref.read(predictionProvider.notifier).runInference(_buildSnapshot());
       }
     });
-  }
-
-  @override
-  void dispose() {
-    _fadeCtrl.dispose();
-    super.dispose();
   }
 
   // Build a mock snapshot from live system data
@@ -514,10 +502,10 @@ class _FeatureInferenceScreenState
     final liveSnap = _buildSnapshot();
 
     return ConnectivityGuard(
-      child: FadeTransition(
-        opacity: CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut),
+      child: Entrance(
+        id: 'inference',
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 600),
+          duration: Motion.of(context, Motion.chart),
           decoration: BoxDecoration(
             gradient: shouldPreload
                 ? LinearGradient(
@@ -621,53 +609,21 @@ class _PreloadGlowBadge extends StatefulWidget {
   State<_PreloadGlowBadge> createState() => _PreloadGlowBadgeState();
 }
 
-class _PreloadGlowBadgeState extends State<_PreloadGlowBadge>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    )..repeat(reverse: true);
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
+// No endless glow (taste rules): it scales in once when preloading starts.
+class _PreloadGlowBadgeState extends State<_PreloadGlowBadge> {
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _ctrl,
-      builder: (_, __) => Container(
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: Motion.reduced(context) ? 1 : 0.8, end: 1),
+      duration: Motion.enter,
+      curve: Curves.easeOutBack,
+      builder: (_, v, child) => Transform.scale(scale: v, child: Opacity(opacity: ((v - 0.8) / 0.2).clamp(0.0, 1.0), child: child)),
+      child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              GlassConstants.neonGreen
-                  .withValues(alpha: 0.15 + _ctrl.value * 0.15),
-              GlassConstants.neonCyan
-                  .withValues(alpha: 0.1 + _ctrl.value * 0.1),
-            ],
-          ),
+          color: GlassConstants.neonGreen.withValues(alpha: 0.14),
           borderRadius: GlassConstants.pillRadius,
-          border: Border.all(
-            color: GlassConstants.neonGreen
-                .withValues(alpha: 0.4 + _ctrl.value * 0.4),
-            width: 1.5,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: GlassConstants.neonGreen
-                  .withValues(alpha: 0.2 + _ctrl.value * 0.25),
-              blurRadius: 16 + _ctrl.value * 8,
-            ),
-          ],
+          border: Border.all(color: GlassConstants.neonGreen.withValues(alpha: 0.6)),
         ),
         child: const Row(
           mainAxisSize: MainAxisSize.min,
@@ -787,8 +743,8 @@ class _FeatureVectorCard extends StatelessWidget {
                   Expanded(
                     child: TweenAnimationBuilder<double>(
                       tween: Tween(begin: 0, end: v.clamp(0.0, 1.0)),
-                      duration: const Duration(milliseconds: 800),
-                      curve: Curves.easeOutCubic,
+                      duration: Motion.of(context, Motion.chart),
+                      curve: Motion.ease,
                       builder: (_, anim, __) => ClipRRect(
                         borderRadius: GlassConstants.pillRadius,
                         child: LinearProgressIndicator(
@@ -1140,8 +1096,22 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                     const SizedBox(height: 24),
 
                     // App name
-                    Text(
+                    ClipRect(
+                      child: AnimatedSwitcher(
+                      duration: Motion.of(context, Motion.enter),
+                      switchInCurve: Motion.enterCurve,
+                      transitionBuilder: (c, a) => FadeTransition(
+                        opacity: a,
+                        child: SlideTransition(
+                          position: Tween(begin: const Offset(0, 0.5), end: Offset.zero).animate(a),
+                          child: c,
+                        ),
+                      ),
+                      layoutBuilder: (cur, prev) =>
+                          Stack(alignment: Alignment.centerLeft, children: [...prev, if (cur != null) cur]),
+                      child: Text(
                       p.predictedAppName.toUpperCase(),
+                      key: ValueKey(p.predictedAppName),
                       style: theme.textTheme.displayMedium?.copyWith(
                         fontSize: 48,
                         fontWeight: FontWeight.w700,
@@ -1157,6 +1127,8 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                             : null,
                       ),
                     ),
+                      ),
+                    ),
                     const SizedBox(height: 24),
 
                     // Circular confidence
@@ -1168,8 +1140,9 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                         center: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
+                            AnimatedNumber(
                               p.confidenceLabel,
+                              duration: Motion.chart,
                               style: TextStyle(
                                 fontFamily: 'JetBrainsMono',
                                 fontSize: 22,
@@ -1186,8 +1159,10 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                         progressColor: accent,
                         backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
                         circularStrokeCap: CircularStrokeCap.round,
-                        animation: true,
-                        animationDuration: 800,
+                        animation: !Motion.reduced(context),
+                        animateFromLastPercent: true,
+                        animationDuration: Motion.chart.inMilliseconds,
+                        curve: Motion.ease,
                       ),
                     ),
                     const SizedBox(height: 24),
@@ -1288,19 +1263,27 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                             Expanded(
                               child: ClipRRect(
                                 borderRadius: GlassConstants.pillRadius,
-                                child: LinearProgressIndicator(
-                                  value: item.probability,
-                                  minHeight: 4,
-                                  backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    barColor.withValues(alpha: 0.7),
+                                // Bars glide to each new ranking (keyed by app, so a bar follows its app).
+                                child: TweenAnimationBuilder<double>(
+                                  key: ValueKey(item.appName),
+                                  tween: Tween(begin: 0, end: item.probability),
+                                  duration: Motion.of(context, Motion.chart),
+                                  curve: Motion.ease,
+                                  builder: (_, v, __) => LinearProgressIndicator(
+                                    value: v,
+                                    minHeight: 4,
+                                    backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      barColor.withValues(alpha: 0.7),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                             const SizedBox(width: 12),
-                            Text(
+                            AnimatedNumber(
                               '${(item.probability * 100).toStringAsFixed(1)}%',
+                              duration: Motion.chart,
                               style: TextStyle(
                                 fontFamily: 'JetBrainsMono',
                                 fontSize: 11,

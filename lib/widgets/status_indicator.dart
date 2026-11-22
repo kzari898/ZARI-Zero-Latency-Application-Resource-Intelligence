@@ -1,10 +1,14 @@
 // ============================================================
 //  widgets/status_indicator.dart
-//  Animated pulsing dot with label – running / idle / warning.
+//  Status dot with label – running / idle / warning / blocked.
+//  A soft ring grows out of the dot once when the status turns to
+//  "running" (motion answers a change). No repeating loop: a ring every
+//  few seconds kept the window redrawing (~10% of a core on Safety).
 // ============================================================
 
 import 'package:flutter/material.dart';
 import '../core/constants/glass_constants.dart';
+import '../core/motion/motion.dart';
 
 enum SystemStatus { running, idle, warning, blocked }
 
@@ -24,19 +28,27 @@ class StatusIndicator extends StatefulWidget {
 
 class _StatusIndicatorState extends State<StatusIndicator>
     with SingleTickerProviderStateMixin {
-  late AnimationController _ctrl;
-  late Animation<double>   _pulse;
+  late final AnimationController _ctrl =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+  bool _wasRunning = false;
 
   @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    )..repeat(reverse: true);
-    _pulse = Tween<double>(begin: 0.4, end: 1.0).animate(
-      CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut),
-    );
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(StatusIndicator old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  void _sync() {
+    final running = widget.status == SystemStatus.running;
+    if (running && !_wasRunning && !Motion.reduced(context)) _ctrl.forward(from: 0);
+    if (!running) _ctrl..stop()..value = 0;
+    _wasRunning = running;
   }
 
   @override
@@ -64,29 +76,34 @@ class _StatusIndicatorState extends State<StatusIndicator>
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        AnimatedBuilder(
-          animation: _pulse,
-          builder: (_, __) => Opacity(
-            opacity: _pulse.value,
-            child: Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: _color,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: _color.withValues(alpha: 0.7),
-                    blurRadius: 8,
+        RepaintBoundary(child: SizedBox(
+          width: 18, height: 18,
+          child: AnimatedBuilder(
+            animation: _ctrl,
+            builder: (_, __) {
+              final t = _ctrl.value;
+              return Stack(alignment: Alignment.center, children: [
+                if (_ctrl.isAnimating && t < 1)
+                  Container(
+                    width: 8 + 10 * Motion.enterCurve.transform(t),
+                    height: 8 + 10 * Motion.enterCurve.transform(t),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: _color.withValues(alpha: 0.6 * (1 - t)), width: 1.5),
+                    ),
                   ),
-                ],
-              ),
-            ),
+                AnimatedContainer(
+                  duration: Motion.of(context, Motion.panel),
+                  width: 8, height: 8,
+                  decoration: BoxDecoration(color: _color, shape: BoxShape.circle),
+                ),
+              ]);
+            },
           ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          widget.label ?? _defaultLabel,
+        )),
+        const SizedBox(width: 6),
+        AnimatedDefaultTextStyle(
+          duration: Motion.of(context, Motion.panel),
           style: TextStyle(
             fontFamily: 'JetBrainsMono',
             fontSize: 11,
@@ -94,6 +111,7 @@ class _StatusIndicatorState extends State<StatusIndicator>
             letterSpacing: 1.5,
             color: _color,
           ),
+          child: Text(widget.label ?? _defaultLabel),
         ),
       ],
     );

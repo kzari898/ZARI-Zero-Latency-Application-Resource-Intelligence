@@ -6,6 +6,7 @@
 
 import 'package:flutter/material.dart';
 import '../core/constants/glass_constants.dart';
+import '../core/motion/motion.dart';
 
 class GlassCard extends StatefulWidget {
   final Widget                child;
@@ -44,16 +45,18 @@ class _GlassCardState extends State<GlassCard>
   late final AnimationController _ctrl;
   late final Animation<double>   _elevation;
   bool _hovered = false;
+  bool _pressed = false;
 
   @override
   void initState() {
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 180),
+      duration: Motion.hoverIn,
+      reverseDuration: Motion.hoverOut,
     );
     _elevation = Tween<double>(begin: 0, end: 1)
-        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOut));
+        .animate(CurvedAnimation(parent: _ctrl, curve: Motion.ease));
   }
 
   @override
@@ -80,12 +83,18 @@ class _GlassCardState extends State<GlassCard>
       onExit:  canHover ? (_) { setState(() => _hovered = false); _ctrl.reverse(); } : null,
       child: GestureDetector(
         onTap: widget.onTap,
-        child: AnimatedBuilder(
+        onTapDown:   widget.onTap != null ? (_) => setState(() => _pressed = true)  : null,
+        onTapUp:     widget.onTap != null ? (_) => setState(() => _pressed = false) : null,
+        onTapCancel: widget.onTap != null ? ()  => setState(() => _pressed = false) : null,
+        child: AnimatedScale(
+          scale: _pressed ? 0.985 : 1,
+          duration: Motion.of(context, Motion.press),
+          child: AnimatedBuilder(
           animation: _elevation,
           builder: (_, __) {
             final lift = _elevation.value;
             return AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
+              duration: Motion.of(context, Motion.hoverIn),
               width: widget.width,
               height: widget.height,
               padding: widget.padding ?? const EdgeInsets.all(20),
@@ -104,6 +113,7 @@ class _GlassCardState extends State<GlassCard>
               child: widget.child,
             );
           },
+        ),
         ),
       ),
     );

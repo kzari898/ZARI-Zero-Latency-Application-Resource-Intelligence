@@ -9,6 +9,7 @@ import '../../core/constants/glass_constants.dart';
 import '../../services/green_mode_service.dart';
 import '../../services/system_monitor.dart';
 import '../../widgets/glass_card.dart';
+import '../../core/motion/motion.dart';
 
 final _greenStatsProvider = FutureProvider<GreenStats>((ref) async {
   // Re-fetch when green mode toggles
@@ -24,27 +25,15 @@ class GreenModeScreen extends ConsumerStatefulWidget {
 }
 
 class _GreenModeScreenState extends ConsumerState<GreenModeScreen>
-    with TickerProviderStateMixin {
-  late final AnimationController _fadeCtrl;
-  late final AnimationController _pulseCtrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _fadeCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 500),
-    )..forward();
-    _pulseCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1800),
-    )..repeat(reverse: true);
-  }
+    with SingleTickerProviderStateMixin {
+  /// The screen's moment: one ring blooms out of the leaf when Green Mode turns on.
+  /// (It replaced an endless glow, which kept repainting on the energy-saving screen.)
+  late final AnimationController _bloomCtrl =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
 
   @override
   void dispose() {
-    _fadeCtrl.dispose();
-    _pulseCtrl.dispose();
+    _bloomCtrl.dispose();
     super.dispose();
   }
 
@@ -52,6 +41,9 @@ class _GreenModeScreenState extends ConsumerState<GreenModeScreen>
   Widget build(BuildContext context) {
     final isGreen = ref.watch(greenModeProvider);
     final monitor = ref.watch(systemMonitorProvider);
+    ref.listen<bool>(greenModeProvider, (prev, next) {
+      if (next && prev == false && !Motion.reduced(context)) _bloomCtrl.forward(from: 0);
+    });
     final theme   = Theme.of(context);
     final isDark  = theme.brightness == Brightness.dark;
 
@@ -61,8 +53,8 @@ class _GreenModeScreenState extends ConsumerState<GreenModeScreen>
         : (isDark ? const Color(0xFF12151A) : GlassConstants.cyanFill);
     final borderColor = isGreen ? GlassConstants.borderSuccess : GlassConstants.borderPrimary;
 
-    return FadeTransition(
-      opacity: CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut),
+    return Entrance(
+      id: 'green-mode',
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
@@ -85,24 +77,17 @@ class _GreenModeScreenState extends ConsumerState<GreenModeScreen>
                         ),
                         if (isGreen) ...[
                           const SizedBox(width: 16),
-                          AnimatedBuilder(
-                            animation: _pulseCtrl,
-                            builder: (_, __) => Container(
+                          TweenAnimationBuilder<double>(
+                            tween: Tween(begin: Motion.reduced(context) ? 1 : 0.8, end: 1),
+                            duration: Motion.enter,
+                            curve: Curves.easeOutBack,
+                            builder: (_, v, child) => Transform.scale(scale: v, child: child),
+                            child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                               decoration: BoxDecoration(
                                 color: isDark ? const Color(0xFF132A24) : GlassConstants.greenFill,
                                 borderRadius: GlassConstants.pillRadius,
-                                border: Border.all(
-                                  color: GlassConstants.neonGreen.withValues(
-                                      alpha: 0.4 + _pulseCtrl.value * 0.5),
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: GlassConstants.neonGreen.withValues(
-                                        alpha: 0.15 + _pulseCtrl.value * 0.2),
-                                    blurRadius: 12,
-                                  ),
-                                ],
+                                border: Border.all(color: GlassConstants.neonGreen.withValues(alpha: 0.7)),
                               ),
                               child: const Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -147,7 +132,7 @@ class _GreenModeScreenState extends ConsumerState<GreenModeScreen>
                           accent: accent,
                           fillColor: fillColor,
                           borderColor: borderColor,
-                          pulseCtrl: _pulseCtrl,
+                          bloom: _bloomCtrl,
                           onToggle: () => ref.read(greenModeProvider.notifier).toggle(),
                         ),
                         const SizedBox(height: 16),
@@ -193,7 +178,7 @@ class _ToggleCard extends StatelessWidget {
   final Color accent;
   final Color fillColor;
   final Color borderColor;
-  final AnimationController pulseCtrl;
+  final AnimationController bloom;
   final VoidCallback onToggle;
 
   const _ToggleCard({
@@ -201,7 +186,7 @@ class _ToggleCard extends StatelessWidget {
     required this.accent,
     required this.fillColor,
     required this.borderColor,
-    required this.pulseCtrl,
+    required this.bloom,
     required this.onToggle,
   });
 
@@ -210,21 +195,35 @@ class _ToggleCard extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     return AnimatedBuilder(
-      animation: pulseCtrl,
+      animation: bloom,
       builder: (_, __) => GlassCard(
         backgroundColor: fillColor,
-        borderColor: isGreen
-            ? GlassConstants.neonGreen.withValues(alpha: 0.3 + pulseCtrl.value * 0.3)
-            : borderColor,
-        shadows: isGreen
-            ? [BoxShadow(color: GlassConstants.neonGreen.withValues(alpha: 0.15 + pulseCtrl.value * 0.1), blurRadius: 24, spreadRadius: -4)]
-            : GlassConstants.cardShadow,
+        borderColor: isGreen ? GlassConstants.neonGreen.withValues(alpha: 0.5) : borderColor,
+        shadows: GlassConstants.cardShadow,
         padding: const EdgeInsets.all(28),
         child: Column(
           children: [
-            // Leaf icon
+            // Leaf icon, with the bloom ring growing out of it once when switched on
+            SizedBox(
+              width: 80, height: 80,
+              child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+                if (bloom.isAnimating)
+                  for (final delay in const [0.0, 0.25])
+                    Builder(builder: (_) {
+                      final t = ((bloom.value - delay) / (1 - delay)).clamp(0.0, 1.0);
+                      final size = 80 + 90 * Motion.enterCurve.transform(t);
+                      return IgnorePointer(
+                        child: Container(
+                          width: size, height: size,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: GlassConstants.neonGreen.withValues(alpha: 0.55 * (1 - t)), width: 2),
+                          ),
+                        ),
+                      );
+                    }),
             AnimatedContainer(
-              duration: const Duration(milliseconds: 600),
+              duration: Motion.of(context, Motion.chart),
               width: 80, height: 80,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
@@ -233,21 +232,35 @@ class _ToggleCard extends StatelessWidget {
                     : (isDark ? const Color(0xFF12151A) : Colors.white),
                 border: Border.all(color: accent.withValues(alpha: 0.4), width: 2),
               ),
-              child: Icon(
-                isGreen ? Icons.eco_rounded : Icons.eco_outlined,
-                size: 40,
-                color: accent,
+              child: AnimatedSwitcher(
+                duration: Motion.of(context, Motion.slide),
+                transitionBuilder: (c, a) => RotationTransition(
+                  turns: Tween(begin: -0.1, end: 0.0).animate(a),
+                  child: ScaleTransition(scale: a, child: c),
+                ),
+                child: Icon(
+                  isGreen ? Icons.eco_rounded : Icons.eco_outlined,
+                  key: ValueKey(isGreen),
+                  size: 40,
+                  color: accent,
+                ),
               ),
+            ),
+              ]),
             ),
             const SizedBox(height: 20),
 
-            Text(
-              isGreen ? 'GREEN MODE ON' : 'GREEN MODE OFF',
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 3,
-                color: accent,
+            AnimatedSwitcher(
+              duration: Motion.of(context, Motion.slide),
+              child: Text(
+                isGreen ? 'GREEN MODE ON' : 'GREEN MODE OFF',
+                key: ValueKey(isGreen),
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 3,
+                  color: accent,
+                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -264,7 +277,7 @@ class _ToggleCard extends StatelessWidget {
             GestureDetector(
               onTap: onToggle,
               child: AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
+                duration: Motion.of(context, Motion.slide),
                 width: 80, height: 40,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(20),
@@ -276,7 +289,7 @@ class _ToggleCard extends StatelessWidget {
                 child: Stack(
                   children: [
                     AnimatedPositioned(
-                      duration: const Duration(milliseconds: 300),
+                      duration: Motion.of(context, const Duration(milliseconds: 300)),
                       curve: Curves.easeOutBack,
                       left: isGreen ? 42 : 4,
                       top: 4,
@@ -470,7 +483,7 @@ class _MetricBar extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(label, style: Theme.of(context).textTheme.bodyMedium),
-            Text(display, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12, color: color)),
+            AnimatedNumber(display, duration: Motion.chart, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12, color: color)),
           ],
         ),
         const SizedBox(height: 6),
@@ -662,7 +675,7 @@ class _EcoStat extends StatelessWidget {
           border: Border.all(color: color.withValues(alpha: 0.2)),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(value, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 16,
+          AnimatedNumber(value, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 16,
               fontWeight: FontWeight.w700, color: color)),
           const SizedBox(height: 2),
           Text(label, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 9,

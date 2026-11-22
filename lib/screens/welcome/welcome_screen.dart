@@ -4,6 +4,8 @@
 //  Says what ZARI does in one line, one main action, flat ground.
 // ============================================================
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -11,14 +13,14 @@ import 'package:go_router/go_router.dart';
 import '../../core/constants/glass_constants.dart';
 import '../../core/router/app_router.dart';
 import '../../widgets/glass_card.dart';
+import '../../widgets/engine_pipeline_flow.dart';
+import '../../core/motion/motion.dart';
 
 class WelcomeScreen extends ConsumerWidget {
   const WelcomeScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final reduceMotion = MediaQuery.of(context).disableAnimations;
-
     return Scaffold(
       body: SafeArea(
         child: LayoutBuilder(
@@ -30,12 +32,12 @@ class WelcomeScreen extends ConsumerWidget {
                     children: [
                       Expanded(flex: 6, child: _Pitch()),
                       SizedBox(width: 56),
-                      Expanded(flex: 4, child: _ActionCard()),
+                      Expanded(flex: 4, child: Entrance(id: 'welcome', index: 7, child: _ActionCard())),
                     ],
                   )
                 : const Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [_Pitch(), SizedBox(height: 32), _ActionCard()],
+                    children: [_Pitch(), SizedBox(height: 32), Entrance(id: 'welcome', index: 7, child: _ActionCard())],
                   );
 
             return Center(
@@ -43,17 +45,9 @@ class WelcomeScreen extends ConsumerWidget {
                 padding: EdgeInsets.symmetric(horizontal: wide ? 48 : 20, vertical: 40),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 1080),
-                  // Enters once on load; rests at once under reduced motion.
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween(begin: reduceMotion ? 1 : 0, end: 1),
-                    duration: const Duration(milliseconds: 520),
-                    curve: Curves.easeOutCubic,
-                    builder: (_, t, child) => Opacity(
-                      opacity: t,
-                      child: Transform.translate(offset: Offset(0, 12 * (1 - t)), child: child),
-                    ),
-                    child: content,
-                  ),
+                  // The parts arrive in order (logo, headline line by line, text, chips,
+                  // the demo, the action); rests at once under reduced motion.
+                  child: content,
                 ),
               ),
             );
@@ -75,25 +69,34 @@ class _Pitch extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(children: [
-          const _LogoMark(),
-          const SizedBox(width: 12),
-          Text('ZARI', style: theme.textTheme.headlineSmall),
-        ]),
+        Entrance(
+          id: 'welcome',
+          child: Row(children: [
+            const _LogoMark(),
+            const SizedBox(width: 12),
+            Text('ZARI', style: theme.textTheme.headlineSmall),
+          ]),
+        ),
         const SizedBox(height: 40),
-        Text('Your next app, loaded\nbefore you open it.',
-            style: theme.textTheme.displayMedium),
+        // Each headline line rises out of its own mask.
+        for (final (i, line) in const ['Your next app, loaded', 'before you open it.'].indexed)
+          ClipRect(
+            child: Entrance(
+              id: 'welcome', index: 1 + i, rise: 48,
+              child: Text(line, style: theme.textTheme.displayMedium),
+            ),
+          ),
         const SizedBox(height: 16),
-        ConstrainedBox(
+        Entrance(id: 'welcome', index: 4, child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
           child: Text(
             'ZARI learns which app you reach for next, preloads it into memory, '
             'and backs off when your PC passes 75 °C or the battery runs low.',
             style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant, fontSize: 16),
           ),
-        ),
+        )),
         const SizedBox(height: 28),
-        const Wrap(
+        const Entrance(id: 'welcome', index: 5, child: Wrap(
           spacing: 8, runSpacing: 8,
           children: [
             _Chip(icon: Icons.psychology_rounded,   label: 'Next-app prediction'),
@@ -102,10 +105,55 @@ class _Pitch extends StatelessWidget {
             _Chip(icon: Icons.eco_rounded,          label: 'Green Mode'),
             _Chip(icon: Icons.schedule_rounded,     label: 'Quiet hours'),
           ],
+        )),
+        const SizedBox(height: 28),
+        Entrance(
+          id: 'welcome', index: 6,
+          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 620), child: const _DemoFlow()),
         ),
       ],
     );
   }
+}
+
+/// The page's moment: what ZARI does, as the dashboard's pipeline with a pulse
+/// running through it every 3.2 s (still under reduced motion).
+class _DemoFlow extends StatefulWidget {
+  const _DemoFlow();
+  @override
+  State<_DemoFlow> createState() => _DemoFlowState();
+}
+
+class _DemoFlowState extends State<_DemoFlow> {
+  Timer? _timer;
+  int _tick = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _timer?.cancel();
+    _timer = Motion.reduced(context)
+        ? null
+        : Timer.periodic(Motion.loop, (_) => setState(() => _tick++));
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => EnginePipelineFlow(
+        tick: _tick,
+        live: true,
+        stages: const [
+          PipelineStage(icon: Icons.sensors_rounded, label: 'Context', detail: 'apps, time, Wi-Fi', color: GlassConstants.neonCyan),
+          PipelineStage(icon: Icons.psychology_rounded, label: 'Prediction', detail: 'your next app', color: GlassConstants.neonViolet),
+          PipelineStage(icon: Icons.bolt_rounded, label: 'Preload', detail: 'files into RAM', color: GlassConstants.neonAmber),
+          PipelineStage(icon: Icons.rocket_launch_rounded, label: 'Ready', detail: 'opens fast', color: GlassConstants.neonGreen),
+        ],
+      );
 }
 
 // ── Right: the one action ─────────────────────────────────────

@@ -17,6 +17,7 @@ import '../../core/constants/glass_constants.dart';
 import '../../core/router/app_router.dart';
 import '../../services/auth_email_service.dart';
 import '../../widgets/glass_card.dart';
+import '../../core/motion/motion.dart';
 
 enum ForgotPasswordStep { requestLink, linkSent }
 
@@ -129,7 +130,8 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
         _muted(isDark,
             'Enter your registered email address. We will email you a secure link to set a new password.'),
         const SizedBox(height: 24),
-        if (_error != null) ...[_banner(_error!, GlassConstants.neonRed, Icons.error_outline_rounded), const SizedBox(height: 16)],
+        Reveal(child: _error == null ? null : Padding(key: ValueKey(_error), padding: const EdgeInsets.only(bottom: 16),
+            child: _banner(_error!, GlassConstants.neonRed, Icons.error_outline_rounded))),
         TextField(
           controller: _emailCtrl,
           keyboardType: TextInputType.emailAddress,
@@ -186,7 +188,8 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
         ),
         const SizedBox(height: 20),
         if (_info != null) ...[_banner(_info!, GlassConstants.neonGreen, Icons.check_circle_outline_rounded), const SizedBox(height: 14)],
-        if (_error != null) ...[_banner(_error!, GlassConstants.neonRed, Icons.error_outline_rounded), const SizedBox(height: 14)],
+        Reveal(child: _error == null ? null : Padding(key: ValueKey(_error), padding: const EdgeInsets.only(bottom: 14),
+            child: _banner(_error!, GlassConstants.neonRed, Icons.error_outline_rounded))),
         _step(isDark, '1', 'Open the email from Firebase (check your spam or junk folder).'),
         _step(isDark, '2', 'Click the reset link and choose a new password on the page that opens.'),
         _step(isDark, '3', 'Come back here and sign in with your new password.'),
@@ -267,13 +270,13 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
         height: 48,
         child: ElevatedButton(
           onPressed: onPressed,
-          child: _isLoading
+          child: AnimatedSwitcher(duration: Motion.of(context, Motion.panel), child: _isLoading
               ? SizedBox(
                   width: 20,
                   height: 20,
                   child: CircularProgressIndicator(strokeWidth: 2, color: theme.colorScheme.onPrimary),
                 )
-              : Text(label),
+              : Text(label)),
         ),
       );
 

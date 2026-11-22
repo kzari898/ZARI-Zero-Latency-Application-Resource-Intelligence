@@ -26,6 +26,8 @@ import '../../widgets/metric_tile.dart';
 import '../../widgets/status_indicator.dart';
 import '../../widgets/app_list_card.dart';
 import '../../widgets/accuracy_chart_card.dart';
+import '../../widgets/engine_pipeline_flow.dart';
+import '../../core/motion/motion.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -33,22 +35,9 @@ class DashboardScreen extends ConsumerStatefulWidget {
   ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends ConsumerState<DashboardScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _fadeCtrl;
-  late final Animation<double>   _fadeAnim;
-
-  @override
-  void initState() {
-    super.initState();
-    _fadeCtrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 700))
-      ..forward();
-    _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOutCubic);
-  }
-
-  @override
-  void dispose() { _fadeCtrl.dispose(); super.dispose(); }
+class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  /// First open per session: sections arrive one after another (60 ms apart); revisits rest.
+  static Widget _enter(int i, Widget child) => Entrance(id: 'dashboard', index: i, child: child);
 
   @override
   Widget build(BuildContext context) {
@@ -59,33 +48,31 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     final history = ref.watch(inferenceHistoryProvider);
 
     return ConnectivityGuard(
-      child: FadeTransition(
-        opacity: _fadeAnim,
-        child: CustomScrollView(
+      child: CustomScrollView(
           slivers: [
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(32, 32, 32, 0),
-              sliver: SliverToBoxAdapter(child: _Header()),
+              sliver: SliverToBoxAdapter(child: _enter(0, _Header())),
             ),
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(32, 24, 32, 0),
               sliver: SliverToBoxAdapter(
-                child: _MetricsRow(
+                child: _enter(1, _MetricsRow(
                   monitor: monitor,
                   prefs: prefs.value,
-                ),
+                )),
               ),
             ),
             // ── Background engine status ─────────────────────
-            const SliverPadding(
-              padding: EdgeInsets.fromLTRB(32, 20, 32, 0),
-              sliver: SliverToBoxAdapter(child: _EnginePipelineCard()),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(32, 20, 32, 0),
+              sliver: SliverToBoxAdapter(child: _enter(2, const _EnginePipelineCard())),
             ),
             // ── Gauge + prediction + activity ────────────────
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(32, 20, 32, 0),
               sliver: SliverToBoxAdapter(
-                child: SizedBox(
+                child: _enter(3, SizedBox(
                   height: 600,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -110,14 +97,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                       ),
                     ],
                   ),
-                ),
+                )),
               ),
             ),
             // ── Pinned & Blacklisted apps ─────────────────────
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(32, 20, 32, 0),
               sliver: SliverToBoxAdapter(
-                child: prefs.when(
+                child: _enter(4, prefs.when(
                   loading: () => const SizedBox.shrink(),
                   error:   (_, __) => const SizedBox.shrink(),
                   data: (p) => Row(
@@ -146,16 +133,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                       )),
                     ],
                   ),
-                ),
+                )),
               ),
             ),
             // ── Accuracy chart ────────────────────────────────
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(32, 20, 32, 32),
               sliver: SliverToBoxAdapter(
-                child: history.when(
-                  loading: () => const SizedBox(height: 80,
-                    child: Center(child: CircularProgressIndicator(color: GlassConstants.neonViolet, strokeWidth: 2))),
+                child: _enter(5, history.when(
+                  loading: () => const Skeleton(height: 220, radius: 16),
                   error:   (_, __) => const SizedBox.shrink(),
                   data: (records) {
                     String norm(String s) {
@@ -172,12 +158,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                           .toList(),
                     );
                   },
-                ),
+                )),
               ),
             ),
           ],
         ),
-      ),
     );
   }
 }
@@ -212,10 +197,7 @@ class _Header extends ConsumerWidget {
         const SizedBox(width: 10),
         _EcoModePill(isGreenMode: isGreenMode),
         const SizedBox(width: 10),
-        const _Pill(
-          color: GlassConstants.neonGreen,
-          child: StatusIndicator(status: SystemStatus.running, label: 'ZARI ACTIVE'),
-        ),
+        const _EnginePill(),
       ],
     );
   }
@@ -231,7 +213,9 @@ class _Pill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return AnimatedContainer(
+      duration: Motion.of(context, Motion.panel),
+      curve: Motion.ease,
       constraints: const BoxConstraints(minHeight: 40),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
@@ -249,6 +233,27 @@ class _Pill extends StatelessWidget {
           )),
         ],
       ),
+    );
+  }
+}
+
+/// The background engine's real state (it was a fixed "ZARI ACTIVE" label).
+class _EnginePill extends ConsumerWidget {
+  const _EnginePill();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final st = ref.watch(engineStatusProvider).value;
+    final (status, label, color) = st == null || !st.isLive
+        ? (SystemStatus.blocked, 'ENGINE STOPPED', GlassConstants.neonRed)
+        : !st.safetyOk
+            ? (SystemStatus.warning, 'SAFETY PAUSE', GlassConstants.neonAmber)
+            : (SystemStatus.running, 'ENGINE LIVE', GlassConstants.neonGreen);
+    return Tooltip(
+      message: st == null ? 'The background engine has not written a status yet'
+          : !st.isLive ? 'No engine update for over a minute'
+          : st.safetyReason ?? st.blocked ?? 'Predicting and preloading every ${st.pollSeconds.toStringAsFixed(0)} s',
+      child: _Pill(color: color, child: StatusIndicator(status: status, label: label)),
     );
   }
 }
@@ -378,10 +383,16 @@ class _RamGaugeCard extends StatelessWidget {
     final pct = ram?.usagePercent ?? 0;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final gaugeColor = pct > 85 ? GlassConstants.neonRed
+    final target = pct > 85 ? GlassConstants.neonRed
         : pct > 65 ? GlassConstants.neonAmber
         : GlassConstants.neonViolet;
 
+    // The colour eases across the 65 % / 85 % thresholds instead of snapping.
+    return TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: target),
+      duration: Motion.of(context, Motion.chart),
+      builder: (context, c, _) {
+    final gaugeColor = c ?? target;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
       decoration: BoxDecoration(
@@ -419,7 +430,8 @@ class _RamGaugeCard extends StatelessWidget {
               center: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('${pct.toStringAsFixed(1)}%',
+                  AnimatedNumber('${pct.toStringAsFixed(1)}%',
+                      duration: Motion.chart,
                       style: TextStyle(
                         fontFamily: 'JetBrainsMono', fontSize: 23,
                         fontWeight: FontWeight.w800, color: gaugeColor,
@@ -430,7 +442,10 @@ class _RamGaugeCard extends StatelessWidget {
               progressColor: gaugeColor,
               backgroundColor: gaugeColor.withValues(alpha: 0.10),
               circularStrokeCap: CircularStrokeCap.round,
-              animation: true, animationDuration: 800,
+              animation: !Motion.reduced(context),
+              animateFromLastPercent: true,
+              animationDuration: Motion.live.inMilliseconds,
+              curve: Motion.ease,
             ),
           ),
           const SizedBox(height: 14),
@@ -443,6 +458,8 @@ class _RamGaugeCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+      },
     );
   }
 }
@@ -464,15 +481,21 @@ class _RamBar extends StatelessWidget {
         Expanded(
           child: ClipRRect(
             borderRadius: GlassConstants.pillRadius,
-            child: LinearProgressIndicator(
-              value: pct, minHeight: 7,
-              backgroundColor: color.withValues(alpha: 0.08),
-              valueColor: AlwaysStoppedAnimation<Color>(color),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: pct),
+              duration: Motion.of(context, Motion.live),
+              curve: Motion.ease,
+              builder: (_, v, __) => LinearProgressIndicator(
+                value: v, minHeight: 7,
+                backgroundColor: color.withValues(alpha: 0.08),
+                valueColor: AlwaysStoppedAnimation<Color>(color),
+              ),
             ),
           ),
         ),
         const SizedBox(width: 10),
-        Text('${value.toStringAsFixed(1)} GB',
+        AnimatedNumber('${value.toStringAsFixed(1)} GB',
+            duration: Motion.chart,
             style: TextStyle(fontFamily: 'JetBrainsMono',
                 fontSize: 11, color: color, fontWeight: FontWeight.w700)),
       ],
@@ -496,7 +519,7 @@ class _EnginePipelineCard extends ConsumerWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(label, style: theme.textTheme.labelSmall?.copyWith(color: muted)),
             const SizedBox(height: 4),
-            Text(value, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 16, fontWeight: FontWeight.w700, color: color)),
+            AnimatedNumber(value, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 16, fontWeight: FontWeight.w700, color: color)),
           ]),
         );
 
@@ -526,6 +549,33 @@ class _EnginePipelineCard extends ConsumerWidget {
         ]),
         if (st != null) ...[
           const SizedBox(height: 14),
+          EnginePipelineFlow(
+            tick: st.updatedAt,
+            live: live,
+            stages: [
+              PipelineStage(icon: Icons.sensors_rounded, label: 'Context',
+                  detail: st.activeApp ?? 'no app in front', color: GlassConstants.neonCyan),
+              PipelineStage(icon: Icons.psychology_rounded,
+                  label: '${st.model ?? 'Forest'}${st.verifierApp == null ? '' : ' + verifier'}',
+                  detail: st.predictedApp == null
+                      ? 'nothing to predict'
+                      : '${st.predictedApp} ${(100 * (st.confidence ?? 0)).toStringAsFixed(0)}%'
+                        '${st.verifierApp == null ? '' : st.verifierAgreed ? ' ✓' : ' ≠'}',
+                  color: GlassConstants.neonViolet),
+              PipelineStage(icon: Icons.bolt_rounded, label: 'Preload',
+                  detail: st.preloads.isEmpty
+                      ? 'nothing planned'
+                      : '${st.preloads.where((p) => p.state == 'warm' || p.state == 'warmed').length}/${st.preloads.length} warm',
+                  color: GlassConstants.neonAmber),
+              PipelineStage(
+                  icon: st.safetyOk ? Icons.rocket_launch_rounded : Icons.shield_rounded,
+                  label: 'Ready',
+                  detail: !st.safetyOk ? 'paused for safety'
+                      : st.preloads.any((p) => p.state == 'warm' || p.state == 'warmed') ? 'opens fast' : 'waiting',
+                  color: st.safetyOk ? GlassConstants.neonGreen : GlassConstants.neonRed),
+            ],
+          ),
+          const SizedBox(height: 14),
           Row(children: [
             stat('HIT RATE (7 DAYS)', hit == null ? 'measuring…' : '${(hit * 100).toStringAsFixed(1)}%',
                 GlassConstants.neonCyan),
@@ -545,10 +595,13 @@ class _EnginePipelineCard extends ConsumerWidget {
             style: mono,
           ),
           const SizedBox(height: 6),
-          if (st.preloads.isEmpty)
-            Text('Preload: nothing planned', style: mono)
-          else
-            Wrap(spacing: 8, runSpacing: 6, children: [
+          AnimatedSize(
+            duration: Motion.of(context, Motion.panel),
+            curve: Motion.ease,
+            alignment: Alignment.topLeft,
+            child: st.preloads.isEmpty
+            ? Text('Preload: nothing planned', style: mono)
+            : Wrap(spacing: 8, runSpacing: 6, children: [
               for (final p in st.preloads)
                 Chip(
                   visualDensity: VisualDensity.compact,
@@ -562,6 +615,7 @@ class _EnginePipelineCard extends ConsumerWidget {
                   label: Text('${p.app} • ${p.source} • ${p.state}', style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10)),
                 ),
             ]),
+          ),
           if (st.blocked != null) ...[
             const SizedBox(height: 6),
             Text('⚠ ${st.blocked}', style: mono.copyWith(color: GlassConstants.neonAmber)),
@@ -594,10 +648,13 @@ class _SparklineCard extends ConsumerWidget {
     final mono = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: muted);
 
     if (history.length < 2) {
-      return Container(
+      return SizedBox(
         height: 140,
-        alignment: Alignment.center,
-        child: Text('Collecting RAM samples… (one every 3 s)', style: mono),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          const Skeleton(height: 90, radius: 12),
+          const SizedBox(height: 8),
+          Text('Collecting RAM samples… (one every 3 s)', style: mono),
+        ]),
       );
     }
 
@@ -660,7 +717,8 @@ class _SparklineCard extends ConsumerWidget {
           const SizedBox(height: 10),
           SizedBox(
             height: 110,
-            child: LineChart(
+            // Own layer: the chart's slide doesn't repaint the card, and other motion doesn't repaint the chart.
+            child: RepaintBoundary(child: LineChart(
               LineChartData(
                 minX: -RamHistoryNotifier.window.inSeconds.toDouble(),
                 maxX: 0,
@@ -765,8 +823,10 @@ class _SparklineCard extends ConsumerWidget {
                   ),
                 ],
               ),
-              duration: const Duration(milliseconds: 250),
-            ),
+              // New samples slide in; the line morphs instead of redrawing.
+              duration: Motion.of(context, Motion.live),
+              curve: Motion.ease,
+            )),
           ),
           const SizedBox(height: 4),
           Text(
@@ -820,26 +880,54 @@ class _LiveInferenceBadge extends ConsumerWidget {
                 const SizedBox(width: 10),
                 Text('ML PREDICTION', style: theme.textTheme.labelSmall),
               ]),
-              if (shouldPreload) const _PreloadBadge(),
+              AnimatedSwitcher(
+                duration: Motion.of(context, Motion.slide),
+                switchInCurve: Motion.enterCurve,
+                transitionBuilder: (c, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: c)),
+                child: shouldPreload ? const _PreloadBadge() : const SizedBox.shrink(),
+              ),
             ],
           ),
           const SizedBox(height: 16),
-          Text(appName, style: theme.textTheme.headlineMedium),
+          // A new prediction rolls in from below; the old one rises out.
+          ClipRect(
+            child: AnimatedSwitcher(
+              duration: Motion.of(context, Motion.enter),
+              switchInCurve: Motion.enterCurve,
+              switchOutCurve: Motion.ease,
+              transitionBuilder: (c, a) => FadeTransition(
+                opacity: a,
+                child: SlideTransition(
+                  position: Tween(begin: const Offset(0, 0.6), end: Offset.zero).animate(a),
+                  child: c,
+                ),
+              ),
+              layoutBuilder: (cur, prev) =>
+                  Stack(alignment: Alignment.centerLeft, children: [...prev, if (cur != null) cur]),
+              child: Text(appName, key: ValueKey(appName), style: theme.textTheme.headlineMedium),
+            ),
+          ),
           const SizedBox(height: 4),
           Text('Predicted next application to launch',
               style: theme.textTheme.bodyMedium),
           const SizedBox(height: 12),
           Row(children: [
-            Text('${(confidence * 100).toStringAsFixed(1)}%',
+            AnimatedNumber('${(confidence * 100).toStringAsFixed(1)}%',
+                duration: Motion.chart,
                 style: TextStyle(fontFamily: 'JetBrainsMono',
                     fontSize: 14, fontWeight: FontWeight.w700, color: accentColor)),
             const SizedBox(width: 8),
             Expanded(child: ClipRRect(
               borderRadius: GlassConstants.pillRadius,
-              child: LinearProgressIndicator(
-                value: confidence, minHeight: 6,
-                backgroundColor: accentColor.withValues(alpha: 0.12),
-                valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: confidence),
+                duration: Motion.of(context, Motion.chart),
+                curve: Motion.enterCurve,
+                builder: (_, v, __) => LinearProgressIndicator(
+                  value: v, minHeight: 6,
+                  backgroundColor: accentColor.withValues(alpha: 0.12),
+                  valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+                ),
               ),
             )),
           ]),
@@ -896,9 +984,9 @@ class _ActivityFeed extends ConsumerWidget {
       final reason = monitor.safetyState.reason == SafetyReason.temperature
           ? 'Temp ${monitor.safetyState.currentTemp?.toStringAsFixed(1)}°C – safety blocked'
           : 'Battery ${monitor.safetyState.currentBattery?.toStringAsFixed(0)}% – safety blocked';
-      items.add(_AI(Icons.shield_rounded, reason, 'now', GlassConstants.neonRed));
+      items.add(_AI(Icons.shield_rounded, reason, 'now', GlassConstants.neonRed, id: 'safety-block'));
     } else {
-      items.add(_AI(Icons.shield_rounded, 'Safety check passed – all systems nominal', 'live', GlassConstants.neonGreen));
+      items.add(_AI(Icons.shield_rounded, 'Safety check passed – all systems nominal', 'live', GlassConstants.neonGreen, id: 'safety-ok'));
     }
 
     // ── RAM warning ──────────────────────────────────────────
@@ -909,6 +997,7 @@ class _ActivityFeed extends ConsumerWidget {
           'HIGH RAM: ${ram.usedGb.toStringAsFixed(1)} GB used (${ram.usagePercent.toStringAsFixed(0)}%)',
           'live',
           GlassConstants.neonRed,
+          id: 'ram-high',
         ));
       } else {
         items.add(_AI(
@@ -916,6 +1005,7 @@ class _ActivityFeed extends ConsumerWidget {
           'RAM OK: ${ram.usedGb.toStringAsFixed(1)} / ${ram.totalGb.toStringAsFixed(0)} GB used',
           'live',
           GlassConstants.neonCyan,
+          id: 'ram-ok',
         ));
       }
     }
@@ -929,6 +1019,7 @@ class _ActivityFeed extends ConsumerWidget {
           'Zombie detected: ${z.name} (PID ${z.pid})',
           'live',
           GlassConstants.neonAmber,
+          id: 'zombie:${z.pid}',
         ));
       }
       if (zombies.length > 2) {
@@ -937,10 +1028,11 @@ class _ActivityFeed extends ConsumerWidget {
           '+${zombies.length - 2} more zombie processes',
           'live',
           GlassConstants.neonAmber,
+          id: 'zombie-more',
         ));
       }
     } else {
-      items.add(_AI(Icons.bug_report_rounded, 'No zombie processes detected', 'live', GlassConstants.neonGreen));
+      items.add(_AI(Icons.bug_report_rounded, 'No zombie processes detected', 'live', GlassConstants.neonGreen, id: 'zombie-none'));
     }
 
     // ── Top 3 processes by memory ────────────────────────────
@@ -955,12 +1047,13 @@ class _ActivityFeed extends ConsumerWidget {
         '${p.name}  ·  $mem  ·  CPU ${p.cpuPercent.toStringAsFixed(1)}%',
         'live',
         GlassConstants.neonViolet,
+        id: 'proc:${p.name}',
       ));
     }
 
     // ── Prediction blocked? ───────────────────────────────────
     if (monitor.isPredictionBlocked) {
-      items.add(_AI(Icons.schedule_rounded, 'Inference blocked by schedule window', 'live', GlassConstants.neonAmber));
+      items.add(_AI(Icons.schedule_rounded, 'Inference blocked by schedule window', 'live', GlassConstants.neonAmber, id: 'schedule'));
     }
 
     return items;
@@ -1031,9 +1124,14 @@ class _ActivityFeed extends ConsumerWidget {
                   )
                 : ListView.builder(
                     itemCount: items.length,
-                    itemBuilder: (_, i) => _ActivityRow(
-                      item: items[i],
-                      isLast: i == items.length - 1,
+                    itemBuilder: (_, i) => Entrance(
+                      id: 'feed:${items[i].id}',
+                      index: i,
+                      child: _ActivityRow(
+                        key: ValueKey(items[i].id),
+                        item: items[i],
+                        isLast: i == items.length - 1,
+                      ),
                     ),
                   ),
           ),
@@ -1047,13 +1145,15 @@ class _AI {
   final IconData icon;
   final String text, time;
   final Color color;
-  const _AI(this.icon, this.text, this.time, this.color);
+  /// Stable identity of the row (its text changes every poll); a new id slides in once.
+  final String id;
+  const _AI(this.icon, this.text, this.time, this.color, {required this.id});
 }
 
 class _ActivityRow extends StatelessWidget {
   final _AI  item;
   final bool isLast;
-  const _ActivityRow({required this.item, required this.isLast});
+  const _ActivityRow({super.key, required this.item, required this.isLast});
 
   @override
   Widget build(BuildContext context) {

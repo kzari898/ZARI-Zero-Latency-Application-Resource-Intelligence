@@ -12,6 +12,7 @@ import '../../services/schedule_service.dart';
 import '../../services/sqlite_service.dart';
 import '../../widgets/clock_widget.dart';
 import '../../widgets/glass_card.dart';
+import '../../core/motion/motion.dart';
 
 class SchedulerScreen extends ConsumerStatefulWidget {
   const SchedulerScreen({super.key});
@@ -20,9 +21,7 @@ class SchedulerScreen extends ConsumerStatefulWidget {
   ConsumerState<SchedulerScreen> createState() => _SchedulerScreenState();
 }
 
-class _SchedulerScreenState extends ConsumerState<SchedulerScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _fadeCtrl;
+class _SchedulerScreenState extends ConsumerState<SchedulerScreen> {
 
   int        _selectedDay  = DateTime.now().weekday;
   TimeOfDay  _startTime    = const TimeOfDay(hour: 22, minute: 0);
@@ -35,10 +34,6 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen>
   @override
   void initState() {
     super.initState();
-    _fadeCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 500),
-    )..forward();
     _loadClockStyle();
   }
 
@@ -53,12 +48,6 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen>
   Future<void> _saveClockStyle(ClockStyle style) async {
     await DatabaseHelper.instance.setSetting(
         _clockStyleKey, ClockStyle.values.indexOf(style).toString());
-  }
-
-  @override
-  void dispose() {
-    _fadeCtrl.dispose();
-    super.dispose();
   }
 
   static const _dayNames = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -145,8 +134,8 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen>
     final isDark    = theme.brightness == Brightness.dark;
     final isBlocked = ref.read(scheduleProvider.notifier).isBlockedNow();
 
-    return FadeTransition(
-      opacity: CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut),
+    return Entrance(
+      id: 'scheduler',
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
@@ -503,8 +492,9 @@ class _ScheduleList extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text('SCHEDULED BLOCKS', style: theme.textTheme.labelSmall),
-              Text(
+              AnimatedNumber(
                 '${schedules.length} RULE${schedules.length == 1 ? '' : 'S'}',
+                duration: Motion.chart,
                 style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: GlassConstants.neonViolet),
               ),
             ],
@@ -532,10 +522,14 @@ class _ScheduleList extends StatelessWidget {
                         ),
                       ),
                     ),
-                    ...dayItems.map((s) => _ScheduleRow(
-                          schedule: s,
-                          onDelete: () => onDelete(s.id),
-                          onToggle: () => onToggle(s),
+                    // A rule slides in once: on the first open, or when it is added.
+                    ...dayItems.map((s) => Entrance(
+                          id: 'rule:${s.id}',
+                          child: _ScheduleRow(
+                            schedule: s,
+                            onDelete: () => onDelete(s.id),
+                            onToggle: () => onToggle(s),
+                          ),
                         )),
                     const Divider(height: 20),
                   ],

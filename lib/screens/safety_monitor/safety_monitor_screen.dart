@@ -12,6 +12,7 @@ import '../../services/safety_settings_service.dart';
 import '../../services/system_monitor.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/status_indicator.dart';
+import '../../core/motion/motion.dart';
 
 class SafetyMonitorScreen extends ConsumerWidget {
   const SafetyMonitorScreen({super.key});
@@ -27,7 +28,9 @@ class SafetyMonitorScreen extends ConsumerWidget {
     final isBlocked = safety.isBlocked;
     final accent    = isBlocked ? GlassConstants.neonRed : GlassConstants.neonGreen;
 
-    return Padding(
+    return Entrance(
+      id: 'safety',
+      child: Padding(
       padding: const EdgeInsets.all(32),
       child: SingleChildScrollView(
         child: Column(
@@ -127,10 +130,11 @@ class SafetyMonitorScreen extends ConsumerWidget {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        Text(
+                        AnimatedNumber(
                           safety.currentTemp != null
                               ? '${safety.currentTemp!.toStringAsFixed(1)} °C'
                               : 'N/A',
+                          duration: Motion.chart,
                           style: TextStyle(
                             fontFamily: 'JetBrainsMono',
                             fontSize: 32,
@@ -149,20 +153,12 @@ class SafetyMonitorScreen extends ConsumerWidget {
                         // Mini progress bar
                         if (safety.currentTemp != null) ...[
                           const SizedBox(height: 8),
-                          ClipRRect(
-                            borderRadius: GlassConstants.pillRadius,
-                            child: LinearProgressIndicator(
-                              value: (safety.currentTemp! /
-                                      (safety.tempThreshold * 1.5))
-                                  .clamp(0.0, 1.0),
-                              minHeight: 4,
-                              backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                (safety.currentTemp ?? 0) > safety.tempThreshold
-                                    ? GlassConstants.neonRed
-                                    : GlassConstants.neonCyan,
-                              ),
-                            ),
+                          _ThresholdBar(
+                            value: (safety.currentTemp! / (safety.tempThreshold * 1.5)).clamp(0.0, 1.0),
+                            marker: 1 / 1.5,   // the limit sits at 2/3 of the bar
+                            color: (safety.currentTemp ?? 0) > safety.tempThreshold
+                                ? GlassConstants.neonRed
+                                : GlassConstants.neonCyan,
                           ),
                         ],
                       ],
@@ -185,10 +181,11 @@ class SafetyMonitorScreen extends ConsumerWidget {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        Text(
+                        AnimatedNumber(
                           safety.currentBattery != null
                               ? '${safety.currentBattery!.toStringAsFixed(0)} %'
                               : 'N/A',
+                          duration: Motion.chart,
                           style: TextStyle(
                             fontFamily: 'JetBrainsMono',
                             fontSize: 32,
@@ -235,18 +232,12 @@ class SafetyMonitorScreen extends ConsumerWidget {
                         // Mini battery bar
                         if (safety.currentBattery != null) ...[
                           const SizedBox(height: 8),
-                          ClipRRect(
-                            borderRadius: GlassConstants.pillRadius,
-                            child: LinearProgressIndicator(
-                              value: (safety.currentBattery! / 100).clamp(0.0, 1.0),
-                              minHeight: 4,
-                              backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                (safety.currentBattery ?? 100) < safety.batteryThreshold
-                                    ? GlassConstants.neonRed
-                                    : GlassConstants.neonGreen,
-                              ),
-                            ),
+                          _ThresholdBar(
+                            value: (safety.currentBattery! / 100).clamp(0.0, 1.0),
+                            marker: (safety.batteryThreshold / 100).clamp(0.0, 1.0),
+                            color: (safety.currentBattery ?? 100) < safety.batteryThreshold
+                                ? GlassConstants.neonRed
+                                : GlassConstants.neonGreen,
                           ),
                         ],
                       ],
@@ -272,6 +263,7 @@ class SafetyMonitorScreen extends ConsumerWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -464,6 +456,53 @@ class _ThresholdSettingsCardState extends State<_ThresholdSettingsCard> {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+/// A thin level bar that glides to its value, its colour easing across the
+/// limit, with a tick where the safety limit is.
+class _ThresholdBar extends StatelessWidget {
+  final double value, marker;
+  final Color color;
+  const _ThresholdBar({required this.value, required this.marker, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return SizedBox(
+      height: 12,
+      child: Stack(alignment: Alignment.center, children: [
+        ClipRRect(
+          borderRadius: GlassConstants.pillRadius,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: value),
+            duration: Motion.of(context, Motion.chart),
+            curve: Motion.ease,
+            builder: (_, v, __) => TweenAnimationBuilder<Color?>(
+              tween: ColorTween(end: color),
+              duration: Motion.of(context, Motion.chart),
+              builder: (_, c, __) => LinearProgressIndicator(
+                value: v,
+                minHeight: 4,
+                backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+                valueColor: AlwaysStoppedAnimation<Color>(c ?? color),
+              ),
+            ),
+          ),
+        ),
+        Align(
+          alignment: Alignment(-1 + 2 * marker, 0),
+          child: Container(
+            width: 2, height: 12,
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFFE6E8EB) : const Color(0xFF1B1F24),
+              borderRadius: BorderRadius.circular(1),
+            ),
+          ),
+        ),
+      ]),
     );
   }
 }

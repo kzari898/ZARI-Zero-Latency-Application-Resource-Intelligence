@@ -29,5 +29,10 @@
 | [logs/backend/2026-11-13-fixed-data-paths.md](logs/backend/2026-11-13-fixed-data-paths.md) | Fixed data locations (app DB, real Documents folder) | done | 2026-11-13 | 2026-11-13 |
 | [logs/review/2026-11-13-settings-local-data-widget.md](logs/review/2026-11-13-settings-local-data-widget.md) | Explain Settings local-data widget (DB path) | done | 2026-11-13 | 2026-11-13 |
 | [logs/backend/2026-11-13-actionable-toasts-gun-heavy-apps.md](logs/backend/2026-11-13-actionable-toasts-gun-heavy-apps.md) | Actionable toasts, notification switch, Gun, heavy-app pre-launch, auto inference | done | 2026-11-13 | 2026-11-13 |
+| [logs/frontend/2026-11-18-ui-restyle-taste-21st.md](logs/frontend/2026-11-18-ui-restyle-taste-21st.md) | UI restyle with taste skill rules and 21st.dev references | done | 2026-11-18 | 2026-11-18 |
+| [logs/frontend/2026-11-22-ui-motion-upgrade.md](logs/frontend/2026-11-22-ui-motion-upgrade.md) | UI motion upgrade, phases 0-4 | done | 2026-11-22 | 2026-11-22 |
+| [logs/frontend/2026-11-22-ui-motion-upgrade-plan.md](logs/frontend/2026-11-22-ui-motion-upgrade-plan.md) | UI motion upgrade plan | done | 2026-11-22 | 2026-11-22 |
+| [logs/backend/2026-11-22-open-apps-background-prelaunch-hidden.md](logs/backend/2026-11-22-open-apps-background-prelaunch-hidden.md) | Never predict running/tray apps; pre-launch hidden from first window; games preloaded | done | 2026-11-22 | 2026-11-22 |
+| [logs/tooling/2026-11-22-install-find-skills.md](logs/tooling/2026-11-22-install-find-skills.md) | Install find-skills skill globally | done | 2026-11-22 | 2026-11-22 |
 
 Moved-out files (local only): see [rough/README.md](rough/README.md).

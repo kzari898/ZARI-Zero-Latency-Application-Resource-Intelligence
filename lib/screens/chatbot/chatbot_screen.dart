@@ -13,6 +13,7 @@ import '../../core/constants/glass_constants.dart';
 import '../../models/chat_intent.dart';
 import '../../services/chatbot/chatbot_service.dart';
 import '../../widgets/glass_card.dart';
+import '../../core/motion/motion.dart';
 
 class ChatbotScreen extends ConsumerStatefulWidget {
   const ChatbotScreen({super.key});
@@ -21,24 +22,12 @@ class ChatbotScreen extends ConsumerStatefulWidget {
   ConsumerState<ChatbotScreen> createState() => _ChatbotScreenState();
 }
 
-class _ChatbotScreenState extends ConsumerState<ChatbotScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _fadeCtrl;
+class _ChatbotScreenState extends ConsumerState<ChatbotScreen> {
   final _inputCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
 
   @override
-  void initState() {
-    super.initState();
-    _fadeCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 500),
-    )..forward();
-  }
-
-  @override
   void dispose() {
-    _fadeCtrl.dispose();
     _inputCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -73,8 +62,8 @@ class _ChatbotScreenState extends ConsumerState<ChatbotScreen>
     // Auto-scroll when new messages arrive
     ref.listen(chatbotServiceProvider, (_, __) => _scrollToBottom());
 
-    return FadeTransition(
-      opacity: CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut),
+    return Entrance(
+      id: 'chatbot',
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(
@@ -198,10 +187,14 @@ class _ChatbotScreenState extends ConsumerState<ChatbotScreen>
                           if (i == chatState.messages.length) {
                             return _TypingIndicator(isDark: isDark);
                           }
-                          return _MessageBubble(
+                          final bubble = _MessageBubble(
                             message: chatState.messages[i],
                             isDark: isDark,
                           );
+                          // A new message rises in once; older ones (reached by scrolling) rest.
+                          return i >= chatState.messages.length - 6
+                              ? Entrance(id: 'msg:${chatState.messages[i].id}', rise: 14, child: bubble)
+                              : bubble;
                         },
                       ),
                     ),

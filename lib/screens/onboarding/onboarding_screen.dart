@@ -14,6 +14,7 @@ import '../../core/router/app_router.dart';
 import '../../services/auth_email_service.dart';
 import '../../services/firebase_service.dart';
 import '../../services/profile_service.dart';
+import '../../core/motion/motion.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -252,9 +253,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               ],
 
               // Error Message
-              if (_error != null) ...[
-                const SizedBox(height: 10),
-                Container(
+              // The error opens with a short slide instead of popping in.
+              Reveal(child: _error == null ? null : Padding(
+                key: ValueKey(_error),
+                padding: const EdgeInsets.only(top: 10),
+                child: Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: GlassConstants.neonRed.withValues(alpha: 0.10),
@@ -309,7 +312,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     ],
                   ),
                 ),
-              ],
+              )),
               const SizedBox(height: 20),
 
               // Sign in button
@@ -317,7 +320,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: _isLoading ? null : _signIn,
-                  child: _isLoading
+                  child: AnimatedSwitcher(duration: Motion.of(context, Motion.panel), child: _isLoading
                       ? SizedBox(
                           width: 18,
                           height: 18,
@@ -326,7 +329,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                             color: theme.colorScheme.onPrimary,
                           ),
                         )
-                      : const Text('Sign in'),
+                      : const Text('Sign in')),
                 ),
               ),
               const SizedBox(height: 12),

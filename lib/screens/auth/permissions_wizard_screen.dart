@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import '../../core/constants/glass_constants.dart';
 import '../../core/router/app_router.dart';
 import '../../widgets/glass_card.dart';
+import '../../core/motion/motion.dart';
 
 class PermissionsWizardScreen extends StatefulWidget {
   const PermissionsWizardScreen({super.key});
@@ -114,10 +115,11 @@ class _PermissionsWizardScreenState extends State<PermissionsWizardScreen> {
 
   void _nextPage() {
     if (_currentIndex < _permissions.length - 1) {
-      _pageController.nextPage(
-        duration: const Duration(milliseconds: 400),
-        curve: Curves.easeInOut,
-      );
+      if (Motion.reduced(context)) {
+        _pageController.jumpToPage(_currentIndex + 1);
+      } else {
+        _pageController.nextPage(duration: const Duration(milliseconds: 420), curve: Motion.travel);
+      }
     } else {
       // All permissions granted
       context.go(AppRoutes.profileSetup);
@@ -254,7 +256,9 @@ class _PermissionsWizardScreenState extends State<PermissionsWizardScreen> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: List.generate(
                               _permissions.length,
-                              (dotIndex) => Container(
+                              (dotIndex) => AnimatedContainer(
+                                duration: Motion.of(context, Motion.slide),
+                                curve: Motion.ease,
                                 margin: const EdgeInsets.symmetric(horizontal: 4),
                                 width: dotIndex == _currentIndex ? 24 : 8,
                                 height: 8,

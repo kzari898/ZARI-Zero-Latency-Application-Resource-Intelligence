@@ -16,6 +16,7 @@ import '../../models/ram_metrics.dart';
 import '../../services/context_collector_service.dart';
 import '../../services/firebase_service.dart';
 import '../../widgets/glass_card.dart';
+import '../../core/motion/motion.dart';
 
 // ── Provider that loads all snapshots ─────────────────────────
 final _snapshotsProvider =
@@ -42,7 +43,9 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    return Padding(
+    return Entrance(
+      id: 'logs',
+      child: Padding(
       padding: const EdgeInsets.all(32),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -248,22 +251,14 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
           // ── Snapshots list ──────────────────────────────────
           Expanded(
             child: snapshotsAsync.when(
-              loading: () => const Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircularProgressIndicator(color: GlassConstants.neonCyan),
-                    SizedBox(height: 16),
-                    Text(
-                      'Loading telemetry snapshots...',
-                      style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
-                        fontSize: 12,
-                        color: GlassConstants.neonCyan,
-                      ),
-                    ),
+              // Placeholder rows shaped like the real cards.
+              loading: () => Column(
+                children: [
+                  for (var i = 0; i < 4; i++) ...[
+                    const Skeleton(height: 96, radius: 12),
+                    const SizedBox(height: 10),
                   ],
-                ),
+                ],
               ),
               error: (e, _) => Center(
                 child: Column(
@@ -307,20 +302,30 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
                   return true;
                 }).toList();
 
-                if (filtered.isEmpty) {
-                  return _EmptyLogsState(isDark: isDark);
-                }
-
-                return ListView.separated(
-                  itemCount: filtered.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
-                  itemBuilder: (_, i) =>
-                      _SnapshotCard(snapshot: filtered[i], isDark: isDark),
+                // A filter or search change cross-fades the list.
+                return AnimatedSwitcher(
+                  duration: Motion.of(context, Motion.panel),
+                  child: filtered.isEmpty
+                      ? _EmptyLogsState(key: const ValueKey('empty'), isDark: isDark)
+                      : ListView.separated(
+                          key: ValueKey('$_activeTab|$_searchQuery'),
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 10),
+                          itemBuilder: (_, i) {
+                            final card = _SnapshotCard(snapshot: filtered[i], isDark: isDark);
+                            // Only the first screen of rows slides in (a new snapshot arrives at the top);
+                            // rows reached by scrolling are already at rest.
+                            return i < 8
+                                ? Entrance(id: 'log:${filtered[i].capturedAt.millisecondsSinceEpoch}', index: i, child: card)
+                                : card;
+                          },
+                        ),
                 );
               },
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -411,7 +416,8 @@ class _StatChip extends StatelessWidget {
                   fontFamily: 'JetBrainsMono',
                   fontSize: 9,
                   color: color.withValues(alpha: 0.7))),
-          Text(value,
+          AnimatedNumber(value,
+              duration: Motion.chart,
               style: TextStyle(
                   fontFamily: 'JetBrainsMono',
                   fontSize: 13,
@@ -477,7 +483,7 @@ class _FilterChipTab extends StatelessWidget {
 // ── Empty State ───────────────────────────────────────────────
 class _EmptyLogsState extends StatelessWidget {
   final bool isDark;
-  const _EmptyLogsState({required this.isDark});
+  const _EmptyLogsState({super.key, required this.isDark});
 
   @override
   Widget build(BuildContext context) {

@@ -11,6 +11,7 @@ import '../../core/constants/glass_constants.dart';
 import '../../models/ram_metrics.dart';
 import '../../services/system_monitor.dart';
 import '../../widgets/glass_card.dart';
+import '../../core/motion/motion.dart';
 
 class ZombieDetectorScreen extends ConsumerWidget {
   const ZombieDetectorScreen({super.key});
@@ -23,7 +24,9 @@ class ZombieDetectorScreen extends ConsumerWidget {
     final theme    = Theme.of(context);
     final isDark   = theme.brightness == Brightness.dark;
 
-    return Padding(
+    return Entrance(
+      id: 'zombie',
+      child: Padding(
       padding: const EdgeInsets.all(32),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -46,8 +49,9 @@ class ZombieDetectorScreen extends ConsumerWidget {
                     borderRadius: GlassConstants.pillRadius,
                     border: Border.all(color: isDark ? GlassConstants.borderDanger.withValues(alpha: 0.5) : GlassConstants.borderDanger),
                   ),
-                  child: Text(
+                  child: AnimatedNumber(
                     '${zombies.length} DETECTED',
+                    duration: Motion.chart,
                     style: const TextStyle(
                       fontFamily: 'JetBrainsMono',
                       fontSize: 11,
@@ -142,12 +146,19 @@ class ZombieDetectorScreen extends ConsumerWidget {
 
           // ── Content ──────────────────────────────────────
           Expanded(
-            child: zombies.isEmpty
+            child: AnimatedSwitcher(
+              duration: Motion.of(context, Motion.enter),
+              child: zombies.isEmpty
                 ? _NoZombiesState()
                 : ListView.separated(
                     itemCount: zombies.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 12),
-                    itemBuilder: (_, i) => _ZombieCard(
+                    // A newly detected zombie slides in once.
+                    itemBuilder: (_, i) => Entrance(
+                      id: 'zombie-card:${zombies[i].pid}',
+                      index: i,
+                      child: _ZombieCard(
+                      key: ValueKey(zombies[i].pid),
                       process: zombies[i],
                       onKill: () async {
                         final ok = await notifier.terminateProcess(zombies[i].pid);
@@ -163,11 +174,15 @@ class ZombieDetectorScreen extends ConsumerWidget {
                             ),
                           );
                         }
+                        return ok;
                       },
                     ),
+                    ),
                   ),
+            ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -181,14 +196,20 @@ class _NoZombiesState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 96, height: 96,
-            decoration: BoxDecoration(
-              color: GlassConstants.neonGreen.withValues(alpha: 0.10),
-              shape: BoxShape.circle,
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: Motion.reduced(context) ? 1 : 0.6, end: 1),
+            duration: Motion.enter,
+            curve: Curves.easeOutBack,
+            builder: (_, v, child) => Transform.scale(scale: v, child: child),
+            child: Container(
+              width: 96, height: 96,
+              decoration: BoxDecoration(
+                color: GlassConstants.neonGreen.withValues(alpha: 0.10),
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: const Icon(Icons.verified_rounded, size: 52, color: GlassConstants.neonGreen),
             ),
-            alignment: Alignment.center,
-            child: const Icon(Icons.verified_rounded, size: 52, color: GlassConstants.neonGreen),
           ),
           const SizedBox(height: 24),
           Text('ALL CLEAR',
@@ -210,14 +231,15 @@ class _NoZombiesState extends StatelessWidget {
 // ── Zombie card ───────────────────────────────────────────────
 class _ZombieCard extends StatefulWidget {
   final ProcessInfo process;
-  final Future<void> Function() onKill;
-  const _ZombieCard({required this.process, required this.onKill});
+  final Future<bool> Function() onKill;
+  const _ZombieCard({super.key, required this.process, required this.onKill});
   @override
   State<_ZombieCard> createState() => _ZombieCardState();
 }
 
 class _ZombieCardState extends State<_ZombieCard> {
   bool _killing = false;
+  bool _gone = false;   // killed: the card shrinks away before the next scan drops it
 
   @override
   Widget build(BuildContext context) {
@@ -226,7 +248,13 @@ class _ZombieCardState extends State<_ZombieCard> {
         ? widget.process.name.trim()
         : 'Unknown Process';
 
-    return GlassCard(
+    return AnimatedSize(
+      duration: Motion.of(context, Motion.enter),
+      curve: Motion.ease,
+      child: AnimatedOpacity(
+      opacity: _gone ? 0 : 1,
+      duration: Motion.of(context, Motion.panel),
+      child: _gone ? const SizedBox(width: double.infinity) : GlassCard(
       borderColor: isDark ? GlassConstants.borderDanger.withValues(alpha: 0.5) : GlassConstants.borderDanger,
       backgroundColor: isDark ? const Color(0xFF28141D) : GlassConstants.redFill,
       padding: const EdgeInsets.all(20),
@@ -276,8 +304,11 @@ class _ZombieCardState extends State<_ZombieCard> {
           ),
 
           // Kill button
-          _killing
+          AnimatedSwitcher(
+            duration: Motion.of(context, Motion.panel),
+            child: _killing
               ? const SizedBox(
+                  key: ValueKey('killing'),
                   width: 24, height: 24,
                   child: CircularProgressIndicator(
                     strokeWidth: 2.5, color: GlassConstants.neonRed,
@@ -286,8 +317,8 @@ class _ZombieCardState extends State<_ZombieCard> {
               : ElevatedButton(
                   onPressed: () async {
                     setState(() => _killing = true);
-                    await widget.onKill();
-                    if (mounted) setState(() => _killing = false);
+                    final ok = await widget.onKill();
+                    if (mounted) setState(() { _killing = false; _gone = ok; });
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: GlassConstants.neonRed,
@@ -303,7 +334,10 @@ class _ZombieCardState extends State<_ZombieCard> {
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.5)),
                 ),
+          ),
         ],
+      ),
+      ),
       ),
     );
   }

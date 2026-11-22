@@ -19,6 +19,7 @@ import '../../services/green_mode_service.dart';
 import '../../services/profile_service.dart';
 import '../../services/sqlite_service.dart';
 import '../../widgets/avatar_picker_dialog.dart';
+import '../../core/motion/motion.dart';
 
 // ── Provider for Dynamic Prediction & Profile Stats ───────────
 final _profileSummaryProvider =
@@ -36,8 +37,7 @@ class ProfileScreen extends ConsumerStatefulWidget {
   ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends ConsumerState<ProfileScreen>
-    with SingleTickerProviderStateMixin {
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _editing = false;
 
   final _fullNameCtrl = TextEditingController();
@@ -47,20 +47,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   String _workStart   = '09:00';
   String _workEnd     = '18:00';
 
-  late AnimationController _fadeCtrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _fadeCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 450),
-    )..forward();
-  }
 
   @override
   void dispose() {
-    _fadeCtrl.dispose();
     _fullNameCtrl.dispose();
     _nicknameCtrl.dispose();
     _ageCtrl.dispose();
@@ -146,8 +135,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         : (user?.displayName ?? 'ZARI User');
     final initial = p.name.isNotEmpty ? p.name[0].toUpperCase() : 'Z';
 
-    return FadeTransition(
-      opacity: CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOut),
+    return Entrance(
+      id: 'profile',
       child: CustomScrollView(
         slivers: [
           SliverPadding(

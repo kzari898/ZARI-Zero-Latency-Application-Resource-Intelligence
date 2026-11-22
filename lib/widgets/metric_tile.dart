@@ -6,6 +6,7 @@
 
 import 'package:flutter/material.dart';
 import '../core/constants/glass_constants.dart';
+import '../core/motion/motion.dart';
 
 class MetricTile extends StatefulWidget {
   final String   label;
@@ -38,15 +39,16 @@ class MetricTile extends StatefulWidget {
 class _MetricTileState extends State<MetricTile>
     with SingleTickerProviderStateMixin {
   bool _hovered = false;
+  bool _pressed = false;
   late AnimationController _ctrl;
   late Animation<double> _lift;
 
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 180));
+    _ctrl = AnimationController(vsync: this, duration: Motion.hoverIn, reverseDuration: Motion.hoverOut);
     _lift = Tween<double>(begin: 0, end: 1)
-        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOut));
+        .animate(CurvedAnimation(parent: _ctrl, curve: Motion.ease));
   }
 
   @override
@@ -64,10 +66,16 @@ class _MetricTileState extends State<MetricTile>
       onExit:  (_) { setState(() => _hovered = false); _ctrl.reverse(); },
       child: GestureDetector(
         onTap: widget.onTap,
-        child: AnimatedBuilder(
+        onTapDown:   widget.onTap != null ? (_) => setState(() => _pressed = true)  : null,
+        onTapUp:     widget.onTap != null ? (_) => setState(() => _pressed = false) : null,
+        onTapCancel: widget.onTap != null ? ()  => setState(() => _pressed = false) : null,
+        child: AnimatedScale(
+          scale: _pressed ? 0.985 : 1,
+          duration: Motion.of(context, Motion.press),
+          child: AnimatedBuilder(
           animation: _lift,
           builder: (_, __) => AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
+            duration: Motion.of(context, Motion.panel),
             // Only a tappable tile lifts; a static one just answers with its border.
             transform: Matrix4.translationValues(0, widget.onTap != null ? -_lift.value * 2 : 0, 0),
             padding: const EdgeInsets.all(18),
@@ -121,7 +129,7 @@ class _MetricTileState extends State<MetricTile>
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(
+                    AnimatedNumber(
                       widget.value,
                       style: TextStyle(
                         fontFamily: 'JetBrainsMono',
@@ -168,6 +176,7 @@ class _MetricTileState extends State<MetricTile>
               ],
             ),
           ),
+        ),
         ),
       ),
     );

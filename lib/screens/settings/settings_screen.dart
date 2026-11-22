@@ -22,6 +22,7 @@ import '../../services/sqlite_service.dart';
 import '../../services/system_monitor.dart';
 import '../../services/theme_service.dart';
 import '../../widgets/glass_card.dart';
+import '../../core/motion/motion.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -300,7 +301,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final prefs      = prefsState.value ?? const AppPrefs();
     final modelInfo  = prefs.modelInfo;
 
-    return SingleChildScrollView(
+    return Entrance(
+      id: 'settings',
+      child: SingleChildScrollView(
       padding: const EdgeInsets.all(32),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1108,6 +1111,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 }
@@ -1161,7 +1165,7 @@ class _SectionWrapper extends StatelessWidget {
 }
 
 // ── Setting Row with Switch ───────────────────────────────────
-class _SettingRow extends StatelessWidget {
+class _SettingRow extends StatefulWidget {
   final IconData icon;
   final String label;
   final String subtitle;
@@ -1179,9 +1183,27 @@ class _SettingRow extends StatelessWidget {
   });
 
   @override
+  State<_SettingRow> createState() => _SettingRowState();
+}
+
+/// A switch row that confirms the change in place: a "Saved" check for 1.5 s.
+class _SettingRowState extends State<_SettingRow> {
+  int _saves = 0;   // a counter, so two quick changes keep the check up for the latest one
+
+  void _changed(bool v) {
+    widget.onChanged(v);
+    final mine = ++_saves;
+    setState(() {});
+    Future<void>.delayed(const Duration(milliseconds: 1500), () {
+      if (mounted && mine == _saves) setState(() => _saves = 0);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme  = Theme.of(context);
-    final accent = accentColor ?? GlassConstants.neonCyan;
+    final accent = widget.accentColor ?? GlassConstants.neonCyan;
+    final icon = widget.icon, label = widget.label, subtitle = widget.subtitle, value = widget.value;
     return Row(
       children: [
         Container(
@@ -1202,9 +1224,21 @@ class _SettingRow extends StatelessWidget {
             ],
           ),
         ),
+        AnimatedSwitcher(
+          duration: Motion.of(context, Motion.panel),
+          transitionBuilder: (c, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: a, child: c)),
+          child: _saves > 0
+              ? Row(key: const ValueKey('saved'), mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.check_rounded, size: 14, color: GlassConstants.neonGreen),
+                  const SizedBox(width: 4),
+                  Text('Saved', style: theme.textTheme.labelSmall?.copyWith(color: GlassConstants.neonGreen)),
+                  const SizedBox(width: 8),
+                ])
+              : const SizedBox.shrink(key: ValueKey('idle')),
+        ),
         Switch(
           value: value,
-          onChanged: onChanged,
+          onChanged: _changed,
           activeThumbColor: accent,
           activeTrackColor: accent.withValues(alpha: 0.25),
         ),
