@@ -50,8 +50,16 @@ namespace ZariBackend
         private readonly ConcurrentDictionary<string, Launched> _launched = new(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<string, DateTime> _lastAttempt = new(StringComparer.Ordinal);
 
-        /// <summary>True while ZARI keeps <paramref name="app"/> pre-launched (not opened by the user).</summary>
-        public bool IsPrelaunched(string app) => _launched.ContainsKey(app);
+        /// <summary>How long after ZARI starts an app its appearance is not a user launch.</summary>
+        public static readonly TimeSpan RecentStart = TimeSpan.FromMinutes(5);
+
+        /// <summary>
+        /// True while ZARI keeps <paramref name="app"/> pre-launched, or started it in the last
+        /// <see cref="RecentStart"/>: an IDE that restores its own window is dropped from the
+        /// pre-launched list as "used" at once, and must not count as the user's launch.
+        /// </summary>
+        public bool IsPrelaunched(string app) =>
+            _launched.ContainsKey(app) || (_lastAttempt.TryGetValue(app, out var t) && DateTime.Now - t < RecentStart);
 
         /// <summary>Pure decision (unit-tested): should this pick be pre-launched now?</summary>
         public static string? WhyNot(bool enabled, PreloadPick pick, string? exe, bool isJvmIde, long? freeRam,

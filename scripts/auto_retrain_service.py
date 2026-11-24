@@ -624,20 +624,112 @@ def split_train_test(df: pd.DataFrame, test_frac: float = TEST_FRACTION):
     return tr.copy(), te.copy(), 'random'
 
 
-def evaluate_proba(proba: np.ndarray, classes: np.ndarray, y_true: np.ndarray, k: int = 3) -> dict:
-    """Top-1, top-k and macro-F1 for a probability matrix whose columns are `classes`."""
+MAX_SLOTS = 5   # PreloadSettings.MaxSlots (ZariBackend/PreloadPlanner.cs)
+
+
+def evaluate_proba(proba: np.ndarray, classes: np.ndarray, y_true: np.ndarray) -> dict:
+    """Top-1, top-3, macro-F1 and top_k[k-1] = "true app among the k best" for k = 1..MAX_SLOTS,
+    for a probability matrix whose columns are `classes`. top_k is what a user who preloads k apps gets."""
     from sklearn.metrics import f1_score
     if len(y_true) == 0:
-        return {'top1': None, 'top3': None, 'macro_f1': None, 'n': 0}
-    order = np.argsort(-proba, axis=1)[:, :k]
-    top = classes[order]
-    pred = top[:, 0]
+        return {'top1': None, 'top3': None, 'top_k': None, 'macro_f1': None, 'n': 0}
+    top = classes[np.argsort(-proba, axis=1, kind='stable')[:, :MAX_SLOTS]]
+    hit_at = [round(float(np.mean([t in row[:k] for t, row in zip(y_true, top)])), 4)
+              for k in range(1, MAX_SLOTS + 1)]
     return {
-        'top1':     round(float(np.mean(pred == y_true)), 4),
-        'top3':     round(float(np.mean([t in row for t, row in zip(y_true, top)])), 4),
-        'macro_f1': round(float(f1_score(y_true, pred, average='macro', zero_division=0)), 4),
+        'top1':     hit_at[0],
+        'top3':     hit_at[2],
+        'top_k':    hit_at,
+        'macro_f1': round(float(f1_score(y_true, top[:, 0], average='macro', zero_division=0)), 4),
         'n':        int(len(y_true)),
     }
+
+
+def forest_proba(forest: dict, X) -> np.ndarray:
+    """predict_proba of an exported zari-forest-v1 dict, with the C# ForestModel rule
+    (a row goes left when float32(x[feature]) <= threshold)."""
+    X = np.atleast_2d(np.asarray(X, dtype=np.float32))
+    out = np.zeros((len(X), len(forest['labels'])))
+    rows = np.arange(len(X))
+    for tree in forest['trees']:
+        feat, thr = np.asarray(tree['feature']), np.asarray(tree['threshold'])
+        left, right = np.asarray(tree['left']), np.asarray(tree['right'])
+        node = np.zeros(len(X), dtype=int)
+        while True:
+            f = feat[node]
+            live = f != -1
+            if not live.any():
+                break
+            n, r = node[live], rows[live]
+            node[live] = np.where(X[r, f[live]].astype(np.float64) <= thr[n], left[n], right[n])
+        for i, leaf in enumerate(node):
+            v = tree['values'][leaf]
+            out[i, np.asarray(v[0::2], dtype=int)] += v[1::2]
+    return out / len(forest['trees'])
+
+
+def load_incumbent(model_dir: Path):
+    """The forest the engine runs now (model_dir/zari_forest.json), or None."""
+    try:
+        f = json.loads((Path(model_dir) / 'zari_forest.json').read_text(encoding='utf-8'))
+        return f if f.get('format') == FOREST_FORMAT and f.get('trees') else None
+    except (OSError, ValueError):
+        return None
+
+
+def preload_slots(settings_path=None) -> int:
+    """The user's "apps to preload" (Documents/ZARI_Data/zari_settings.json), 1..MAX_SLOTS, default 3."""
+    try:
+        doc = json.loads(Path(settings_path or ZARI_DATA / 'zari_settings.json').read_text(encoding='utf-8'))
+        return int(min(MAX_SLOTS, max(1, int(doc.get('max_preload_apps', 3)))))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 3
+
+
+MIN_COMPARE_ROWS = 50   # fewer test rows newer than the installed model: too noisy to judge
+
+
+def keep_incumbent(metrics: dict, slots: int):
+    """
+    Install the new model only if it is at least as good as the installed one on the
+    same held-out rows the installed model never saw (newer than its trained_at),
+    measured as the user gets it: the true app among their `slots` preloaded apps.
+    Returns (keep_installed, reason).
+    """
+    new = (metrics.get('rf_on_compare') or {}).get('top_k')
+    old = (metrics.get('incumbent') or {}).get('top_k')
+    if not (metrics.get('rf') or {}).get('top_k'):
+        return False, 'no held-out test rows: installing the new model'
+    if not new or not old:
+        return False, 'no comparable installed model (or too few newer rows): installing the new model'
+    n, o = new[slots - 1], old[slots - 1]
+    if n + 1e-9 >= o:
+        return False, f'new model {n:.1%} >= installed {o:.1%} (next app in {slots} preloads): installed'
+    return True, f'new model {n:.1%} < installed {o:.1%} (next app in {slots} preloads): kept the installed model'
+
+
+def write_kept_status(status_path: Path, metrics: dict, reason: str, rows: int, src: str):
+    """The installed model stays: report ITS scores on the new test rows (new model's under
+    'candidate'). trained_at = this attempt, so the engine's weekly check does not retrain again at once."""
+    old = {}
+    try:
+        old = json.loads(Path(status_path).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        pass
+    inc = metrics['incumbent']   # scored on the rows it never saw
+    old.update({
+        'accuracy':            inc['top1'],
+        'rf_accuracy':         inc['top1'],
+        'metrics':             {**metrics, 'rf': inc, 'candidate': metrics['rf_on_compare']},
+        'trained_at':          datetime.now().isoformat(timespec='seconds'),
+        'dataset_rows':        rows,
+        'model_type':          src,
+        'exit_code':           0,
+        'kept_previous_model': True,
+        'install_decision':    reason,
+    })
+    Path(status_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(status_path).write_text(json.dumps(old, indent=2), encoding='utf-8')
 
 
 def hour_baseline(train_df: pd.DataFrame, test_df: pd.DataFrame) -> dict:
@@ -661,7 +753,7 @@ def centroid_scores(train_X12, train_y, test_X12, classes):
     return a @ b.T
 
 
-def train_and_distil(df: pd.DataFrame, skip_keras: bool = False):
+def train_and_distil(df: pd.DataFrame, skip_keras: bool = False, incumbent: dict = None):
     """
     Split by time FIRST, balance only the training part, then train and score
     every model on the untouched future rows. Balancing before the split (the
@@ -719,6 +811,24 @@ def train_and_distil(df: pd.DataFrame, skip_keras: bool = False):
             centroid_scores(X12tr, y_tr, X12te, clf.classes_), clf.classes_, y_te)
         log.info(f"  RF (deployed)     top-1 {metrics['rf']['top1']:.1%}  "
                  f"top-3 {metrics['rf']['top3']:.1%}  macro-F1 {metrics['rf']['macro_f1']:.3f}")
+        if incumbent is not None and incumbent.get('n_features') == X14te.shape[1]:
+            # Both models on the same test rows, but only rows newer than the installed model:
+            # older ones may be in its training data and would favour it.
+            seen_until = pd.to_datetime(incumbent.get('trained_at'), errors='coerce')
+            when = pd.to_datetime(test_df['captured_at'], errors='coerce', format='mixed')
+            fresh = (when > seen_until).values if pd.notna(seen_until) else np.ones(len(test_df), bool)
+            metrics['compare_rows'] = int(fresh.sum())
+            if fresh.sum() >= MIN_COMPARE_ROWS:
+                y_str = np.array([idx2label[i] for i in y_te[fresh]])
+                metrics['incumbent'] = evaluate_proba(forest_proba(incumbent, X14te[fresh]),
+                                                      np.array(incumbent['labels']), y_str)
+                metrics['incumbent']['trained_at'] = incumbent.get('trained_at')
+                metrics['rf_on_compare'] = evaluate_proba(clf.predict_proba(X14te[fresh]),
+                                                          np.array([idx2label[c] for c in clf.classes_]), y_str)
+                log.info(f"  On {fresh.sum():,} rows newer than the installed model: new top-1 "
+                         f"{metrics['rf_on_compare']['top1']:.1%} vs installed {metrics['incumbent']['top1']:.1%}")
+            else:
+                log.info(f"  Only {fresh.sum()} test rows are newer than the installed model - no fair comparison.")
         log.info(f"  Hour baseline     top-1 {metrics['baseline_hour']['top1']:.1%}")
         log.info(f"  Centroid (legacy) top-1 {metrics['centroid_legacy']['top1']:.1%}")
         present = sorted(set(y_te) & set(clf.classes_))
@@ -1050,6 +1160,10 @@ def main():
                    help='Skip the Keras/TFLite model (Flutter); forest only')
     p.add_argument('--installed-apps', type=str, default=None,
                    help='installed_apps.json from the engine (default: Documents/ZARI_Data)')
+    p.add_argument('--always-install', action='store_true',
+                   help='Install the new model even if it scores lower than the installed one')
+    p.add_argument('--settings',       type=str, default=None,
+                   help='zari_settings.json with max_preload_apps (default: Documents/ZARI_Data)')
     p.add_argument('--switch-events',  action='store_true',
                    help='EXPERIMENTAL: train on real app switches + previous-app input '
                         '(needs an engine that builds those features; not deployed)')
@@ -1098,8 +1212,9 @@ def main():
             sys.exit(1)
 
         # Balancing now happens inside train_and_distil, on the training split only.
+        incumbent = load_incumbent(args.model_dir or MODEL_DIR)
         clf, km, idx2label, n_classes, accuracy, rf_acc, metrics, test_X14 = \
-            train_and_distil(df, skip_keras=args.skip_keras)
+            train_and_distil(df, skip_keras=args.skip_keras, incumbent=incumbent)
 
         log.info("=" * 62)
         log.info(f"  HELD-OUT ACCURACY ({metrics['split']} split, deployed RF): {accuracy:.1%}")
@@ -1108,7 +1223,18 @@ def main():
                      f"hour baseline: {metrics['baseline_hour']['top1']:.1%}")
             if accuracy <= metrics['baseline_hour']['top1']:
                 log.warning("  [LOW] The model does not beat the 'most common app this hour' baseline.")
+        slots = preload_slots(args.settings)
+        keep, reason = (False, 'check skipped (--always-install)') if args.always_install \
+            else keep_incumbent(metrics, slots)
+        metrics['install_decision'] = reason
+        log.info(f"  Install check: {reason}")
         log.info("=" * 62)
+        if keep:
+            if not args.dry_run:
+                write_kept_status(Path(args.status_path) if args.status_path else STATUS_JSON_PATH,
+                                  metrics, reason, len(df), src)
+            log.info("  RETRAINING COMPLETE - installed model kept (the new one scored lower).")
+            sys.exit(0)
 
         ok = export_model(km, clf, df, idx2label, idx2label, n_classes, len(df),
                           accuracy, rf_acc, src, args.dry_run, metrics=metrics,

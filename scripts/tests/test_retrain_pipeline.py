@@ -61,18 +61,8 @@ def make_synthetic_db(path: Path, days: int = 21, seed: int = 7) -> int:
 
 
 def forest_predict(forest: dict, x) -> np.ndarray:
-    """Reference implementation of the C# ForestModel traversal."""
-    x = np.asarray(x, dtype=np.float32)
-    out = np.zeros(len(forest['labels']))
-    for tree in forest['trees']:
-        i = 0
-        while tree['feature'][i] != -1:
-            f = tree['feature'][i]
-            i = tree['left'][i] if float(x[f]) <= tree['threshold'][i] else tree['right'][i]
-        v = tree['values'][i]
-        for c, p in zip(v[0::2], v[1::2]):
-            out[int(c)] += p
-    return out / len(forest['trees'])
+    """One row through the exported forest (same rule as the C# ForestModel)."""
+    return ars.forest_proba(forest, [x])[0]
 
 
 class RetrainPipelineTest(unittest.TestCase):
@@ -89,6 +79,23 @@ class RetrainPipelineTest(unittest.TestCase):
              '--sqlite', str(cls.db), '--model-dir', str(cls.model_dir),
              '--status-path', str(cls.status), '--no-sync', '--skip-keras',
              '--no-multiuser', '--min-rows', '100',
+             '--installed-apps', str(root / 'no_installed_apps.json')],
+            capture_output=True, text=True, timeout=600)
+        # Second run on the same data, with the first run's model installed. Its trained_at is
+        # moved before the data so every test row counts as unseen: it must be compared,
+        # tie (same data + seed) and therefore be installed.
+        fp = cls.model_dir / 'zari_forest.json'
+        if fp.exists():
+            f = json.loads(fp.read_text(encoding='utf-8'))
+            f['trained_at'] = '2000-01-01T00:00:00'
+            fp.write_text(json.dumps(f), encoding='utf-8')
+        settings = root / 'zari_settings.json'
+        settings.write_text(json.dumps({'max_preload_apps': 2}), encoding='utf-8')
+        cls.proc2 = subprocess.run(
+            [sys.executable, str(SCRIPTS / 'auto_retrain_service.py'),
+             '--sqlite', str(cls.db), '--model-dir', str(cls.model_dir),
+             '--status-path', str(cls.status), '--no-sync', '--skip-keras',
+             '--no-multiuser', '--min-rows', '100', '--settings', str(settings),
              '--installed-apps', str(root / 'no_installed_apps.json')],
             capture_output=True, text=True, timeout=600)
 
@@ -112,6 +119,22 @@ class RetrainPipelineTest(unittest.TestCase):
         # Clear synthetic habits: the model should beat the hour-only baseline or tie it.
         self.assertGreaterEqual(m['rf']['top1'] + 1e-9, m['baseline_hour']['top1'] - 0.05)
 
+    def test_second_run_is_compared_with_the_installed_model(self):
+        self.assertEqual(self.proc2.returncode, 0, self.proc2.stdout[-3000:] + self.proc2.stderr[-3000:])
+        m = json.loads(self.status.read_text(encoding='utf-8'))['metrics']
+        self.assertIn('incumbent', m)
+        self.assertEqual(m['compare_rows'], m['test_rows'])
+        self.assertEqual(m['incumbent']['top_k'], m['rf_on_compare']['top_k'])   # same data + seed = same model
+        self.assertIn('installed', m['install_decision'])
+        self.assertIn('2 preloads', m['install_decision'])           # user's preload count from settings
+
+    def test_top_k_is_reported_for_every_preload_count(self):
+        rf = json.loads(self.status.read_text(encoding='utf-8'))['metrics']['rf']
+        self.assertEqual(len(rf['top_k']), ars.MAX_SLOTS)
+        self.assertEqual(rf['top_k'][0], rf['top1'])
+        self.assertEqual(rf['top_k'][2], rf['top3'])
+        self.assertEqual(rf['top_k'], sorted(rf['top_k']))
+
     def test_forest_export_matches_sklearn(self):
         forest = json.loads((self.model_dir / 'zari_forest.json').read_text(encoding='utf-8'))
         self.assertEqual(forest['format'], ars.FOREST_FORMAT)
@@ -119,6 +142,48 @@ class RetrainPipelineTest(unittest.TestCase):
         self.assertGreater(len(forest['parity']), 0)
         for row in forest['parity']:
             np.testing.assert_allclose(forest_predict(forest, row['x']), row['proba'], atol=1e-5)
+
+
+class InstallCheckTest(unittest.TestCase):
+    def test_too_few_unseen_rows_installs_the_new_model(self):
+        keep, why = ars.keep_incumbent({'rf': {'top_k': [.5] * 5}, 'compare_rows': 3}, 2)
+        self.assertFalse(keep)
+        self.assertIn('too few newer rows', why)
+
+    def test_new_model_installed_when_nothing_to_compare(self):
+        keep, why = ars.keep_incumbent({'rf': {'top_k': [.5, .6, .7, .8, .9]}}, 3)
+        self.assertFalse(keep)
+        self.assertIn('no comparable', why)
+
+    def test_uses_the_users_preload_count(self):
+        new = {'top_k': [.50, .70, .80, .85, .90]}
+        m = {'rf': new, 'rf_on_compare': new, 'incumbent': {'top_k': [.60, .65, .75, .80, .90]}}
+        self.assertTrue(ars.keep_incumbent(m, 1)[0])    # first guess: 50% < 60% -> keep installed
+        self.assertFalse(ars.keep_incumbent(m, 2)[0])   # 2 preloads: 70% >= 65% -> install new
+        self.assertFalse(ars.keep_incumbent(m, 5)[0])   # tie -> install new
+
+    def test_kept_status_reports_the_installed_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / 'training_status.json'
+            p.write_text(json.dumps({'version': '1.4'}), encoding='utf-8')
+            m = {'rf': {'top1': .45, 'top_k': [.45]}, 'rf_on_compare': {'top1': .4, 'top_k': [.4]},
+                 'incumbent': {'top1': .6, 'top_k': [.6]}}
+            ars.write_kept_status(p, m, 'kept', 100, 'personal_only')
+            s = json.loads(p.read_text(encoding='utf-8'))
+            self.assertEqual(s['version'], '1.4')
+            self.assertEqual(s['accuracy'], .6)
+            self.assertEqual(s['metrics']['rf']['top1'], .6)
+            self.assertEqual(s['metrics']['candidate']['top1'], .4)
+            self.assertTrue(s['kept_previous_model'])
+
+    def test_preload_slots_reads_and_clamps_the_setting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / 's.json'
+            self.assertEqual(ars.preload_slots(p), 3)                       # missing file -> default
+            p.write_text(json.dumps({'max_preload_apps': 9}), encoding='utf-8')
+            self.assertEqual(ars.preload_slots(p), ars.MAX_SLOTS)
+            p.write_text(json.dumps({'max_preload_apps': 1}), encoding='utf-8')
+            self.assertEqual(ars.preload_slots(p), 1)
 
 
 class SplitTest(unittest.TestCase):

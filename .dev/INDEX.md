@@ -38,5 +38,7 @@
 | [logs/review/2026-11-24-model-accuracy-question.md](logs/review/2026-11-24-model-accuracy-question.md) | Model accuracy questions (75%, live hit rate, other users) | done | 2026-11-24 | 2026-11-24 |
 | [logs/backend/2026-11-24-previous-app-feature-prototype.md](logs/backend/2026-11-24-previous-app-feature-prototype.md) | Previous-app feature: prototype + label finding | done | 2026-11-24 | 2026-11-24 |
 | [logs/backend/2026-11-24-launch-hit-rate-preload-accuracy.md](logs/backend/2026-11-24-launch-hit-rate-preload-accuracy.md) | Live hit rate per app launch; Preload Accuracy (top-3) | done | 2026-11-24 | 2026-11-24 |
+| [logs/backend/2026-11-24-focused-app-label-test.md](logs/backend/2026-11-24-focused-app-label-test.md) | Test: focused-app labels vs current snapshot labels | done | 2026-11-24 | 2026-11-24 |
+| [logs/backend/2026-11-24-retrain-install-check-per-user-accuracy.md](logs/backend/2026-11-24-retrain-install-check-per-user-accuracy.md) | Retrain only if better; per-preload accuracy; pre-launch scoring fix; release | done | 2026-11-24 | 2026-11-24 |
 
 Moved-out files (local only): see [rough/README.md](rough/README.md).

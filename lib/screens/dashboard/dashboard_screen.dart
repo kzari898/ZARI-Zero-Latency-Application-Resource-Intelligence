@@ -306,6 +306,7 @@ class _MetricsRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ram = monitor.ramMetrics;
     final modelInfo = prefs?.modelInfo;
+    final slots = prefs?.maxPreloadApps ?? 3;
     final hit = ref.watch(liveHitRateProvider).value;
 
     // IntrinsicHeight + stretch: every tile matches the tallest one.
@@ -341,12 +342,13 @@ class _MetricsRow extends ConsumerWidget {
         )),
         const SizedBox(width: 12),
         Expanded(child: MetricTile(
-          // Held-out top-3 on the most recent data (next app among the 3 preloaded), training_status.json.
+          // Held-out, newest data: next app among the user's own number of preloads (training_status.json).
           label: 'Preload Accuracy', icon: Icons.psychology_rounded,
-          value: modelInfo?.preloadAccuracyLabel ?? '--', unit: '',
-          subtitle: (modelInfo?.heldOutSummary.isNotEmpty ?? false)
-              ? modelInfo!.heldOutSummary
-              : '${modelInfo?.datasetLabel ?? "--"} samples',
+          value: modelInfo?.preloadAccuracyLabel(slots) ?? '--', unit: '',
+          subtitle: [
+            slots == 1 ? '1 app preloaded' : 'next app in your $slots preloads',
+            if (modelInfo?.heldOutSummary(slots).isNotEmpty ?? false) modelInfo!.heldOutSummary(slots),
+          ].join(' · '),
         )),
         const SizedBox(width: 12),
         Expanded(child: MetricTile(

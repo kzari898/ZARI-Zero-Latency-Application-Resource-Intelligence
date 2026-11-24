@@ -263,6 +263,8 @@ class ModelInfo {
   final String?   modelType;
   /// Held-out metrics from training_status.json `metrics` (null if absent).
   final double?   top3Accuracy;
+  /// topK[k-1] = next app among the k best (k = 1..5), held-out (training_status.json rf.top_k).
+  final List<double>? topK;
   final double?   baselineAccuracy;   // "most-used app this hour"
   final String?   splitMethod;        // chronological | random
 
@@ -274,6 +276,7 @@ class ModelInfo {
     this.numClasses = 7,
     this.modelType,
     this.top3Accuracy,
+    this.topK,
     this.baselineAccuracy,
     this.splitMethod,
   });
@@ -290,15 +293,25 @@ class ModelInfo {
 
   String get accuracyLabel => _pct(accuracy);
 
-  /// Headline: was the next app among the 3 ZARI preloads (top-3), falling back to top-1.
-  String get preloadAccuracyLabel => _pct(top3Accuracy ?? accuracy);
+  /// Headline for a user who preloads [slots] apps: was the next app among them?
+  /// Older status files have only top-1 / top-3; any other count shows '--' until the next retrain.
+  double? preloadAccuracyFor(int slots) {
+    final k = slots.clamp(1, 5);
+    if (topK != null && topK!.length >= k) return topK![k - 1];
+    if (k == 1) return accuracy;
+    if (k == 3) return top3Accuracy;
+    return null;
+  }
+
+  String preloadAccuracyLabel(int slots) => _pct(preloadAccuracyFor(slots));
 
   String get datasetLabel =>
       datasetRows == null ? '--' : _formatNumber(datasetRows!);
 
-  /// Next to the top-3 headline, e.g. "first guess 85.6% · baseline 90.8%" (empty when not available).
-  String get heldOutSummary => [
-        if (top3Accuracy != null && accuracy != null) 'first guess ${_pct(accuracy)}',
+  /// Next to the headline, e.g. "first guess 85.6% · baseline 90.8%" (empty when not available).
+  /// With 1 preload the headline already is the first guess.
+  String heldOutSummary(int slots) => [
+        if (slots > 1 && accuracy != null) 'first guess ${_pct(accuracy)}',
         if (baselineAccuracy != null) 'baseline ${_pct(baselineAccuracy)}',
       ].join(' · ');
 
@@ -641,6 +654,7 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
     int       numClasses = 7;
     String?   modelType;
     double?   top3;
+    List<double>? topK;
     double?   baseline;
     String?   split;
 
@@ -674,6 +688,9 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
               split = metrics['split'] as String?;
               final rf = metrics['rf'];
               if (rf is Map && rf['top3'] is num) top3 = (rf['top3'] as num).toDouble();
+              if (rf is Map && rf['top_k'] is List) {
+                topK = [for (final v in rf['top_k'] as List) if (v is num) v.toDouble()];
+              }
               final base = metrics['baseline_hour'];
               if (base is Map && base['top1'] is num) baseline = (base['top1'] as num).toDouble();
             }
@@ -694,6 +711,7 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
       numClasses:       numClasses,
       modelType:        modelType,
       top3Accuracy:     top3,
+      topK:             topK,
       baselineAccuracy: baseline,
       splitMethod:      split,
     );

@@ -328,7 +328,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const SizedBox(height: 28),
 
           // ── 1. AI Model Intelligence (Header Card) ─────────
-          _ModelInfoCard(modelInfo: modelInfo),
+          _ModelInfoCard(modelInfo: modelInfo, slots: prefs.maxPreloadApps),
           const SizedBox(height: 16),
 
           // ── 1b. AI Model Training Controls ─────────────────
@@ -1381,14 +1381,15 @@ class _SliderRow extends StatelessWidget {
 // ── Model Intelligence Info Card ───────────────────────────────
 class _ModelInfoCard extends StatelessWidget {
   final ModelInfo? modelInfo;
-  const _ModelInfoCard({this.modelInfo});
+  final int slots;   // the user's apps-to-preload count
+  const _ModelInfoCard({this.modelInfo, this.slots = 3});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final trainedTime = modelInfo?.trainedAtLabel ?? 'Not trained yet';
-    final acc = modelInfo?.preloadAccuracyLabel ?? '--';
+    final acc = modelInfo?.preloadAccuracyLabel(slots) ?? '--';
     final rows = modelInfo?.datasetLabel ?? '--';
 
     return GlassCard(
