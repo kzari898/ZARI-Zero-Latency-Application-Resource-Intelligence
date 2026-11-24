@@ -38,3 +38,4 @@ New engine live on this PC; hit rate starts empty and fills as apps are launched
 - Live rate starts empty; needs app launches to fill (no live hit observed yet in this session).
 - Apps ZARI pre-launched itself are never scored (conservative).
 - Old InferenceHistory rows stay as history (shown in recent list / chatbot).
+- Pushed 2026-11-24: 623e38b (windows release) + 282a2c4 (launch scoring), fast-forwarded main fbd0d48..282a2c4, pushed to origin/main.
