@@ -79,3 +79,5 @@ graphify-out/
 !ZariBackend.Tests/Fixtures/*.json
 ZariBackend.Tests/bin/
 ZariBackend.Tests/obj/
+
+/windows-release/
