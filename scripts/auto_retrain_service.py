@@ -112,6 +112,7 @@ SYSTEM_APPS = {
     'antimalware service executable','windows defender','mrt','unknown','',
     # helper processes that are never launched by the user directly
     'steam client webhelper','steamwebhelper','crashpad_handler','nvcontainer',
+    'shellhost','file picker ui host','credential ui broker','git-credential-manager',
 }
 
 ALIASES = {
@@ -225,6 +226,81 @@ def load_sqlite(db_path: Path) -> pd.DataFrame:
     except Exception as e:
         log.error(f"  SQLite load failed: {e}")
         return pd.DataFrame()
+
+
+SWITCH_GAP = pd.Timedelta(minutes=10)   # longer silence = PC off / engine stopped: new session
+NON_APP_LABELS = {'unknown', 'edge webview', 'file explorer', ''}
+
+
+def _switches(logs: pd.DataFrame, keep) -> pd.DataFrame:
+    """One row per switch to a different app among apps where keep(app) is true.
+    prev_app = the app the user left ('none' at a session start), dwell_min = minutes spent in it."""
+    rows, last, last_t, since = [], None, None, None
+    for t, a in zip(logs['ts'], logs['app']):
+        if last_t is not None and t - last_t > SWITCH_GAP:
+            last = None
+        last_t = t
+        if not keep(a) or a == last:
+            continue
+        rows.append((t, a, last or 'none', (t - since).total_seconds() / 60 if last else 0.0))
+        last, since = a, t
+    return pd.DataFrame(rows, columns=['captured_at', 'label', 'prev_app', 'dwell_min'])
+
+
+def load_switch_events(db_path: Path, min_occ: int) -> pd.DataFrame:
+    """
+    Training rows from the REAL foreground app (ContextLogs.ActiveApp, written on
+    every app change and at least every 30 s), one per switch to another app.
+    The live hit rate scores exactly this: did the predicted app come to the
+    foreground. (ContextSnapshots.ForegroundApps lists every open window in
+    process order, so its first entry is not the app in use.)
+    Context columns come from the latest snapshot at most 10 min before the switch.
+    prev_app only counts apps that end up as labels, so the engine can rebuild it
+    live from the forest's label list (ZariBackend/Program.cs).
+    """
+    import sqlite3
+    if not db_path.exists():
+        return pd.DataFrame()
+    try:
+        conn = sqlite3.connect(str(db_path))
+        logs = pd.read_sql("SELECT Timestamp AS ts, ActiveApp AS app FROM ContextLogs", conn)
+        snaps = pd.read_sql("""
+            SELECT CapturedAt AS ts, WifiConnected AS wifi_connected, WifiSignalDbm AS wifi_signal_dbm,
+                   BluetoothEnabled AS bluetooth_enabled, BluetoothDeviceCount AS bluetooth_device_count,
+                   BatteryPercent AS battery_percent, IsCharging AS is_charging,
+                   CpuTemperature AS cpu_temperature_c, RamUsagePercent AS ram_usage_percent,
+                   ForegroundAppCount AS foreground_app_count
+            FROM ContextSnapshots""", conn)
+        conn.close()
+    except Exception as e:
+        log.warning(f"  Switch events unavailable ({e}) - using snapshot labels.")
+        return pd.DataFrame()
+
+    for d in (logs, snaps):
+        d['ts'] = pd.to_datetime(d['ts'], errors='coerce', format='mixed')
+        d.dropna(subset=['ts'], inplace=True)
+        d.sort_values('ts', kind='stable', inplace=True)
+    logs['app'] = logs['app'].fillna('').map(extract_primary_app)
+
+    first = _switches(logs, lambda a: a not in SYSTEM_APPS and a not in NON_APP_LABELS)
+    if first.empty:
+        return pd.DataFrame()
+    counts = first['label'].value_counts()
+    keep = set(counts[counts >= min_occ].index)
+    ev = _switches(logs, lambda a: a in keep)
+    if ev.empty:
+        return pd.DataFrame()
+
+    ev = pd.merge_asof(ev, snaps.rename(columns={'ts': 'captured_at'}), on='captured_at',
+                       direction='backward', tolerance=pd.Timedelta(minutes=10))
+    ev['hour_of_day'] = ev['captured_at'].dt.hour
+    ev['day_of_week'] = ev['captured_at'].dt.dayofweek + 1          # 1=Mon..7=Sun
+    ev['is_weekend']  = (ev['day_of_week'] >= 6).astype(int)
+    ev['foreground_apps'] = ev['label']                              # build_labels() re-derives the same label
+    ev['captured_at'] = ev['captured_at'].astype(str)
+    ev['_source'] = 'switch_events'
+    log.info(f"  Switch events: {len(ev):,} app switches from {len(logs):,} foreground-app logs")
+    return ev
 
 
 def load_csv(path: Path, tag: str) -> pd.DataFrame:
@@ -462,12 +538,25 @@ def balance(df: pd.DataFrame) -> pd.DataFrame:
 # PHASE 8 - FEATURES
 # ==========================================================================
 
-def build_features(df: pd.DataFrame) -> np.ndarray:
+def build_features(df: pd.DataFrame, prev_labels=None) -> np.ndarray:
     """
-    Build 14-feature matrix:
+    Build the feature matrix:
       Indices 0-11: Match context_vector.dart exactly (used in TFLite model).
       Indices 12-13: sin/cos hour encoding (RF-only, improve time-pattern accuracy).
+    With prev_labels (RF only, switch-event training):
+      14 .. 14+len-1: one-hot of prev_app (the app being left) over prev_labels
+      last:           minutes in prev_app, 0-60 -> 0-1
     """
+    X14 = _context_features(df)
+    if prev_labels is None:
+        return X14
+    prev = df['prev_app'] if 'prev_app' in df.columns else pd.Series(['none'] * len(df), index=df.index)
+    dwell = df['dwell_min'] if 'dwell_min' in df.columns else pd.Series([0.0] * len(df), index=df.index)
+    onehot = np.stack([(prev == l).values for l in prev_labels], axis=1).astype(np.float32)
+    return np.hstack([X14, onehot, normalise(dwell.astype(float), 0, 60).values[:, None]]).astype(np.float32)
+
+
+def _context_features(df: pd.DataFrame) -> np.ndarray:
     hour = df['hour_of_day'].fillna(12).clip(0, 23)
     app_count = df['foreground_app_count'] if 'foreground_app_count' in df.columns \
                 else pd.Series([1] * len(df), index=df.index)
@@ -596,9 +685,11 @@ def train_and_distil(df: pd.DataFrame, skip_keras: bool = False):
 
     train_bal = balance(train_df) if BALANCE_TRAINING else train_df.reset_index(drop=True)
 
-    X14tr = build_features(train_bal)
+    # Switch-event rows carry the app being left: the forest also gets it as input.
+    prev_labels = label_list if 'prev_app' in df.columns else None
+    X14tr = build_features(train_bal, prev_labels)
     y_tr  = train_bal['label'].map(label2idx).values
-    X14te = build_features(test_df) if len(test_df) else np.zeros((0, 14), np.float32)
+    X14te = build_features(test_df, prev_labels) if len(test_df) else np.zeros((0, X14tr.shape[1]), np.float32)
     y_te  = test_df['label'].map(label2idx).values if len(test_df) else np.zeros(0, int)
     X12tr, X12te = X14tr[:, :12], X14te[:, :12]
 
@@ -609,11 +700,21 @@ def train_and_distil(df: pd.DataFrame, skip_keras: bool = False):
     clf.fit(X14tr, y_tr)
 
     metrics = {'split': split_method,
+               'target': 'next_app_switch' if prev_labels else 'snapshot_first_app',
                'train_rows': int(len(train_df)), 'test_rows': int(len(test_df)),
                'unseen_test_labels': int(np.sum(~np.isin(y_te, clf.classes_)))}
+    if prev_labels:
+        metrics['prev_app_labels'] = prev_labels
     if len(test_df):
         metrics['rf'] = evaluate_proba(clf.predict_proba(X14te), clf.classes_, y_te)
         metrics['baseline_hour'] = hour_baseline(train_df, test_df)
+        if prev_labels:
+            # Trivial predictor: the app most often opened after the one being left.
+            after = train_df.groupby('prev_app')['label'].agg(lambda s: s.value_counts().idxmax())
+            pred = test_df['prev_app'].map(after).fillna(train_df['label'].value_counts().idxmax())
+            metrics['baseline_prev_app'] = {'top1': round(float(np.mean(pred.values == test_df['label'].values)), 4),
+                                            'n': int(len(test_df))}
+            log.info(f"  After-app baseline top-1 {metrics['baseline_prev_app']['top1']:.1%}")
         metrics['centroid_legacy'] = evaluate_proba(
             centroid_scores(X12tr, y_tr, X12te, clf.classes_), clf.classes_, y_te)
         log.info(f"  RF (deployed)     top-1 {metrics['rf']['top1']:.1%}  "
@@ -680,7 +781,7 @@ FOREST_FORMAT = 'zari-forest-v1'
 PARITY_ROWS   = 64
 
 
-def forest_to_dict(clf, idx2label, metrics, parity_X=None) -> dict:
+def forest_to_dict(clf, idx2label, metrics, parity_X=None, prev_labels=None) -> dict:
     """
     Serialise a fitted RandomForestClassifier for the pure-C# ForestModel.
 
@@ -719,7 +820,7 @@ def forest_to_dict(clf, idx2label, metrics, parity_X=None) -> dict:
         for x, p in zip(px, clf.predict_proba(px)):
             parity.append({'x': [float(v) for v in x], 'proba': [round(float(v), 7) for v in p]})
 
-    return {
+    out = {
         'format':     FOREST_FORMAT,
         'n_features': int(clf.n_features_in_),
         'labels':     [idx2label[int(c)] for c in clf.classes_],
@@ -728,6 +829,9 @@ def forest_to_dict(clf, idx2label, metrics, parity_X=None) -> dict:
         'trained_at': datetime.now().isoformat(timespec='seconds'),
         'parity':     parity,
     }
+    if prev_labels:
+        out['prev_app_labels'] = list(prev_labels)   # one-hot order of features 14.. (FeatureVector.cs)
+    return out
 
 
 MLP_FORMAT = 'zari-mlp-v1'
@@ -782,8 +886,9 @@ def export_model(km, clf_ref, df_ref, idx2label_ref, idx2label, n_classes, rows,
         conv.optimizations = [tf.lite.Optimize.DEFAULT]
         tflite_bytes = conv.convert()
 
-    parity_src = test_X14 if test_X14 is not None and len(test_X14) else build_features(df_ref)
-    forest = forest_to_dict(clf_ref, idx2label, metrics or {}, parity_src)
+    prev_labels = (metrics or {}).get('prev_app_labels')
+    parity_src = test_X14 if test_X14 is not None and len(test_X14) else build_features(df_ref, prev_labels)
+    forest = forest_to_dict(clf_ref, idx2label, metrics or {}, parity_src, prev_labels)
     mlp = mlp_to_dict(km, idx2label, n_classes, metrics, parity_src[:, :12]) if km is not None else None
 
     if dry_run:
@@ -945,6 +1050,9 @@ def main():
                    help='Skip the Keras/TFLite model (Flutter); forest only')
     p.add_argument('--installed-apps', type=str, default=None,
                    help='installed_apps.json from the engine (default: Documents/ZARI_Data)')
+    p.add_argument('--switch-events',  action='store_true',
+                   help='EXPERIMENTAL: train on real app switches + previous-app input '
+                        '(needs an engine that builds those features; not deployed)')
     args = p.parse_args()
 
     global PERSONAL_DB, STATUS_JSON_PATH
@@ -962,18 +1070,26 @@ def main():
     log.info("=" * 62)
 
     try:
-        # An explicit --sqlite means "train on exactly this database".
-        df = load_all(Path(args.db_dir), not args.no_multiuser,
-                      personal_csv=args.sqlite is None)
-        if df.empty:
-            log.error("No data loaded from any source.")
-            _write_fail_status(1, 'No data loaded')
-            sys.exit(1)
+        uninstalled = load_uninstalled_labels(args.installed_apps)
+        # Preferred: real app switches. Old snapshot labels only while too few are logged.
+        # Opt-in: the deployed engine (FeatureVector.cs) only builds the 14 context features.
+        events = load_switch_events(PERSONAL_DB, args.min_class_rows) if args.switch_events else pd.DataFrame()
+        if len(events) >= args.min_rows:
+            src += '_switches'
+            df = build_labels(normalize_clean(events), args.min_class_rows, uninstalled=uninstalled)
+        else:
+            log.info(f"  Only {len(events):,} app switches logged - training on snapshot labels.")
+            # An explicit --sqlite means "train on exactly this database".
+            df = load_all(Path(args.db_dir), not args.no_multiuser,
+                          personal_csv=args.sqlite is None)
+            if df.empty:
+                log.error("No data loaded from any source.")
+                _write_fail_status(1, 'No data loaded')
+                sys.exit(1)
 
-        df = normalize_clean(df)
-        df = deduplicate(df)
-        df = build_labels(df, args.min_class_rows,
-                          uninstalled=load_uninstalled_labels(args.installed_apps))
+            df = normalize_clean(df)
+            df = deduplicate(df)
+            df = build_labels(df, args.min_class_rows, uninstalled=uninstalled)
 
         if len(df) < args.min_rows and not args.force:
             log.warning(f"Only {len(df):,} usable rows (need {args.min_rows}). "

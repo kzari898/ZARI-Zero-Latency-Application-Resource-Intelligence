@@ -290,12 +290,15 @@ class ModelInfo {
 
   String get accuracyLabel => _pct(accuracy);
 
+  /// Headline: was the next app among the 3 ZARI preloads (top-3), falling back to top-1.
+  String get preloadAccuracyLabel => _pct(top3Accuracy ?? accuracy);
+
   String get datasetLabel =>
       datasetRows == null ? '--' : _formatNumber(datasetRows!);
 
-  /// e.g. "top-3 92.4% · baseline 90.8%" (empty when not available).
+  /// Next to the top-3 headline, e.g. "first guess 85.6% · baseline 90.8%" (empty when not available).
   String get heldOutSummary => [
-        if (top3Accuracy != null) 'top-3 ${_pct(top3Accuracy)}',
+        if (top3Accuracy != null && accuracy != null) 'first guess ${_pct(accuracy)}',
         if (baselineAccuracy != null) 'baseline ${_pct(baselineAccuracy)}',
       ].join(' · ');
 
@@ -431,9 +434,10 @@ final inferenceHistoryProvider =
 });
 
 // ══════════════════════════════════════════════════════════════
-//  Live hit rate (scored by the C# PredictionOutcomeTracker)
-//  WasCorrect: 1 = hit (app opened within 10 min), 0 = miss,
-//  2 = not scored (already in front / repeat), -1 = pending.
+//  Live hit rate (scored by the C# LaunchScorer): one row per app
+//  the user launched; WasCorrect 1 = hit (ZARI had it predicted /
+//  preloaded), 0 = miss. Counted only since AppSettings
+//  'hit_scoring_since' (older rows used a 10-minute rule).
 // ══════════════════════════════════════════════════════════════
 class LiveHitRate {
   final int hits;
@@ -462,12 +466,16 @@ final liveHitRateProvider = FutureProvider.autoDispose<LiveHitRate>((ref) async 
     Database? db;
     try {
       db = await openReadOnlyDatabase(path);
+      final start = await db.rawQuery(
+          "SELECT Value FROM AppSettings WHERE Key = 'hit_scoring_since'");
+      final startText = start.isEmpty ? null : start.first['Value'] as String?;
       final rows = await db.rawQuery(
         'SELECT '
         'COALESCE(SUM(CASE WHEN WasCorrect = 1 THEN 1 ELSE 0 END), 0) AS hits, '
         'COALESCE(SUM(CASE WHEN WasCorrect = 0 THEN 1 ELSE 0 END), 0) AS misses '
-        'FROM InferenceHistory WHERE PredictedAt >= ?',
-        [sinceText],
+        'FROM InferenceHistory WHERE PredictedAt >= ? AND PredictedAt >= ?',
+        // No setting yet = engine not updated: count nothing rather than the old rule.
+        [sinceText, startText ?? '9999'],
       );
       final r = rows.first;
       return LiveHitRate(

@@ -12,7 +12,7 @@
 	<ItemGroup>
 		<Compile Include="..\ZariBackend\ForestModel.cs" Link="Linked\ForestModel.cs" />
 		<Compile Include="..\ZariBackend\FeatureVector.cs" Link="Linked\FeatureVector.cs" />
-		<Compile Include="..\ZariBackend\PredictionOutcomeTracker.cs" Link="Linked\PredictionOutcomeTracker.cs" />
+		<Compile Include="..\ZariBackend\LaunchScorer.cs" Link="Linked\LaunchScorer.cs" />
 		<Compile Include="..\ZariBackend\MlpModel.cs" Link="Linked\MlpModel.cs" />
 		<Compile Include="..\ZariBackend\PreloadPlanner.cs" Link="Linked\PreloadPlanner.cs" />
 		<Compile Include="..\ZariBackend\ModelHealth.cs" Link="Linked\ModelHealth.cs" />

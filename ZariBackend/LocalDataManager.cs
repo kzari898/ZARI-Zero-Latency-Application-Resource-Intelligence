@@ -50,7 +50,7 @@ namespace ZariBackend
         }
 
         /// <summary>Save a prediction result to inference_history.</summary>
-        /// <returns>The new row's Id, for <see cref="UpdateOutcomes"/>.</returns>
+        /// <returns>The new row's Id.</returns>
         public async Task<string> SaveInferenceResult(PredictionResult result, int outcome = Outcome.Pending, string? id = null)
         {
             id ??= Guid.NewGuid().ToString();
@@ -66,30 +66,30 @@ namespace ZariBackend
             return id;
         }
 
-        /// <summary>Writes resolved hit/miss outcomes (see PredictionOutcomeTracker).</summary>
-        public async Task UpdateOutcomes(IReadOnlyCollection<(string Id, int Outcome)> outcomes)
+        public const string HitScoringSinceKey = "hit_scoring_since";
+
+        /// <summary>
+        /// When launch scoring (LaunchScorer) started on this PC; set on first call.
+        /// Rows before it were scored by the old 10-minute rule and are not counted.
+        /// Stored like EF's DateTime text so the Flutter app can compare it to PredictedAt.
+        /// </summary>
+        public async Task<DateTime> HitScoringSince()
         {
-            if (outcomes.Count == 0) return;
-            var ids  = outcomes.Select(o => o.Id).ToList();
-            var rows = await _db.InferenceHistory.Where(r => ids.Contains(r.Id)).ToListAsync();
-            foreach (var row in rows)
-                row.WasCorrect = outcomes.First(o => o.Id == row.Id).Outcome;
-            await _db.SaveChangesAsync();
+            var s = await _db.AppSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Key == HitScoringSinceKey);
+            if (s != null && DateTime.TryParse(s.Value, System.Globalization.CultureInfo.InvariantCulture,
+                                               System.Globalization.DateTimeStyles.None, out var since))
+                return since;
+            var now = DateTime.Now;
+            await UpsertSetting(HitScoringSinceKey, now.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture));
+            return now;
         }
 
-        /// <summary>Pending predictions newer than <paramref name="window"/> (to restore after a restart).</summary>
-        public async Task<List<InferenceRecord>> GetRecentPending(TimeSpan window)
-        {
-            var since = DateTime.Now - window;
-            return await _db.InferenceHistory.AsNoTracking()
-                .Where(r => r.WasCorrect == Outcome.Pending && r.PredictedAt >= since)
-                .OrderBy(r => r.PredictedAt).ToListAsync();
-        }
-
-        /// <summary>Live hit rate over the last <paramref name="days"/> days (hits / (hits + misses)).</summary>
+        /// <summary>Live hit rate over the last <paramref name="days"/> days of launch scoring (hits / (hits + misses)).</summary>
         public async Task<(int Hits, int Misses, double? Rate)> GetHitRate(int days = 7)
         {
             var since = DateTime.Now.AddDays(-days);
+            var start = await HitScoringSince();
+            if (start > since) since = start;
             var q = _db.InferenceHistory.AsNoTracking().Where(r => r.PredictedAt >= since);
             int hits   = await q.CountAsync(r => r.WasCorrect == Outcome.Hit);
             int misses = await q.CountAsync(r => r.WasCorrect == Outcome.Miss);

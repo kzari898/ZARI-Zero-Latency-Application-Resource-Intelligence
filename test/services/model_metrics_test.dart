@@ -9,6 +9,7 @@ void main() {
       expect(info.datasetLabel, '--');
       expect(info.trainedAtLabel, 'Not trained yet');
       expect(info.heldOutSummary, '');
+      expect(info.preloadAccuracyLabel, '--');
     });
 
     test('trained model shows held-out metrics', () {
@@ -18,7 +19,8 @@ void main() {
       );
       expect(info.accuracyLabel, '85.6%');
       expect(info.datasetLabel, '5.4K');
-      expect(info.heldOutSummary, 'top-3 92.4% · baseline 90.8%');
+      expect(info.preloadAccuracyLabel, '92.4%');
+      expect(info.heldOutSummary, 'first guess 85.6% · baseline 90.8%');
     });
   });
 

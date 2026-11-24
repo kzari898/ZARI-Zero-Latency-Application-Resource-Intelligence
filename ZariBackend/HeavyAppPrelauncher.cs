@@ -50,6 +50,9 @@ namespace ZariBackend
         private readonly ConcurrentDictionary<string, Launched> _launched = new(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<string, DateTime> _lastAttempt = new(StringComparer.Ordinal);
 
+        /// <summary>True while ZARI keeps <paramref name="app"/> pre-launched (not opened by the user).</summary>
+        public bool IsPrelaunched(string app) => _launched.ContainsKey(app);
+
         /// <summary>Pure decision (unit-tested): should this pick be pre-launched now?</summary>
         public static string? WhyNot(bool enabled, PreloadPick pick, string? exe, bool isJvmIde, long? freeRam,
                                      double notifyConfidence, bool alreadyRunning, DateTime? lastAttempt, DateTime now)

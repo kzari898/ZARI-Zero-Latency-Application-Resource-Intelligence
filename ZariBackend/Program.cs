@@ -190,14 +190,10 @@ var lastRetrain = new RetrainClock();
 
 // ── Module 8: Local Data Manager ────────────────────────────
 var localData = new LocalDataManager(new ZariContext());
-var outcomes  = new PredictionOutcomeTracker();   // live hit/miss scoring
-try
-{
-    foreach (var r in await localData.GetRecentPending(PredictionOutcomeTracker.DefaultWindow))
-        outcomes.Restore(r.Id, r.PredictedApp, r.PredictedAt);
-    if (outcomes.OpenCount > 0) Console.WriteLine($"[Outcome] Restored {outcomes.OpenCount} open prediction(s) after restart.");
-}
-catch (Exception ex) { Console.WriteLine($"[Outcome] Could not restore open predictions: {ex.Message}"); }
+var launches  = new LaunchScorer();              // live hit/miss: was a launched app predicted?
+var lastProbs = new Dictionary<string, double>(); // previous tick's probabilities, for launch rows
+try { Console.WriteLine($"[Outcome] Launch scoring since {await localData.HitScoringSince():yyyy-MM-dd HH:mm}."); }
+catch (Exception ex) { Console.WriteLine($"[Outcome] Could not read hit_scoring_since: {ex.Message}"); }
 
 // ── Module 9: Cloud Sync Manager ────────────────────────────
 var cloud     = new CloudSyncManager(new ZariContext(), localData);
@@ -440,12 +436,7 @@ _ = Task.Run(async () =>
         var raw = (rawCache ?? PredictionEngine.DefaultRaw(ctx)) with { Timestamp = now, ForegroundAppCount = Math.Max(1, ctx.RunningApps.Count) };
         safety.ReportCpuTemperature(raw.CpuTemperatureC);
 
-        // ── Score earlier predictions against what the user actually opened ──
-        try { await localData.UpdateOutcomes(outcomes.Observe(ctx.ActiveApplication, now)); }
-        catch (Exception ex) { LogLine($"[{now:HH:mm:ss}] [Outcome] update failed: {ex.Message}"); }
         try { action.MaintainPrelaunches(); } catch (Exception ex) { LogLine($"[Prelaunch] {ex.Message}"); }
-        try { health.Observe(ctx.ActiveApplication, now); }
-        catch (Exception ex) { LogLine($"[{now:HH:mm:ss}] [ModelHealth] update failed: {ex.Message}"); }
 
         // Gaming mode (FR7.3/7.4): detect a game and apply the booster switches.
         try { var g = action.CheckAndApplyGamingOptimization(); engineStatus.Game = g.IsGameRunning ? g.ActiveGameName : null; }
@@ -480,11 +471,13 @@ _ = Task.Run(async () =>
         if (!prefs.PredictionEnabled)
         {
             engineStatus.Blocked = "prediction engine turned off in Settings";
+            launches.Reset();   // no predictions now: launches are not scored
             continue;
         }
         if (!await scheduler.IsPredictionAllowed(now))
         {
             engineStatus.Blocked = "blocked by your prediction schedule";
+            launches.Reset();
             if (isGreen) energy.CalculateEnergySavings(interval.TotalHours);
             if (tick % 10 == 1) LogLine($"[{now:HH:mm:ss}] BLOCKED by schedule.");
             continue;
@@ -497,18 +490,33 @@ _ = Task.Run(async () =>
         var forestScores  = engine.ScoreForest(raw);
         var networkScores = engine.ScoreNetwork(raw);
 
-        // Shadow-score both models on every tick so each has a live hit rate.
         // "Open" = a visible window OR the app's process running in the tray/background.
         var knownLabels = (forestScores?.Labels ?? Enumerable.Empty<string>())
             .Concat(networkScores?.Labels ?? Enumerable.Empty<string>()).Concat(prefs.PinnedApps);
         var openApps = ctx.RunningApps.Concat(locator.RunningLabels(knownLabels)).ToList();
         var openSet = new HashSet<string>(openApps.Select(AppName.Normalize));
         var notInstalled = installed.Unavailable;   // uninstalled / never found on this PC
+
+        // ── Live hit rate: an app ZARI can predict was just launched – was it ready? ──
+        //    (apps ZARI pre-launched itself are skipped: they would score their own hit)
+        var predictable = new HashSet<string>(knownLabels.Select(AppName.Normalize).Except(notInstalled.Select(AppName.Normalize)));
+        foreach (var app in launches.NewlyOpened(openApps))
+        {
+            if (!predictable.Contains(app) || action.IsPrelaunchedByZari(app)) continue;
+            bool hit = launches.WasReady(app);
+            try { await localData.SaveInferenceResult(new PredictionResult { PredictedApp = app, ConfidenceScore = lastProbs.GetValueOrDefault(app), PredictedAt = now },
+                                                      hit ? Outcome.Hit : Outcome.Miss); }
+            catch (Exception ex) { LogLine($"[{now:HH:mm:ss}] [Outcome] save failed: {ex.Message}"); }
+            health.OnLaunch(app);
+            LogLine($"[{now:HH:mm:ss}] [Outcome] launched {app}: {(hit ? "HIT (was ready)" : "miss")}");
+        }
+
+        // Each model's own picks, so both get a live hit rate (shadow scoring).
+        int slots = Math.Clamp(prefs.MaxPreloadApps, 1, PreloadSettings.MaxSlots);
         foreach (var (name, sc) in new[] { (ModelHealth.Forest, forestScores), (ModelHealth.Network, networkScores) })
         {
             if (sc == null) continue;
-            var best = PreloadPlanner.RankClosedApps(sc.Labels, sc.Probs, openSet, notInstalled);
-            if (best.Count > 0) health.OnPrediction(name, best[0].App, ctx.ActiveApplication, now);
+            health.SetPicks(name, PreloadPlanner.RankClosedApps(sc.Labels, sc.Probs, openSet, notInstalled).Take(slots).Select(r => r.App));
         }
         if (health.UpdatePrimary(forestScores != null, networkScores != null))
         {
@@ -526,6 +534,9 @@ _ = Task.Run(async () =>
         var plan = PreloadPlanner.Plan(primary.Labels, primary.Probs, verifier?.Labels, verifier?.Probs,
                                        openApps, prefs, notInstalled);
         var prediction = engine.ToResult(primary, plan, openApps);
+        launches.SetPicks(plan.Picks.Select(p => p.App));
+        lastProbs = primary.Labels.Zip(primary.Probs).GroupBy(x => AppName.Normalize(x.First))
+                                  .ToDictionary(g => g.Key, g => g.Max(x => x.Second));
         engineStatus.Prediction = prediction;
         engineStatus.Plan = plan;
 
@@ -535,11 +546,6 @@ _ = Task.Run(async () =>
             continue;
         }
 
-        // ── Persist + track the outcome. Repeats of an open prediction are not stored
-        //    (the loop runs every 3 s; they carry no new information). ──
-        string predId = Guid.NewGuid().ToString();
-        int initial   = outcomes.OnPrediction(predId, prediction.PredictedApp, ctx.ActiveApplication, now);
-        if (initial == Outcome.Pending) await localData.SaveInferenceResult(prediction, initial, predId);
         energy.RecordPrediction(safe && prediction.ShouldPreload && prefs.PreloadEnabled);
 
         // ── Module 5: Preload exactly the user's number of apps ──

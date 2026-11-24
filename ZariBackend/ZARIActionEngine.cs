@@ -70,6 +70,7 @@ namespace ZariBackend
             foreach (var line in _prelauncher.Maintain(DateTime.Now)) Console.WriteLine(line);
         }
         public IReadOnlyDictionary<string, WarmResult> WarmedApps => _warmed;
+        public bool IsPrelaunchedByZari(string app) => _prelauncher.IsPrelaunched(app);
 
         [Flags]
         private enum ExecutionState : uint

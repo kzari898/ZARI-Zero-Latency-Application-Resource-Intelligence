@@ -34,5 +34,9 @@
 | [logs/frontend/2026-11-22-ui-motion-upgrade-plan.md](logs/frontend/2026-11-22-ui-motion-upgrade-plan.md) | UI motion upgrade plan | done | 2026-11-22 | 2026-11-22 |
 | [logs/backend/2026-11-22-open-apps-background-prelaunch-hidden.md](logs/backend/2026-11-22-open-apps-background-prelaunch-hidden.md) | Never predict running/tray apps; pre-launch hidden from first window; games preloaded | done | 2026-11-22 | 2026-11-22 |
 | [logs/tooling/2026-11-22-install-find-skills.md](logs/tooling/2026-11-22-install-find-skills.md) | Install find-skills skill globally | done | 2026-11-22 | 2026-11-22 |
+| [logs/tooling/2026-11-24-apk-and-windows-release.md](logs/tooling/2026-11-24-apk-and-windows-release.md) | APK attempt, then Windows release package + installer | done | 2026-11-24 | 2026-11-24 |
+| [logs/review/2026-11-24-model-accuracy-question.md](logs/review/2026-11-24-model-accuracy-question.md) | Model accuracy questions (75%, live hit rate, other users) | done | 2026-11-24 | 2026-11-24 |
+| [logs/backend/2026-11-24-previous-app-feature-prototype.md](logs/backend/2026-11-24-previous-app-feature-prototype.md) | Previous-app feature: prototype + label finding | done | 2026-11-24 | 2026-11-24 |
+| [logs/backend/2026-11-24-launch-hit-rate-preload-accuracy.md](logs/backend/2026-11-24-launch-hit-rate-preload-accuracy.md) | Live hit rate per app launch; Preload Accuracy (top-3) | done | 2026-11-24 | 2026-11-24 |
 
 Moved-out files (local only): see [rough/README.md](rough/README.md).

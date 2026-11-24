@@ -1388,7 +1388,7 @@ class _ModelInfoCard extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final trainedTime = modelInfo?.trainedAtLabel ?? 'Not trained yet';
-    final acc = modelInfo?.accuracyLabel ?? '--';
+    final acc = modelInfo?.preloadAccuracyLabel ?? '--';
     final rows = modelInfo?.datasetLabel ?? '--';
 
     return GlassCard(
@@ -1472,7 +1472,7 @@ class _ModelInfoCard extends StatelessWidget {
               const SizedBox(width: 16),
               Expanded(
                 child: _ModelStatTile(
-                  label: 'MODEL ACCURACY',
+                  label: 'PRELOAD ACCURACY',
                   value: acc,
                   icon: Icons.verified_rounded,
                   color: GlassConstants.neonGreen,

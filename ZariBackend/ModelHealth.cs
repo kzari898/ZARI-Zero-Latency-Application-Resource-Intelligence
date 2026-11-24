@@ -2,11 +2,10 @@
 //  ModelHealth.cs
 //  The backup / checker for the random forest.
 //
-//  Every tick BOTH models (forest + neural network) make a prediction.
-//  Each prediction is scored against what the user really opens next
-//  (hit if the app comes to the foreground within the window, miss
-//  otherwise), using the same PredictionOutcomeTracker as the hit-rate
-//  tile. The last 200 scored outcomes per model are kept on disk
+//  Every tick BOTH models (forest + neural network) pick the apps they
+//  would preload. When the user launches an app, each model scores a hit
+//  if that app was among its picks, else a miss - the same launch rule
+//  as the hit-rate tile (LaunchScorer). The last 200 outcomes per model are kept on disk
 //  (Documents\ZARI_Data\model_health.json).
 //
 //  Primary model:
@@ -37,43 +36,35 @@ namespace ZariBackend
         public const double SwitchMargin = 0.10;
 
         private readonly string? _path;
-        private readonly Dictionary<string, PredictionOutcomeTracker> _trackers = new();
+        // History scored by the old 10-minute rule is dropped on load.
+        private const string Scoring = "launch";
+        private readonly Dictionary<string, HashSet<string>> _picks = new();
         private readonly Dictionary<string, Queue<int>> _history = new();
-        private readonly TimeSpan? _window;
 
         public string Primary { get; private set; } = Forest;
 
-        public ModelHealth(string? path = null, TimeSpan? window = null, bool persist = true)
+        public ModelHealth(string? path = null, bool persist = true)
         {
-            _window = window;
             _path = persist ? path ?? Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ZARI_Data", "model_health.json") : null;
             Load();
         }
 
-        public void OnPrediction(string model, string predictedApp, string activeApp, DateTime at)
-        {
-            if (!_trackers.TryGetValue(model, out var t))
-                _trackers[model] = t = new PredictionOutcomeTracker(_window);
-            t.OnPrediction(Guid.NewGuid().ToString(), predictedApp, activeApp, at);
-        }
+        /// <summary>The apps <paramref name="model"/> would preload this tick.</summary>
+        public void SetPicks(string model, IEnumerable<string> apps) =>
+            _picks[model] = new HashSet<string>(apps.Select(AppName.Normalize), StringComparer.Ordinal);
 
-        /// <summary>Scores open predictions of every model against the current foreground app.</summary>
-        public void Observe(string activeApp, DateTime now)
+        /// <summary>The user launched <paramref name="app"/>: score every model on its last picks.</summary>
+        public void OnLaunch(string app)
         {
-            bool changed = false;
-            foreach (var (model, t) in _trackers)
+            string a = AppName.Normalize(app);
+            foreach (var (model, picks) in _picks)
             {
-                foreach (var (_, outcome) in t.Observe(activeApp, now))
-                {
-                    if (outcome is not (Outcome.Hit or Outcome.Miss)) continue;
-                    if (!_history.TryGetValue(model, out var q)) _history[model] = q = new Queue<int>();
-                    q.Enqueue(outcome);
-                    while (q.Count > Window) q.Dequeue();
-                    changed = true;
-                }
+                if (!_history.TryGetValue(model, out var q)) _history[model] = q = new Queue<int>();
+                q.Enqueue(picks.Contains(a) ? Outcome.Hit : Outcome.Miss);
+                while (q.Count > Window) q.Dequeue();
             }
-            if (changed) Save();
+            if (_picks.Count > 0) Save();
         }
 
         public ModelStats Stats(string model)
@@ -107,6 +98,7 @@ namespace ZariBackend
             public string Primary { get; set; } = Forest;
             public Dictionary<string, List<int>> History { get; set; } = new();
             public DateTime UpdatedAt { get; set; }
+            public string? Scoring { get; set; }
         }
 
         private void Load()
@@ -117,6 +109,7 @@ namespace ZariBackend
                 var s = JsonSerializer.Deserialize<FileShape>(File.ReadAllText(_path));
                 if (s == null) return;
                 Primary = s.Primary is Forest or Network ? s.Primary : Forest;
+                if (s.Scoring != Scoring) return;
                 foreach (var (m, list) in s.History)
                     _history[m] = new Queue<int>(list.Where(o => o is Outcome.Hit or Outcome.Miss).TakeLast(Window));
             }
@@ -134,6 +127,7 @@ namespace ZariBackend
                     Primary = Primary,
                     History = _history.ToDictionary(k => k.Key, k => k.Value.ToList()),
                     UpdatedAt = DateTime.Now,
+                    Scoring = Scoring,
                 };
                 string tmp = _path + ".tmp";
                 File.WriteAllText(tmp, JsonSerializer.Serialize(s));

@@ -332,18 +332,18 @@ class _MetricsRow extends ConsumerWidget {
         )),
         const SizedBox(width: 12),
         Expanded(child: MetricTile(
-          // Measured: predicted app opened within 10 min (backend-scored).
+          // Measured: apps you launched that ZARI had predicted / preloaded (backend-scored).
           label: 'Hit Rate (7d)', icon: Icons.track_changes_rounded,
           value: hit?.label ?? '--', unit: '',
           subtitle: hit == null || hit.scored == 0
-              ? 'no scored predictions yet'
-              : '${hit.hits}/${hit.scored} opened ≤10 min',
+              ? 'no app launches scored yet'
+              : '${hit.hits}/${hit.scored} launches were ready',
         )),
         const SizedBox(width: 12),
         Expanded(child: MetricTile(
-          // Held-out accuracy on the most recent data, from training_status.json.
-          label: 'Model Accuracy', icon: Icons.psychology_rounded,
-          value: modelInfo?.accuracyLabel ?? '--', unit: '',
+          // Held-out top-3 on the most recent data (next app among the 3 preloaded), training_status.json.
+          label: 'Preload Accuracy', icon: Icons.psychology_rounded,
+          value: modelInfo?.preloadAccuracyLabel ?? '--', unit: '',
           subtitle: (modelInfo?.heldOutSummary.isNotEmpty ?? false)
               ? modelInfo!.heldOutSummary
               : '${modelInfo?.datasetLabel ?? "--"} samples',

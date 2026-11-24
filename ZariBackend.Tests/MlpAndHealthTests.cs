@@ -44,23 +44,21 @@ public class ModelHealthTests
 {
     private static readonly DateTime T0 = new(2026, 11, 12, 9, 0, 0);
 
-    /// <summary>Forest always predicts spotify, network always predicts vs code; user opens <paramref name="opened"/>.</summary>
+    /// <summary>Forest always picks spotify, network always picks vs code; user launches <paramref name="opened"/>.</summary>
     private static void Rounds(ModelHealth h, int n, Func<int, string> opened)
     {
         for (int i = 0; i < n; i++)
         {
-            var at = T0.AddMinutes(20 * i);
-            h.OnPrediction(ModelHealth.Forest, "spotify", "edge", at);
-            h.OnPrediction(ModelHealth.Network, "vs code", "edge", at);
-            h.Observe(opened(i), at.AddMinutes(2));
-            h.Observe("edge", at.AddMinutes(11));   // closes anything still open as a miss
+            h.SetPicks(ModelHealth.Forest, new[] { "Spotify" });
+            h.SetPicks(ModelHealth.Network, new[] { "vs code" });
+            h.OnLaunch(opened(i));
         }
     }
 
     [Fact]
     public void Scores_each_model_on_its_own_predictions()
     {
-        var h = new ModelHealth(persist: false, window: TimeSpan.FromMinutes(10));
+        var h = new ModelHealth(persist: false);
         Rounds(h, 10, i => i < 7 ? "Spotify" : "Code");
         Assert.Equal(new ModelStats("forest", 7, 10), h.Stats(ModelHealth.Forest));
         Assert.Equal(new ModelStats("network", 3, 10), h.Stats(ModelHealth.Network));
@@ -69,7 +67,7 @@ public class ModelHealthTests
     [Fact]
     public void Stays_on_forest_until_enough_evidence()
     {
-        var h = new ModelHealth(persist: false, window: TimeSpan.FromMinutes(10));
+        var h = new ModelHealth(persist: false);
         Rounds(h, ModelHealth.MinScored - 1, _ => "vs code");     // network much better, but too few outcomes
         Assert.False(h.UpdatePrimary(true, true));
         Assert.Equal(ModelHealth.Forest, h.Primary);
@@ -78,7 +76,7 @@ public class ModelHealthTests
     [Fact]
     public void Switches_to_network_when_forest_is_clearly_worse_and_back_when_it_recovers()
     {
-        var h = new ModelHealth(persist: false, window: TimeSpan.FromMinutes(10));
+        var h = new ModelHealth(persist: false);
         Rounds(h, 40, i => i % 4 == 0 ? "spotify" : "vs code");   // forest 25%, network 75%
         Assert.True(h.UpdatePrimary(true, true));
         Assert.Equal(ModelHealth.Network, h.Primary);
@@ -99,14 +97,22 @@ public class ModelHealthTests
     }
 
     [Fact]
+    public void No_launch_no_score()
+    {
+        var h = new ModelHealth(persist: false);
+        h.SetPicks(ModelHealth.Forest, new[] { "spotify" });   // sitting in one app for hours scores nothing
+        Assert.Equal(new ModelStats("forest", 0, 0), h.Stats(ModelHealth.Forest));
+    }
+
+    [Fact]
     public void History_survives_a_restart()
     {
         string path = Path.Combine(Path.GetTempPath(), $"zari_health_{Guid.NewGuid():N}.json");
         try
         {
-            var a = new ModelHealth(path, TimeSpan.FromMinutes(10));
+            var a = new ModelHealth(path);
             Rounds(a, 5, _ => "spotify");
-            var b = new ModelHealth(path, TimeSpan.FromMinutes(10));
+            var b = new ModelHealth(path);
             Assert.Equal(new ModelStats("forest", 5, 5), b.Stats(ModelHealth.Forest));
         }
         finally { File.Delete(path); }
