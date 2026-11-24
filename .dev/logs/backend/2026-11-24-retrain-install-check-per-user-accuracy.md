@@ -51,3 +51,4 @@ preload count; rebuild the Windows release; check everything incl. graph nodes; 
 - Nothing committed (say "push").
 - Installer not run on this PC (would re-point the live engine); untested on a second PC.
 - A user's real launch of an app ZARI pre-launched < 5 min earlier is not scored (conservative).
+- Pushed 2026-11-24: 002b656, main fast-forwarded eb84cc7..002b656.
