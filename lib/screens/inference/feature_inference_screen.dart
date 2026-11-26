@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:percent_indicator/percent_indicator.dart';
 
+import '../../widgets/app_icon.dart';
 import '../../core/guards/connectivity_guard.dart';
 import '../../core/constants/glass_constants.dart';
 import '../../models/context_vector.dart';
@@ -24,6 +25,7 @@ import '../../services/action_engine_service.dart';
 import '../../services/installed_apps_service.dart';
 import '../../services/engine_status_service.dart';
 import '../../widgets/glass_card.dart';
+import '../../widgets/page_layout.dart';
 import '../../core/motion/motion.dart';
 
 /// ── Prediction state provider ────────────────────────────────
@@ -433,9 +435,9 @@ class PredictionNotifier extends Notifier<PredictionState> {
   }
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ══════════════════════════════════════════════════════════════
 //  Screen
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ══════════════════════════════════════════════════════════════
 class FeatureInferenceScreen extends ConsumerStatefulWidget {
   const FeatureInferenceScreen({super.key});
 
@@ -518,43 +520,44 @@ class _FeatureInferenceScreenState
             )
                 : null,
           ),
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _InferenceHeader(theme: theme, shouldPreload: shouldPreload),
-                const SizedBox(height: 32),
-                Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: Column(
-                          children: [
-                            _ContextSnapshotCard(snapshot: liveSnap),
-                            const SizedBox(height: 16),
-                            _FeatureVectorCard(snapshot: liveSnap),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 20),
-                      Expanded(
-                        flex: 3,
-                        child: prediction != null
-                            ? _PredictionResultCard(prediction: prediction)
-                            : predState.isRunning
-                            ? const _LoadingCard()
-                            : predState.error != null
-                            ? _ErrorCard(message: predState.error!)
-                            : const _IdlePromptCard(),
-                      ),
-                    ],
-                  ),
-                ),
+          child: PageScaffold(
+            id: 'inference-page',
+            header: PageHeader(
+              eyebrow: 'Intelligence',
+              title: 'Feature inference',
+              subtitle: prediction == null
+                  ? 'What ZARI sees right now, and what it expects you to open next.'
+                  : 'Expecting ${prediction.predictedAppName} next, '
+                    '${(prediction.confidenceScore * 100).toStringAsFixed(0)}% sure'
+                    '${shouldPreload ? ' · preloading it now' : ''}',
+              badge: shouldPreload ? _PreloadGlowBadge() : null,
+              actions: [
+                Text('Auto · live', style: theme.textTheme.labelMedium?.copyWith(color: GlassConstants.neonGreen)),
               ],
             ),
+            sections: [
+              SplitRow(
+                flex: const [2, 3],
+                breakpoint: 1000,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _ContextSnapshotCard(snapshot: liveSnap),
+                      const SizedBox(height: 16),
+                      _FeatureVectorCard(snapshot: liveSnap),
+                    ],
+                  ),
+                  prediction != null
+                      ? _PredictionResultCard(prediction: prediction)
+                      : predState.isRunning
+                      ? const _LoadingCard()
+                      : predState.error != null
+                      ? _ErrorCard(message: predState.error!)
+                      : const _IdlePromptCard(),
+                ],
+              ),
+            ],
           ),
         ),
       ),
@@ -562,48 +565,7 @@ class _FeatureInferenceScreenState
   }
 }
 
-// â”€â”€ Header â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-class _InferenceHeader extends StatelessWidget {
-  final ThemeData theme;
-  final bool shouldPreload;
-
-  const _InferenceHeader({
-    required this.theme,
-    required this.shouldPreload,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Removed Module Label
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Text(
-                  'FEATURE INFERENCE',
-                  style: theme.textTheme.headlineLarge
-                      ?.copyWith(letterSpacing: 5),
-                ),
-                if (shouldPreload) ...[
-                  const SizedBox(width: 20),
-                  _PreloadGlowBadge(),
-                ],
-              ],
-            ),
-          ],
-        ),
-        Text('AUTO · LIVE', style: theme.textTheme.labelSmall?.copyWith(color: GlassConstants.neonGreen)),
-      ],
-    );
-  }
-}
-
-// â”€â”€ Pre-load badge (neon green, animated) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Pre-load badge (neon green, animated) ─────────────────────
 class _PreloadGlowBadge extends StatefulWidget {
   @override
   State<_PreloadGlowBadge> createState() => _PreloadGlowBadgeState();
@@ -634,7 +596,6 @@ class _PreloadGlowBadgeState extends State<_PreloadGlowBadge> {
             Text(
               'PRE-LOAD ACTIVE',
               style: TextStyle(
-                fontFamily: 'JetBrainsMono',
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 2,
@@ -648,7 +609,7 @@ class _PreloadGlowBadgeState extends State<_PreloadGlowBadge> {
   }
 }
 
-// â”€â”€ Context snapshot card â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Context snapshot card ─────────────────────────────────────
 class _ContextSnapshotCard extends StatelessWidget {
   final RawContextSnapshot snapshot;
   const _ContextSnapshotCard({required this.snapshot});
@@ -663,7 +624,7 @@ class _ContextSnapshotCard extends StatelessWidget {
       ('SIGNAL', '${snapshot.wifiSignalDbm ?? "N/A"} dBm'),
       ('BT DEVICES', snapshot.bluetoothConnectedDevices.toString()),
       ('BATTERY', '${snapshot.batteryPercent.toStringAsFixed(0)}%'),
-      ('TEMP', '${(snapshot.temperatureCelsius ?? 0).toStringAsFixed(1)}Â°C'),
+      ('TEMP', '${(snapshot.temperatureCelsius ?? 0).toStringAsFixed(1)} °C'),
       ('RAM USAGE', '${snapshot.ramUsagePercent.toStringAsFixed(1)}%'),
     ];
 
@@ -672,7 +633,7 @@ class _ContextSnapshotCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('CONTEXT SNAPSHOT', style: theme.textTheme.labelSmall),
+          Text('Context snapshot', style: theme.textTheme.labelMedium),
           const SizedBox(height: 14),
           ...items.map(
                 (item) => Padding(
@@ -684,7 +645,6 @@ class _ContextSnapshotCard extends StatelessWidget {
                   Text(
                     item.$2,
                     style: const TextStyle(
-                      fontFamily: 'JetBrainsMono',
                       fontSize: 12,
                       color: GlassConstants.neonCyan,
                     ),
@@ -703,7 +663,7 @@ class _ContextSnapshotCard extends StatelessWidget {
   ][wd];
 }
 
-// â”€â”€ Feature vector card (live values) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Feature vector card (live values) ────────────────────────
 class _FeatureVectorCard extends StatelessWidget {
   final RawContextSnapshot snapshot;
   const _FeatureVectorCard({required this.snapshot});
@@ -726,7 +686,7 @@ class _FeatureVectorCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('FEATURE VECTOR [12] â€“ LIVE', style: theme.textTheme.labelSmall),
+          Text('FEATURE VECTOR [12] · LIVE', style: theme.textTheme.labelSmall),
           const SizedBox(height: 14),
           ...List.generate(_labels.length, (i) {
             final v = values[i];
@@ -737,7 +697,7 @@ class _FeatureVectorCard extends StatelessWidget {
                   SizedBox(
                     width: 90,
                     child: Text(_labels[i],
-                      style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
+                      style: TextStyle(fontSize: 10, color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted),
                     ),
                   ),
                   Expanded(
@@ -750,7 +710,7 @@ class _FeatureVectorCard extends StatelessWidget {
                         child: LinearProgressIndicator(
                           value: anim,
                           minHeight: 4,
-                          backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+                          backgroundColor: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
                           valueColor: const AlwaysStoppedAnimation<Color>(GlassConstants.neonViolet),
                         ),
                       ),
@@ -758,7 +718,7 @@ class _FeatureVectorCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   Text(v.toStringAsFixed(2),
-                    style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: GlassConstants.neonViolet)),
+                    style: const TextStyle(fontSize: 10, color: GlassConstants.neonViolet)),
                 ],
               ),
             );
@@ -804,7 +764,6 @@ class _PreloadedDeck extends ConsumerWidget {
                         ? 'ACTIVE PRELOAD IN MEMORY (MAX 1)'
                         : 'ACTIVE PRELOADS IN MEMORY (MAX $maxPreload)',
                     style: const TextStyle(
-                      fontFamily: 'JetBrainsMono',
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 2,
@@ -823,7 +782,6 @@ class _PreloadedDeck extends ConsumerWidget {
                 child: Text(
                   '${preloads.length} / $maxPreload WARMED',
                   style: const TextStyle(
-                    fontFamily: 'JetBrainsMono',
                     fontSize: 10,
                     fontWeight: FontWeight.bold,
                     color: GlassConstants.neonGreen,
@@ -887,7 +845,6 @@ class _PreloadedDeck extends ConsumerWidget {
                             Text(
                               item.appName.toUpperCase(),
                               style: TextStyle(
-                                fontFamily: 'JetBrainsMono',
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
                                 color: isDark ? Colors.white : GlassConstants.textPrimary,
@@ -905,7 +862,6 @@ class _PreloadedDeck extends ConsumerWidget {
                                 child: const Text(
                                   'PINNED',
                                   style: TextStyle(
-                                    fontFamily: 'JetBrainsMono',
                                     fontSize: 9,
                                     fontWeight: FontWeight.bold,
                                     color: GlassConstants.neonViolet,
@@ -921,7 +877,6 @@ class _PreloadedDeck extends ConsumerWidget {
                             Text(
                               statusText,
                               style: TextStyle(
-                                fontFamily: 'JetBrainsMono',
                                 fontSize: 10,
                                 fontWeight: FontWeight.w600,
                                 color: statusColor,
@@ -931,9 +886,8 @@ class _PreloadedDeck extends ConsumerWidget {
                             Text(
                               '• ${(item.confidence * 100).toStringAsFixed(0)}% Conf',
                               style: TextStyle(
-                                fontFamily: 'JetBrainsMono',
                                 fontSize: 10,
-                                color: isDark ? const Color(0xFF8A929E) : Colors.black54,
+                                color: isDark ? const Color(0xFF9C9C9C) : Colors.black54,
                               ),
                             ),
                           ],
@@ -972,7 +926,6 @@ class _PreloadedDeck extends ConsumerWidget {
                     label: const Text(
                       'LAUNCH',
                       style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
                         fontSize: 10,
                         fontWeight: FontWeight.bold,
                       ),
@@ -1031,8 +984,8 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
     final accent      = preload ? GlassConstants.neonGreen
         : GlassConstants.neonCyan;
     final bgColor     = preload
-        ? (isDark ? const Color(0xFF132A24) : GlassConstants.greenFill)
-        : (isDark ? const Color(0xFF12151A) : GlassConstants.cyanFill);
+        ? (isDark ? const Color(0xFF0E211C) : GlassConstants.greenFill)
+        : (isDark ? const Color(0xFF0D0D0D) : GlassConstants.cyanFill);
     final borderColor = preload ? GlassConstants.borderSuccess
         : GlassConstants.borderPrimary;
 
@@ -1068,14 +1021,14 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('PRIMARY PREDICTION RESULT',
-                            style: theme.textTheme.labelSmall),
+                        Text('Primary prediction result',
+                            style: theme.textTheme.labelMedium),
                         if (preload)
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 12, vertical: 4),
                             decoration: BoxDecoration(
-                              color: isDark ? const Color(0xFF132A24) : GlassConstants.greenFill,
+                              color: isDark ? const Color(0xFF0E211C) : GlassConstants.greenFill,
                               borderRadius: GlassConstants.pillRadius,
                               border: Border.all(
                                   color: GlassConstants.borderSuccess),
@@ -1083,7 +1036,6 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                             child: const Text(
                               'PRE-LOAD ACTIVE',
                               style: TextStyle(
-                                fontFamily: 'JetBrainsMono',
                                 fontSize: 10,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: 2,
@@ -1109,24 +1061,20 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                       ),
                       layoutBuilder: (cur, prev) =>
                           Stack(alignment: Alignment.centerLeft, children: [...prev, if (cur != null) cur]),
-                      child: Text(
-                      p.predictedAppName.toUpperCase(),
-                      key: ValueKey(p.predictedAppName),
-                      style: theme.textTheme.displayMedium?.copyWith(
-                        fontSize: 48,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 4,
-                        color: accent,
-                        shadows: preload
-                            ? [
-                                Shadow(
-                                  color: GlassConstants.neonGreen.withValues(alpha: 0.5),
-                                  blurRadius: 20,
-                                ),
-                              ]
-                            : null,
+                      child: Row(
+                        key: ValueKey(p.predictedAppName),
+                        children: [
+                          AppIcon(p.predictedAppName, size: 56),
+                          const SizedBox(width: 18),
+                          Flexible(
+                            child: Text(
+                              _titleCase(p.predictedAppName),
+                              maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.displayMedium?.copyWith(fontSize: 44, color: accent),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
                       ),
                     ),
                     const SizedBox(height: 24),
@@ -1144,20 +1092,16 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                               p.confidenceLabel,
                               duration: Motion.chart,
                               style: TextStyle(
-                                fontFamily: 'JetBrainsMono',
                                 fontSize: 22,
                                 fontWeight: FontWeight.w700,
                                 color: accent,
                               ),
                             ),
-                            Text(
-                              'CONFIDENCE',
-                              style: theme.textTheme.labelSmall,
-                            ),
+                            Text('confidence', style: theme.textTheme.labelSmall),
                           ],
                         ),
                         progressColor: accent,
-                        backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+                        backgroundColor: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
                         circularStrokeCap: CircularStrokeCap.round,
                         animation: !Motion.reduced(context),
                         animateFromLastPercent: true,
@@ -1178,7 +1122,7 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                                 LinearProgressIndicator(
                                   value: p.confidenceScore,
                                   minHeight: 8,
-                                  backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+                                  backgroundColor: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
                                   valueColor: AlwaysStoppedAnimation<Color>(accent),
                                 ),
                                 // 85% threshold marker
@@ -1207,11 +1151,9 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                     const Align(
                       alignment: Alignment.centerRight,
                       child: Text(
-                        '85% PRE-LOAD THRESHOLD',
+                        '85% preload threshold',
                         style: TextStyle(
-                          fontFamily: 'JetBrainsMono',
-                          fontSize: 9,
-                          letterSpacing: 1,
+                          fontSize: 11,
                           color: GlassConstants.neonAmber,
                         ),
                       ),
@@ -1228,7 +1170,7 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('TOP 5 PREDICTIONS RANKING', style: theme.textTheme.labelSmall),
+                    Text('Top predictions', style: theme.textTheme.labelMedium),
                     const SizedBox(height: 14),
                     ...p.topK.asMap().entries.map((e) {
                       final idx  = e.key;
@@ -1243,20 +1185,20 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                               child: Text(
                                 '#${idx + 1}',
                                 style: TextStyle(
-                                  fontFamily: 'JetBrainsMono',
                                   fontSize: 11,
-                                  color: idx == 0 ? accent : const Color(0xFF8A929E),
+                                  color: idx == 0 ? accent : const Color(0xFF9C9C9C),
                                 ),
                               ),
                             ),
+                            AppIcon(item.appName, size: 24),
+                            const SizedBox(width: 10),
                             SizedBox(
                               width: 140,
                               child: Text(
-                                item.appName,
+                                _titleCase(item.appName),
                                 style: TextStyle(
-                                  fontFamily: 'JetBrainsMono',
                                   fontSize: 12,
-                                  color: idx == 0 ? accent : (isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary),
+                                  color: idx == 0 ? accent : (isDark ? const Color(0xFFF2F2F2) : GlassConstants.textPrimary),
                                 ),
                               ),
                             ),
@@ -1272,7 +1214,7 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                                   builder: (_, v, __) => LinearProgressIndicator(
                                     value: v,
                                     minHeight: 4,
-                                    backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+                                    backgroundColor: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
                                     valueColor: AlwaysStoppedAnimation<Color>(
                                       barColor.withValues(alpha: 0.7),
                                     ),
@@ -1285,7 +1227,6 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
                               '${(item.probability * 100).toStringAsFixed(1)}%',
                               duration: Motion.chart,
                               style: TextStyle(
-                                fontFamily: 'JetBrainsMono',
                                 fontSize: 11,
                                 color: barColor,
                               ),
@@ -1305,7 +1246,7 @@ class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
   }
 }
 
-// â”€â”€ Loading card â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Loading card ──────────────────────────────────────────────
 class _LoadingCard extends StatelessWidget {
   const _LoadingCard();
 
@@ -1326,7 +1267,7 @@ class _LoadingCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Feature engineering â†’ TFLite â†’ Softmax',
+            'Feature engineering → TFLite → Softmax',
             style: Theme.of(context).textTheme.bodyMedium,
           ),
         ],
@@ -1335,28 +1276,20 @@ class _LoadingCard extends StatelessWidget {
   }
 }
 
-// â”€â”€ Idle prompt â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Idle prompt ───────────────────────────────────────────────
 class _IdlePromptCard extends StatelessWidget {
   const _IdlePromptCard();
 
   @override
   Widget build(BuildContext context) {
     return GlassCard(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 44),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(
-            Icons.psychology_outlined,
-            size: 64,
-            color: GlassConstants.neonViolet,
-          ),
-          const SizedBox(height: 24),
-          Text(
-            'READY FOR INFERENCE',
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              color: GlassConstants.neonViolet,
-            ),
-          ),
+          const EmptyMark(Icons.psychology_outlined),
+          const SizedBox(height: 22),
+          Text('Ready for inference', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           Text(
             'Waiting for the background engine.\nPredictions run automatically every 3 seconds.',
@@ -1369,7 +1302,7 @@ class _IdlePromptCard extends StatelessWidget {
   }
 }
 
-// â”€â”€ Error card â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Error card ────────────────────────────────────────────────
 class _ErrorCard extends StatelessWidget {
   final String message;
   const _ErrorCard({required this.message});
@@ -1379,7 +1312,7 @@ class _ErrorCard extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return GlassCard(
       borderColor: GlassConstants.borderDanger,
-      backgroundColor: isDark ? const Color(0xFF28141D) : GlassConstants.redFill,
+      backgroundColor: isDark ? const Color(0xFF241214) : GlassConstants.redFill,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -1403,3 +1336,9 @@ class _ErrorCard extends StatelessWidget {
     );
   }
 }
+
+/// "microsoft teams" -> "Microsoft Teams" (labels are stored lower case).
+String _titleCase(String app) => app
+    .split(' ')
+    .map((w) => w.isEmpty ? w : (w.length <= 2 ? w.toUpperCase() : w[0].toUpperCase() + w.substring(1)))
+    .join(' ');

@@ -9,6 +9,7 @@ import '../../core/constants/glass_constants.dart';
 import '../../services/green_mode_service.dart';
 import '../../services/system_monitor.dart';
 import '../../widgets/glass_card.dart';
+import '../../widgets/page_layout.dart';
 import '../../core/motion/motion.dart';
 
 final _greenStatsProvider = FutureProvider<GreenStats>((ref) async {
@@ -49,125 +50,81 @@ class _GreenModeScreenState extends ConsumerState<GreenModeScreen>
 
     final accent      = isGreen ? GlassConstants.neonGreen : GlassConstants.neonCyan;
     final fillColor   = isGreen
-        ? (isDark ? const Color(0xFF132A24) : GlassConstants.greenFill)
-        : (isDark ? const Color(0xFF12151A) : GlassConstants.cyanFill);
+        ? (isDark ? const Color(0xFF0E211C) : GlassConstants.greenFill)
+        : (isDark ? const Color(0xFF0D0D0D) : GlassConstants.cyanFill);
     final borderColor = isGreen ? GlassConstants.borderSuccess : GlassConstants.borderPrimary;
 
-    return Entrance(
+    return PageScaffold(
       id: 'green-mode',
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      header: PageHeader(
+        eyebrow: 'Intelligence',
+        title: 'Green mode',
+        subtitle: isGreen
+            ? 'Saving energy: ZARI polls less often and keeps fewer apps warm.'
+            : 'Trade a little prediction speed for lower CPU, RAM and battery use.',
+        badge: isGreen
+            ? TweenAnimationBuilder<double>(
+                tween: Tween(begin: Motion.reduced(context) ? 1 : 0.8, end: 1),
+                duration: Motion.enter,
+                curve: Curves.easeOutBack,
+                builder: (_, v, child) => Transform.scale(scale: v, child: child),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF0E211C) : GlassConstants.greenFill,
+                    borderRadius: GlassConstants.pillRadius,
+                    border: Border.all(color: GlassConstants.neonGreen.withValues(alpha: 0.7)),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.eco_rounded, size: 13, color: GlassConstants.neonGreen),
+                      SizedBox(width: 6),
+                      Text('Energy saving on',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: GlassConstants.neonGreen)),
+                    ],
+                  ),
+                ),
+              )
+            : null,
+      ),
+      sections: [
+        SplitRow(
+          flex: const [2, 3],
+          breakpoint: 940,
           children: [
-            // ── Header ─────────────────────────────────────
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Removed Module Label
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Text(
-                          'GREEN MODE',
-                          style: theme.textTheme.headlineLarge?.copyWith(letterSpacing: 5),
-                        ),
-                        if (isGreen) ...[
-                          const SizedBox(width: 16),
-                          TweenAnimationBuilder<double>(
-                            tween: Tween(begin: Motion.reduced(context) ? 1 : 0.8, end: 1),
-                            duration: Motion.enter,
-                            curve: Curves.easeOutBack,
-                            builder: (_, v, child) => Transform.scale(scale: v, child: child),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: isDark ? const Color(0xFF132A24) : GlassConstants.greenFill,
-                                borderRadius: GlassConstants.pillRadius,
-                                border: Border.all(color: GlassConstants.neonGreen.withValues(alpha: 0.7)),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.eco_rounded, size: 12, color: GlassConstants.neonGreen),
-                                  SizedBox(width: 6),
-                                  Text(
-                                    'ENERGY SAVING ACTIVE',
-                                    style: TextStyle(
-                                      fontFamily: 'JetBrainsMono',
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 1.5,
-                                      color: GlassConstants.neonGreen,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
+                _ToggleCard(
+                  isGreen: isGreen,
+                  accent: accent,
+                  fillColor: fillColor,
+                  borderColor: borderColor,
+                  bloom: _bloomCtrl,
+                  onToggle: () => ref.read(greenModeProvider.notifier).toggle(),
+                ),
+                const SizedBox(height: 16),
+                _StatusCard(isGreen: isGreen, monitor: monitor),
+              ],
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _InfoCard(),
+                const SizedBox(height: 16),
+                _MetricsCard(isGreen: isGreen, monitor: monitor),
+                const SizedBox(height: 16),
+                ref.watch(_greenStatsProvider).when(
+                  loading: () => const SizedBox.shrink(),
+                  error:   (_, __) => const SizedBox.shrink(),
+                  data:    (stats) => _EcoGoalsCard(stats: stats),
                 ),
               ],
             ),
-            const SizedBox(height: 32),
-
-            Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // ── Left column ────────────────────────────
-                  Expanded(
-                    flex: 2,
-                    child: Column(
-                      children: [
-                        // Main toggle card
-                        _ToggleCard(
-                          isGreen: isGreen,
-                          accent: accent,
-                          fillColor: fillColor,
-                          borderColor: borderColor,
-                          bloom: _bloomCtrl,
-                          onToggle: () => ref.read(greenModeProvider.notifier).toggle(),
-                        ),
-                        const SizedBox(height: 16),
-                        // Status card
-                        _StatusCard(isGreen: isGreen, monitor: monitor),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 20),
-
-                  // ── Right column ───────────────────────────
-                  Expanded(
-                    flex: 3,
-                    child: SingleChildScrollView(
-                      child: Column(
-                        children: [
-                          _InfoCard(),
-                          const SizedBox(height: 16),
-                          _MetricsCard(isGreen: isGreen, monitor: monitor),
-                          const SizedBox(height: 16),
-                          ref.watch(_greenStatsProvider).when(
-                            loading: () => const SizedBox.shrink(),
-                            error:   (_, __) => const SizedBox.shrink(),
-                            data:    (stats) => _EcoGoalsCard(stats: stats),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ],
         ),
-      ),
+      ],
     );
   }
 }
@@ -229,7 +186,7 @@ class _ToggleCard extends StatelessWidget {
                 shape: BoxShape.circle,
                 color: isGreen
                     ? GlassConstants.neonGreen.withValues(alpha: 0.15)
-                    : (isDark ? const Color(0xFF12151A) : Colors.white),
+                    : (isDark ? const Color(0xFF0D0D0D) : Colors.white),
                 border: Border.all(color: accent.withValues(alpha: 0.4), width: 2),
               ),
               child: AnimatedSwitcher(
@@ -253,12 +210,11 @@ class _ToggleCard extends StatelessWidget {
             AnimatedSwitcher(
               duration: Motion.of(context, Motion.slide),
               child: Text(
-                isGreen ? 'GREEN MODE ON' : 'GREEN MODE OFF',
+                isGreen ? 'Green mode is on' : 'Green mode is off',
                 key: ValueKey(isGreen),
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontSize: 22,
                   fontWeight: FontWeight.w700,
-                  letterSpacing: 3,
                   color: accent,
                 ),
               ),
@@ -283,7 +239,7 @@ class _ToggleCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(20),
                   color: isGreen
                       ? GlassConstants.neonGreen.withValues(alpha: 0.25)
-                      : (isDark ? const Color(0xFF12151A) : GlassConstants.cardBackground),
+                      : (isDark ? const Color(0xFF0D0D0D) : GlassConstants.cardBackground),
                   border: Border.all(color: accent.withValues(alpha: 0.5), width: 1.5),
                 ),
                 child: Stack(
@@ -313,7 +269,7 @@ class _ToggleCard extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              'TAP TO ${isGreen ? 'DISABLE' : 'ENABLE'}',
+              'Click to ${isGreen ? 'turn off' : 'turn on'}',
               style: theme.textTheme.labelSmall,
             ),
           ],
@@ -340,7 +296,7 @@ class _StatusCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('CURRENT STATUS', style: theme.textTheme.labelSmall),
+          Text('Current status', style: theme.textTheme.labelMedium),
           const SizedBox(height: 16),
           _StatusRow(label: 'Poll Interval',   value: interval, color: accent),
           const SizedBox(height: 10),
@@ -367,7 +323,7 @@ class _StatusRow extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(label, style: Theme.of(context).textTheme.bodyMedium),
-        Text(value, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12, color: color, fontWeight: FontWeight.w700)),
+        Text(value, style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w700)),
       ],
     );
   }
@@ -427,7 +383,7 @@ class _MetricsCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('SYSTEM METRICS', style: theme.textTheme.labelSmall),
+          Text('System metrics', style: theme.textTheme.labelMedium),
           const SizedBox(height: 16),
           if (ram != null) ...[
             _MetricBar(label: 'RAM Usage', value: ram.usagePercent / 100, display: '${ram.usagePercent.toStringAsFixed(1)}%', color: ram.usagePercent > 80 ? GlassConstants.neonRed : GlassConstants.neonCyan),
@@ -440,7 +396,7 @@ class _MetricsCard extends StatelessWidget {
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: isGreen
-                  ? (isDark ? const Color(0xFF132A24) : GlassConstants.greenFill)
+                  ? (isDark ? const Color(0xFF0E211C) : GlassConstants.greenFill)
                   : (isDark ? const Color(0xFF142436) : GlassConstants.cyanFill),
               borderRadius: GlassConstants.smallRadius,
               border: Border.all(color: isGreen ? (isDark ? GlassConstants.neonGreen.withValues(alpha: 0.4) : GlassConstants.borderSuccess) : (isDark ? GlassConstants.neonCyan.withValues(alpha: 0.4) : GlassConstants.borderPrimary)),
@@ -454,7 +410,7 @@ class _MetricsCard extends StatelessWidget {
                     isGreen
                         ? 'Green Mode reduces prediction overhead by ~80%.'
                         : 'Normal mode runs full AI prediction every 3 seconds.',
-                    style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11, color: isGreen ? GlassConstants.neonGreen : GlassConstants.neonCyan),
+                    style: TextStyle(fontSize: 11, color: isGreen ? GlassConstants.neonGreen : GlassConstants.neonCyan),
                   ),
                 ),
               ],
@@ -483,7 +439,7 @@ class _MetricBar extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(label, style: Theme.of(context).textTheme.bodyMedium),
-            AnimatedNumber(display, duration: Motion.chart, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12, color: color)),
+            AnimatedNumber(display, duration: Motion.chart, style: TextStyle(fontSize: 12, color: color)),
           ],
         ),
         const SizedBox(height: 6),
@@ -495,7 +451,7 @@ class _MetricBar extends StatelessWidget {
             curve: Curves.easeOutCubic,
             builder: (_, v, __) => LinearProgressIndicator(
               value: v, minHeight: 6,
-              backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+              backgroundColor: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
               valueColor: AlwaysStoppedAnimation<Color>(color),
             ),
           ),
@@ -554,7 +510,7 @@ class _EcoGoalsCard extends StatelessWidget {
               child: const Icon(Icons.emoji_events_rounded, size: 16, color: GlassConstants.neonGreen),
             ),
             const SizedBox(width: 10),
-            Text('ECO GOALS & ACHIEVEMENTS', style: theme.textTheme.labelSmall),
+            Text('Eco goals & achievements', style: theme.textTheme.labelMedium),
           ]),
           const Divider(height: 24),
 
@@ -562,7 +518,7 @@ class _EcoGoalsCard extends StatelessWidget {
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             Text('DAILY GOAL', style: theme.textTheme.bodyMedium),
             Text('${stats.todayMinutes} / $_dailyGoalMinutes min',
-                style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12,
+                style: const TextStyle(fontSize: 12,
                     fontWeight: FontWeight.w700, color: GlassConstants.neonGreen)),
           ]),
           const SizedBox(height: 8),
@@ -574,7 +530,7 @@ class _EcoGoalsCard extends StatelessWidget {
               curve: Curves.easeOutCubic,
               builder: (_, v, __) => LinearProgressIndicator(
                 value: v, minHeight: 10,
-                backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+                backgroundColor: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
                 valueColor: const AlwaysStoppedAnimation<Color>(GlassConstants.neonGreen),
               ),
             ),
@@ -582,8 +538,8 @@ class _EcoGoalsCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             todayPct >= 1.0 ? '🎉 Daily goal reached!' : '${(todayPct * 100).round()}% of daily goal completed',
-            style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 9,
-                color: todayPct >= 1.0 ? GlassConstants.neonGreen : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted)),
+            style: TextStyle(fontSize: 9,
+                color: todayPct >= 1.0 ? GlassConstants.neonGreen : (isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted)),
           ),
           const SizedBox(height: 20),
 
@@ -606,10 +562,10 @@ class _EcoGoalsCard extends StatelessWidget {
               duration: const Duration(milliseconds: 300),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: unlocked ? (isDark ? const Color(0xFF132A24) : GlassConstants.greenFill) : (isDark ? const Color(0xFF12151A) : GlassConstants.cardBackground),
+                color: unlocked ? (isDark ? const Color(0xFF0E211C) : GlassConstants.greenFill) : (isDark ? const Color(0xFF0D0D0D) : GlassConstants.cardBackground),
                 borderRadius: GlassConstants.pillRadius,
                 border: Border.all(
-                  color: unlocked ? GlassConstants.borderSuccess : (isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
+                  color: unlocked ? GlassConstants.borderSuccess : (isDark ? const Color(0xFF222222) : GlassConstants.borderWeak),
                   width: unlocked ? 1.5 : 1,
                 ),
                 boxShadow: unlocked ? [BoxShadow(color: GlassConstants.neonGreen.withValues(alpha: 0.2), blurRadius: 8)] : [],
@@ -620,13 +576,13 @@ class _EcoGoalsCard extends StatelessWidget {
                 Text(
                   name.split(' ').skip(1).join(' '),
                   style: TextStyle(
-                    fontFamily: 'JetBrainsMono', fontSize: 10, fontWeight: FontWeight.w700,
-                    color: unlocked ? GlassConstants.neonGreen : const Color(0xFF8A929E),
+                    fontSize: 10, fontWeight: FontWeight.w700,
+                    color: unlocked ? GlassConstants.neonGreen : const Color(0xFF9C9C9C),
                   ),
                 ),
                 if (!unlocked) ...[
                   const SizedBox(width: 4),
-                  const Icon(Icons.lock_outline_rounded, size: 10, color: Color(0xFF8A929E)),
+                  const Icon(Icons.lock_outline_rounded, size: 10, color: Color(0xFF9C9C9C)),
                 ],
               ]),
             );
@@ -637,7 +593,7 @@ class _EcoGoalsCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF132A24) : GlassConstants.greenFill,
+              color: isDark ? const Color(0xFF0E211C) : GlassConstants.greenFill,
               borderRadius: GlassConstants.smallRadius,
               border: Border.all(color: isDark ? GlassConstants.neonGreen.withValues(alpha: 0.4) : GlassConstants.borderSuccess),
             ),
@@ -646,11 +602,11 @@ class _EcoGoalsCard extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('ECO TIP OF THE DAY',
-                    style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 9,
+                    style: TextStyle(fontSize: 9,
                         fontWeight: FontWeight.w700, color: GlassConstants.neonGreen, letterSpacing: 1.5)),
                 const SizedBox(height: 4),
                 Text(_todayTip,
-                    style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10,
+                    style: const TextStyle(fontSize: 10,
                         color: GlassConstants.neonGreen, height: 1.5)),
               ])),
             ]),
@@ -675,10 +631,10 @@ class _EcoStat extends StatelessWidget {
           border: Border.all(color: color.withValues(alpha: 0.2)),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          AnimatedNumber(value, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 16,
+          AnimatedNumber(value, style: TextStyle(fontSize: 16,
               fontWeight: FontWeight.w700, color: color)),
           const SizedBox(height: 2),
-          Text(label, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 9,
+          Text(label, style: TextStyle(fontSize: 9,
               color: color.withValues(alpha: 0.7))),
         ]),
       ),

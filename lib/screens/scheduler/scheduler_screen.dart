@@ -6,12 +6,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../widgets/app_icon.dart';
 import '../../core/constants/glass_constants.dart';
 import '../../models/prediction_schedule.dart';
 import '../../services/schedule_service.dart';
 import '../../services/sqlite_service.dart';
 import '../../widgets/clock_widget.dart';
 import '../../widgets/glass_card.dart';
+import '../../widgets/page_layout.dart';
 import '../../core/motion/motion.dart';
 
 class SchedulerScreen extends ConsumerStatefulWidget {
@@ -82,8 +84,8 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen> {
             ? const ColorScheme.dark(
                 primary: GlassConstants.neonCyan,
                 onPrimary: Color(0xFF08090B),
-                surface: Color(0xFF0B0D10),
-                onSurface: Color(0xFFE6E8EB),
+                surface: Color(0xFF000000),
+                onSurface: Color(0xFFF2F2F2),
               )
             : const ColorScheme.light(
                 primary: GlassConstants.neonCyan,
@@ -117,10 +119,10 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen> {
       final isDark = Theme.of(context).brightness == Brightness.dark;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: isDark ? const Color(0xFF132A24) : GlassConstants.greenFill,
+          backgroundColor: isDark ? const Color(0xFF0E211C) : GlassConstants.greenFill,
           content: Text(
             'Schedule added for ${_dayFull[_selectedDay]} ${_fmtTime(_startTime)}–${_fmtTime(_endTime)}',
-            style: const TextStyle(fontFamily: 'JetBrainsMono', color: GlassConstants.neonGreen),
+            style: const TextStyle(color: GlassConstants.neonGreen),
           ),
         ),
       );
@@ -134,110 +136,85 @@ class _SchedulerScreenState extends ConsumerState<SchedulerScreen> {
     final isDark    = theme.brightness == Brightness.dark;
     final isBlocked = ref.read(scheduleProvider.notifier).isBlockedNow();
 
-    return Entrance(
+    final active = schedules.where((s) => s.isEnabled).length;
+    return PageScaffold(
       id: 'scheduler',
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // ── Header ─────────────────────────────────────
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      header: PageHeader(
+        eyebrow: 'Intelligence',
+        title: 'Prediction scheduler',
+        subtitle: schedules.isEmpty
+            ? 'Block prediction and preloading during set hours, like meetings or gaming.'
+            : '$active of ${schedules.length} quiet windows on · prediction pauses inside them',
+        actions: [
+          // Live status
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: isBlocked
+                  ? (isDark ? const Color(0xFF171717) : GlassConstants.violetFill)
+                  : (isDark ? const Color(0xFF0E211C) : GlassConstants.greenFill),
+              borderRadius: GlassConstants.pillRadius,
+              border: Border.all(
+                color: isBlocked ? GlassConstants.borderPrimary : GlassConstants.borderSuccess,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Removed Module Label
-                    const SizedBox(height: 4),
-                    Text('PREDICTION SCHEDULER',
-                        style: theme.textTheme.headlineLarge?.copyWith(letterSpacing: 5)),
-                  ],
+                Icon(
+                  isBlocked ? Icons.pause_circle_rounded : Icons.play_circle_rounded,
+                  size: 15,
+                  color: isBlocked ? GlassConstants.neonViolet : GlassConstants.neonGreen,
                 ),
-                // Live status badge
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: isBlocked
-                        ? (isDark ? const Color(0xFF1C2128) : GlassConstants.violetFill)
-                        : (isDark ? const Color(0xFF132A24) : GlassConstants.greenFill),
-                    borderRadius: GlassConstants.pillRadius,
-                    border: Border.all(
-                      color: isBlocked ? GlassConstants.borderPrimary : GlassConstants.borderSuccess,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isBlocked ? Icons.pause_circle_rounded : Icons.play_circle_rounded,
-                        size: 14,
-                        color: isBlocked ? GlassConstants.neonViolet : GlassConstants.neonGreen,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        isBlocked ? 'PAUSED NOW' : 'AI ACTIVE',
-                        style: TextStyle(
-                          fontFamily: 'JetBrainsMono',
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.5,
-                          color: isBlocked ? GlassConstants.neonViolet : GlassConstants.neonGreen,
-                        ),
-                      ),
-                    ],
+                const SizedBox(width: 8),
+                Text(
+                  isBlocked ? 'Paused now' : 'Predicting now',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: isBlocked ? GlassConstants.neonViolet : GlassConstants.neonGreen,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 32),
-
-            Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // ── Add schedule panel ─────────────────────
-                  SizedBox(
-                    width: 320,
-                    child: _AddSchedulePanel(
-                      clockStyle: _clockStyle,
-                      onClockStyleChanged: (s) {
-                        setState(() => _clockStyle = s);
-                        _saveClockStyle(s);
-                      },
-                      selectedDay: _selectedDay,
-                      startTime: _startTime,
-                      endTime: _endTime,
-                      validationError: _validationError,
-                      dayNames: _dayNames,
-                      onDaySelected: (d) => setState(() { _selectedDay = d; _validationError = null; }),
-                      onPickStart: _pickStart,
-                      onPickEnd: _pickEnd,
-                      onAdd: _addSchedule,
-                      fmtTime: _fmtTime,
-                    ),
-                  ),
-                  const SizedBox(width: 20),
-
-                  // ── Schedule list ──────────────────────────
-                  Expanded(
-                    child: _ScheduleList(
-                      schedules: schedules,
-                      dayFull: _dayFull,
-                      onDelete: (id) async {
-                        await ref.read(scheduleProvider.notifier).deleteSchedule(id);
-                      },
-                      onToggle: (s) async {
-                        await ref.read(scheduleProvider.notifier).toggleEnabled(s);
-                      },
-                    ),
-                  ),
-                ],
-              ),
+          ),
+        ],
+      ),
+      sections: [
+        SplitRow(
+          flex: const [4, 7],
+          breakpoint: 900,
+          children: [
+            _AddSchedulePanel(
+              clockStyle: _clockStyle,
+              onClockStyleChanged: (s) {
+                setState(() => _clockStyle = s);
+                _saveClockStyle(s);
+              },
+              selectedDay: _selectedDay,
+              startTime: _startTime,
+              endTime: _endTime,
+              validationError: _validationError,
+              dayNames: _dayNames,
+              onDaySelected: (d) => setState(() { _selectedDay = d; _validationError = null; }),
+              onPickStart: _pickStart,
+              onPickEnd: _pickEnd,
+              onAdd: _addSchedule,
+              fmtTime: _fmtTime,
+            ),
+            _ScheduleList(
+              schedules: schedules,
+              dayFull: _dayFull,
+              onDelete: (id) async {
+                await ref.read(scheduleProvider.notifier).deleteSchedule(id);
+              },
+              onToggle: (s) async {
+                await ref.read(scheduleProvider.notifier).toggleEnabled(s);
+              },
             ),
           ],
         ),
-      ),
+      ],
     );
   }
 }
@@ -291,7 +268,7 @@ class _AddSchedulePanel extends StatelessWidget {
           ),
           const Divider(height: 28),
 
-          Text('ADD BLOCKED WINDOW', style: theme.textTheme.labelSmall),
+          Text('Add blocked window', style: theme.textTheme.labelMedium),
           const SizedBox(height: 20),
 
           // Day selector
@@ -310,21 +287,20 @@ class _AddSchedulePanel extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: isSelected
                         ? (isDark ? GlassConstants.neonCyan.withValues(alpha: 0.15) : GlassConstants.cyanFill)
-                        : (isDark ? const Color(0xFF12151A) : GlassConstants.cardBackground),
+                        : (isDark ? const Color(0xFF0D0D0D) : GlassConstants.cardBackground),
                     borderRadius: GlassConstants.pillRadius,
                     border: Border.all(
                       color: isSelected
                           ? GlassConstants.borderPrimary
-                          : (isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
+                          : (isDark ? const Color(0xFF222222) : GlassConstants.borderWeak),
                     ),
                   ),
                   child: Text(
                     dayNames[day],
                     style: TextStyle(
-                      fontFamily: 'JetBrainsMono',
                       fontSize: 11,
                       fontWeight: isSelected ? FontWeight.w700 : FontWeight.w400,
-                      color: isSelected ? GlassConstants.neonCyan : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
+                      color: isSelected ? GlassConstants.neonCyan : (isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted),
                     ),
                   ),
                 ),
@@ -349,7 +325,7 @@ class _AddSchedulePanel extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF28141D) : GlassConstants.redFill,
+                color: isDark ? const Color(0xFF241214) : GlassConstants.redFill,
                 borderRadius: GlassConstants.smallRadius,
                 border: Border.all(color: GlassConstants.borderDanger),
               ),
@@ -360,7 +336,7 @@ class _AddSchedulePanel extends StatelessWidget {
                   Expanded(
                     child: Text(
                       validationError!,
-                      style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11, color: GlassConstants.neonRed),
+                      style: const TextStyle(fontSize: 11, color: GlassConstants.neonRed),
                     ),
                   ),
                 ],
@@ -383,13 +359,13 @@ class _AddSchedulePanel extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF12151A) : GlassConstants.violetFill,
+              color: isDark ? const Color(0xFF0D0D0D) : GlassConstants.violetFill,
               borderRadius: GlassConstants.smallRadius,
-              border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderPrimary),
+              border: Border.all(color: isDark ? const Color(0xFF222222) : GlassConstants.borderPrimary),
             ),
             child: const Text(
               'During blocked windows, AI prediction and app preloading are paused. Safety monitoring stays active.',
-              style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: GlassConstants.neonViolet),
+              style: TextStyle(fontSize: 10, color: GlassConstants.neonViolet),
             ),
           ),
         ],
@@ -413,9 +389,9 @@ class _TimePicker extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF0B0D10) : GlassConstants.inputBackground,
+          color: isDark ? const Color(0xFF000000) : GlassConstants.inputBackground,
           borderRadius: GlassConstants.smallRadius,
-          border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderMedium),
+          border: Border.all(color: isDark ? const Color(0xFF222222) : GlassConstants.borderMedium),
         ),
         child: Row(
           children: [
@@ -424,7 +400,6 @@ class _TimePicker extends StatelessWidget {
             Text(
               fmtTime(time),
               style: const TextStyle(
-                fontFamily: 'JetBrainsMono',
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
                 color: GlassConstants.neonCyan,
@@ -432,7 +407,7 @@ class _TimePicker extends StatelessWidget {
               ),
             ),
             const Spacer(),
-            Icon(Icons.edit_rounded, size: 14, color: isDark ? const Color(0xFF8A929E) : Colors.grey),
+            Icon(Icons.edit_rounded, size: 14, color: isDark ? const Color(0xFF9C9C9C) : Colors.grey),
           ],
         ),
       ),
@@ -461,15 +436,16 @@ class _ScheduleList extends StatelessWidget {
 
     if (schedules.isEmpty) {
       return GlassCard(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 56),
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.schedule_rounded, size: 56, color: GlassConstants.neonViolet),
+              const EmptyMark(Icons.event_available_rounded),
               const SizedBox(height: 20),
-              Text('NO SCHEDULES YET', style: theme.textTheme.labelLarge?.copyWith(color: GlassConstants.neonViolet)),
+              Text('No quiet windows yet', style: theme.textTheme.titleMedium),
               const SizedBox(height: 8),
-              Text('Add a blocked window using the panel on the left.', style: theme.textTheme.bodyMedium, textAlign: TextAlign.center),
+              Text('Add one with the panel: pick a day and a time range.', style: theme.textTheme.bodyMedium, textAlign: TextAlign.center),
             ],
           ),
         ),
@@ -491,19 +467,16 @@ class _ScheduleList extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('SCHEDULED BLOCKS', style: theme.textTheme.labelSmall),
+              Text('Scheduled blocks', style: theme.textTheme.labelMedium),
               AnimatedNumber(
                 '${schedules.length} RULE${schedules.length == 1 ? '' : 'S'}',
                 duration: Motion.chart,
-                style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: GlassConstants.neonViolet),
+                style: const TextStyle(fontSize: 10, color: GlassConstants.neonViolet),
               ),
             ],
           ),
           const SizedBox(height: 16),
-          Expanded(
-            child: ListView.builder(
-              itemCount: sortedDays.length,
-              itemBuilder: (_, idx) {
+          ...List.generate(sortedDays.length, (idx) {
                 final day      = sortedDays[idx];
                 final dayItems = byDay[day]!;
                 return Column(
@@ -514,11 +487,10 @@ class _ScheduleList extends StatelessWidget {
                       child: Text(
                         dayFull[day].toUpperCase(),
                         style: TextStyle(
-                          fontFamily: 'JetBrainsMono',
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 2,
-                          color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
+                          color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted,
                         ),
                       ),
                     ),
@@ -531,12 +503,10 @@ class _ScheduleList extends StatelessWidget {
                             onToggle: () => onToggle(s),
                           ),
                         )),
-                    const Divider(height: 20),
+                    if (idx < sortedDays.length - 1) const Divider(height: 20),
                   ],
                 );
-              },
-            ),
-          ),
+          }),
         ],
       ),
     );
@@ -563,7 +533,7 @@ class _ScheduleRowState extends State<_ScheduleRow> {
     final now     = DateTime.now();
     final active  = s.isActiveNow(now);
     final isDark  = Theme.of(context).brightness == Brightness.dark;
-    final accent  = active ? GlassConstants.neonViolet : (enabled ? GlassConstants.neonCyan : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted));
+    final accent  = active ? GlassConstants.neonViolet : (enabled ? GlassConstants.neonCyan : (isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted));
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -574,7 +544,7 @@ class _ScheduleRowState extends State<_ScheduleRow> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
           color: active
-              ? (isDark ? const Color(0xFF1C2128) : GlassConstants.violetFill)
+              ? (isDark ? const Color(0xFF171717) : GlassConstants.violetFill)
               : (_hovered ? (isDark ? Colors.white.withValues(alpha: 0.04) : GlassConstants.cardBackground) : Colors.transparent),
           borderRadius: GlassConstants.smallRadius,
           border: Border.all(
@@ -582,7 +552,7 @@ class _ScheduleRowState extends State<_ScheduleRow> {
                 ? GlassConstants.borderPrimary
                 : (_hovered
                     ? (isDark ? const Color(0xFF3A3D6A) : GlassConstants.borderMedium)
-                    : (isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak)),
+                    : (isDark ? const Color(0xFF222222) : GlassConstants.borderWeak)),
           ),
         ),
         child: Row(
@@ -593,13 +563,12 @@ class _ScheduleRowState extends State<_ScheduleRow> {
               decoration: BoxDecoration(
                 color: enabled
                     ? (isDark ? GlassConstants.neonCyan.withValues(alpha: 0.15) : GlassConstants.cyanFill)
-                    : (isDark ? const Color(0xFF12151A) : GlassConstants.cardBackground),
+                    : (isDark ? const Color(0xFF0D0D0D) : GlassConstants.cardBackground),
                 borderRadius: GlassConstants.pillRadius,
               ),
               child: Text(
                 s.timeRangeLabel,
                 style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: accent,
@@ -613,11 +582,11 @@ class _ScheduleRowState extends State<_ScheduleRow> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF1C2128) : GlassConstants.violetFill,
+                  color: isDark ? const Color(0xFF171717) : GlassConstants.violetFill,
                   borderRadius: GlassConstants.pillRadius,
                   border: Border.all(color: GlassConstants.borderPrimary),
                 ),
-                child: const Text('ACTIVE NOW', style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 9, fontWeight: FontWeight.w700, letterSpacing: 1, color: GlassConstants.neonViolet)),
+                child: const Text('ACTIVE NOW', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, letterSpacing: 1, color: GlassConstants.neonViolet)),
               ),
 
             const Spacer(),
@@ -631,21 +600,20 @@ class _ScheduleRowState extends State<_ScheduleRow> {
                 decoration: BoxDecoration(
                   color: enabled
                       ? (isDark ? GlassConstants.neonCyan.withValues(alpha: 0.15) : GlassConstants.cyanFill)
-                      : (isDark ? const Color(0xFF12151A) : GlassConstants.cardBackground),
+                      : (isDark ? const Color(0xFF0D0D0D) : GlassConstants.cardBackground),
                   borderRadius: GlassConstants.pillRadius,
                   border: Border.all(
                     color: enabled
                         ? GlassConstants.borderPrimary
-                        : (isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
+                        : (isDark ? const Color(0xFF222222) : GlassConstants.borderWeak),
                   ),
                 ),
                 child: Text(
                   enabled ? 'ON' : 'OFF',
                   style: TextStyle(
-                    fontFamily: 'JetBrainsMono',
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
-                    color: enabled ? GlassConstants.neonCyan : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
+                    color: enabled ? GlassConstants.neonCyan : (isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted),
                   ),
                 ),
               ),
@@ -660,7 +628,7 @@ class _ScheduleRowState extends State<_ScheduleRow> {
                 icon: const Icon(Icons.delete_outline_rounded, size: 16, color: GlassConstants.neonRed),
                 onPressed: widget.onDelete,
                 style: IconButton.styleFrom(
-                  backgroundColor: isDark ? const Color(0xFF28141D) : GlassConstants.redFill,
+                  backgroundColor: isDark ? const Color(0xFF241214) : GlassConstants.redFill,
                   padding: const EdgeInsets.all(4),
                 ),
                 tooltip: 'Delete schedule',

@@ -19,6 +19,7 @@ import '../../services/green_mode_service.dart';
 import '../../services/profile_service.dart';
 import '../../services/sqlite_service.dart';
 import '../../widgets/avatar_picker_dialog.dart';
+import '../../widgets/page_layout.dart';
 import '../../core/motion/motion.dart';
 
 // ── Provider for Dynamic Prediction & Profile Stats ───────────
@@ -140,34 +141,24 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       child: CustomScrollView(
         slivers: [
           SliverPadding(
-            padding: const EdgeInsets.all(32),
+            padding: EdgeInsets.fromLTRB(pageGutter(context), 10, pageGutter(context), pageGutter(context) + 8),
             sliver: SliverToBoxAdapter(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // ── Header Bar ──────────────────────────────
-                  Row(
-                    children: [
-                      ShaderMask(
-                        shaderCallback: (b) => GlassConstants.cyanGradient.createShader(b),
-                        child: Text(
-                          'PROFILE',
-                          style: theme.textTheme.headlineLarge?.copyWith(
-                            color: Colors.white,
-                            letterSpacing: 5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      const Spacer(),
+                  PageHeader(
+                    eyebrow: 'Account',
+                    title: 'Profile',
+                    subtitle: 'Who you are to ZARI: the details it uses to personalise predictions.',
+                    actions: [
                       if (!_editing)
                         OutlinedButton.icon(
                           onPressed: () => _startEdit(p),
                           icon: const Icon(Icons.edit_rounded, size: 16),
-                          label: const Text('EDIT PROFILE'),
+                          label: const Text('Edit profile'),
                         ),
-                      const SizedBox(width: 12),
-                      ElevatedButton.icon(
+                      FilledButton.icon(
                         onPressed: () async {
                           await svc.signOut();
                           ref.read(profileServiceProvider.notifier).reset();
@@ -175,11 +166,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           if (context.mounted) context.go(AppRoutes.welcome);
                         },
                         icon: const Icon(Icons.logout_rounded, size: 16),
-                        label: const Text('SIGN OUT'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: GlassConstants.neonRed,
-                          foregroundColor: Colors.white,
-                        ),
+                        label: const Text('Sign out'),
+                        style: FilledButton.styleFrom(backgroundColor: GlassConstants.neonRed),
                       ),
                     ],
                   ),
@@ -191,14 +179,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         colors: isDark
-                            ? [const Color(0xFF1C2128), const Color(0xFF12151A)]
+                            ? [const Color(0xFF171717), const Color(0xFF0D0D0D)]
                             : [GlassConstants.violetFill, Colors.white],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
                       borderRadius: GlassConstants.largeRadius,
                       border: Border.all(
-                        color: (isDark ? const Color(0xFF262B33) : GlassConstants.borderPrimary).withValues(alpha: 0.3),
+                        color: (isDark ? const Color(0xFF222222) : GlassConstants.borderPrimary).withValues(alpha: 0.3),
                       ),
                       boxShadow: GlassConstants.accentShadow,
                     ),
@@ -234,7 +222,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   color: GlassConstants.neonViolet,
                                   shape: BoxShape.circle,
                                   border: Border.all(
-                                    color: isDark ? const Color(0xFF12151A) : Colors.white,
+                                    color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
                                     width: 2,
                                   ),
                                 ),
@@ -266,7 +254,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   Text(
                                     email,
                                     style: const TextStyle(
-                                      fontFamily: 'JetBrainsMono',
                                       fontSize: 12,
                                       color: GlassConstants.neonViolet,
                                     ),
@@ -355,9 +342,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                                   decoration: BoxDecoration(
-                                    color: (isDark ? const Color(0xFF1C2128) : GlassConstants.inputBackground),
+                                    color: (isDark ? const Color(0xFF171717) : GlassConstants.inputBackground),
                                     borderRadius: GlassConstants.smallRadius,
-                                    border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
+                                    border: Border.all(color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak),
                                   ),
                                   child: Row(
                                     children: [
@@ -401,7 +388,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               ElevatedButton.icon(
                                 onPressed: _save,
                                 icon: const Icon(Icons.save_rounded, size: 16),
-                                label: const Text('SAVE CHANGES'),
+                                label: const Text('Save changes'),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: GlassConstants.neonViolet,
                                   foregroundColor: Colors.white,
@@ -424,22 +411,28 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       const SizedBox(height: 16),
                     ],
 
-                    // ── ZARI Preferences Personalization Card ──
-                    _ZariPreferencesCard(profile: p),
-                    const SizedBox(height: 16),
-
-                    // ── ZARI Statistics & Prediction Summary ───
-                    ref.watch(_profileSummaryProvider(uid)).when(
-                      loading: () => const Center(child: CircularProgressIndicator()),
-                      error: (_, __) => const SizedBox.shrink(),
-                      data: (summary) => _ZariStatsModule(
-                        summary: summary,
-                        isGreen: ref.watch(greenModeProvider),
-                      ),
+                    // Preferences beside statistics, account beside system info, when wide enough.
+                    SplitRow(
+                      breakpoint: 1080,
+                      gap: 16,
+                      children: [
+                        _ZariPreferencesCard(profile: p),
+                        ref.watch(_profileSummaryProvider(uid)).when(
+                          loading: () => const Center(child: CircularProgressIndicator()),
+                          error: (_, __) => const SizedBox.shrink(),
+                          data: (summary) => _ZariStatsModule(
+                            summary: summary,
+                            isGreen: ref.watch(greenModeProvider),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 16),
 
-                    // ── Account Details Card ──────────────────
+                    SplitRow(
+                      breakpoint: 1080,
+                      gap: 16,
+                      children: [
                     _SectionCard(
                       title: 'ACCOUNT & SECURITY',
                       icon: Icons.shield_rounded,
@@ -459,10 +452,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 16),
-
-                    // ── System Information Card ───────────────
                     const _SystemInfoCard(),
+                      ],
+                    ),
                   ],
                 ],
               ),
@@ -487,10 +479,10 @@ class _ZariPreferencesCard extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF12151A) : Colors.white,
+        color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
         borderRadius: GlassConstants.defaultRadius,
         border: Border.all(
-          color: (isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
+          color: (isDark ? const Color(0xFF222222) : GlassConstants.borderWeak),
           width: 1.5,
         ),
         boxShadow: GlassConstants.cardShadow,
@@ -509,9 +501,8 @@ class _ZariPreferencesCard extends ConsumerWidget {
                 child: const Icon(Icons.tune_rounded, size: 16, color: GlassConstants.neonViolet),
               ),
               const SizedBox(width: 10),
-              Text(
-                'ZARI PREFERENCES',
-                style: theme.textTheme.labelSmall?.copyWith(letterSpacing: 1.2),
+              Text('ZARI preferences',
+                style: theme.textTheme.labelMedium?.copyWith(letterSpacing: 1.2),
               ),
               const Spacer(),
               TextButton.icon(
@@ -554,7 +545,6 @@ class _ZariPreferencesCard extends ConsumerWidget {
                 child: Text(
                   '${profile.workStartTime} — ${profile.workEndTime}',
                   style: const TextStyle(
-                    fontFamily: 'JetBrainsMono',
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: GlassConstants.neonCyan,
@@ -671,10 +661,10 @@ class _ZariStatsModule extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF12151A) : Colors.white,
+        color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
         borderRadius: GlassConstants.defaultRadius,
         border: Border.all(
-          color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+          color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
           width: 1.5,
         ),
         boxShadow: GlassConstants.cardShadow,
@@ -693,9 +683,8 @@ class _ZariStatsModule extends StatelessWidget {
                 child: const Icon(Icons.analytics_rounded, size: 16, color: GlassConstants.neonCyan),
               ),
               const SizedBox(width: 10),
-              Text(
-                'ZARI TELEMETRY & PREDICTION SUMMARY',
-                style: theme.textTheme.labelSmall?.copyWith(letterSpacing: 1.2),
+              Text('ZARI telemetry & prediction summary',
+                style: theme.textTheme.labelMedium?.copyWith(letterSpacing: 1.2),
               ),
             ],
           ),
@@ -709,11 +698,11 @@ class _ZariStatsModule extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: isGreen
-                    ? (isDark ? const Color(0xFF132A24) : GlassConstants.greenFill)
-                    : (isDark ? const Color(0xFF171B21) : GlassConstants.cardBackground),
+                    ? (isDark ? const Color(0xFF0E211C) : GlassConstants.greenFill)
+                    : (isDark ? const Color(0xFF151515) : GlassConstants.cardBackground),
                 borderRadius: GlassConstants.defaultRadius,
                 border: Border.all(
-                  color: isGreen ? GlassConstants.borderSuccess : (isDark ? const Color(0xFF262B33) : GlassConstants.borderMedium),
+                  color: isGreen ? GlassConstants.borderSuccess : (isDark ? const Color(0xFF222222) : GlassConstants.borderMedium),
                   width: 1.5,
                 ),
               ),
@@ -743,7 +732,6 @@ class _ZariStatsModule extends StatelessWidget {
                             const Text(
                               '🌿 Green Mode',
                               style: TextStyle(
-                                fontFamily: 'JetBrainsMono',
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -752,16 +740,15 @@ class _ZariStatsModule extends StatelessWidget {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                               decoration: BoxDecoration(
-                                color: (isGreen ? GlassConstants.neonGreen : const Color(0xFF8A929E)).withValues(alpha: 0.15),
+                                color: (isGreen ? GlassConstants.neonGreen : const Color(0xFF9C9C9C)).withValues(alpha: 0.15),
                                 borderRadius: GlassConstants.pillRadius,
                               ),
                               child: Text(
                                 isGreen ? 'ACTIVE (15s Poll)' : 'OFF (3s Poll)',
                                 style: TextStyle(
-                                  fontFamily: 'JetBrainsMono',
                                   fontSize: 9,
                                   fontWeight: FontWeight.w700,
-                                  color: isGreen ? GlassConstants.neonGreen : const Color(0xFF8A929E),
+                                  color: isGreen ? GlassConstants.neonGreen : const Color(0xFF9C9C9C),
                                 ),
                               ),
                             ),
@@ -884,7 +871,6 @@ class _StatTile extends StatelessWidget {
             Text(
               value,
               style: TextStyle(
-                fontFamily: 'JetBrainsMono',
                 fontSize: 20,
                 fontWeight: FontWeight.w700,
                 color: color,
@@ -894,7 +880,6 @@ class _StatTile extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                fontFamily: 'JetBrainsMono',
                 fontSize: 9,
                 color: color.withValues(alpha: 0.8),
               ),
@@ -929,7 +914,6 @@ class _InfoChip extends StatelessWidget {
           Text(
             label,
             style: TextStyle(
-              fontFamily: 'JetBrainsMono',
               fontSize: 10,
               color: color,
               fontWeight: FontWeight.w700,
@@ -956,10 +940,10 @@ class _SectionCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF12151A) : Colors.white,
+        color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
         borderRadius: GlassConstants.defaultRadius,
         border: Border.all(
-          color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+          color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
           width: 1.5,
         ),
         boxShadow: GlassConstants.cardShadow,
@@ -971,7 +955,7 @@ class _SectionCard extends StatelessWidget {
             children: [
               Icon(icon, size: 14, color: GlassConstants.neonViolet),
               const SizedBox(width: 8),
-              Text(title, style: theme.textTheme.labelSmall),
+              Text(sentenceCase(title), style: theme.textTheme.titleMedium),
             ],
           ),
           const Divider(height: 20),
@@ -1001,7 +985,7 @@ class _DetailRow extends StatelessWidget {
               fontFamily: mono ? 'JetBrainsMono' : null,
               fontSize: mono ? 11 : 14,
               fontWeight: FontWeight.w600,
-              color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
+              color: isDark ? const Color(0xFFF2F2F2) : GlassConstants.textPrimary,
             ),
           ),
         ),
@@ -1022,10 +1006,10 @@ class _SystemInfoCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF12151A) : Colors.white,
+        color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
         borderRadius: GlassConstants.defaultRadius,
         border: Border.all(
-          color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+          color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
           width: 1.5,
         ),
         boxShadow: GlassConstants.cardShadow,
@@ -1037,7 +1021,7 @@ class _SystemInfoCard extends StatelessWidget {
             children: [
               Icon(Icons.computer_rounded, size: 14, color: GlassConstants.neonGreen),
               const SizedBox(width: 8),
-              Text('SYSTEM ARCHITECTURE', style: theme.textTheme.labelSmall),
+              Text('System architecture', style: theme.textTheme.labelMedium),
             ],
           ),
           const Divider(height: 20),

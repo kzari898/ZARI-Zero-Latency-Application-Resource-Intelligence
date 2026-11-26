@@ -65,10 +65,10 @@ class _StatusIndicatorState extends State<StatusIndicator>
   };
 
   String get _defaultLabel => switch (widget.status) {
-    SystemStatus.running => 'RUNNING',
-    SystemStatus.idle    => 'IDLE',
-    SystemStatus.warning => 'WARNING',
-    SystemStatus.blocked => 'BLOCKED',
+    SystemStatus.running => 'Running',
+    SystemStatus.idle    => 'Idle',
+    SystemStatus.warning => 'Warning',
+    SystemStatus.blocked => 'Blocked',
   };
 
   @override
@@ -104,11 +104,11 @@ class _StatusIndicatorState extends State<StatusIndicator>
         const SizedBox(width: 6),
         AnimatedDefaultTextStyle(
           duration: Motion.of(context, Motion.panel),
-          style: TextStyle(
-            fontFamily: 'JetBrainsMono',
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1.5,
+          // Built on the inherited style: this widget replaces DefaultTextStyle, not merges it.
+          style: DefaultTextStyle.of(context).style.copyWith(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0,
             color: _color,
           ),
           child: Text(widget.label ?? _defaultLabel),

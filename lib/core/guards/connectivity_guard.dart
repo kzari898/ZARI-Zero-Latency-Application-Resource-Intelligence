@@ -10,6 +10,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../widgets/app_icon.dart';
 import '../constants/glass_constants.dart';
 import '../../services/cloud_sync_manager.dart';
 
@@ -95,7 +96,6 @@ class _OfflineStatusPillState extends State<_OfflineStatusPill> {
               Text(
                 'OFFLINE MODE • SYNC PAUSED',
                 style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 1.2,
@@ -130,7 +130,7 @@ class _OfflineStatusPillState extends State<_OfflineStatusPill> {
                 width: 440,
                 padding: const EdgeInsets.all(28),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF14162B).withValues(alpha: 0.96),
+                  color: const Color(0xFF111111).withValues(alpha: 0.96),
                   borderRadius: GlassConstants.largeRadius,
                   border: Border.all(
                     color: GlassConstants.neonAmber.withValues(alpha: 0.6),
@@ -147,6 +147,8 @@ class _OfflineStatusPillState extends State<_OfflineStatusPill> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    const Center(child: EmptyMark(Icons.cloud_off_rounded)),
+                    const SizedBox(height: 16),
                     Row(
                       children: [
                         Container(
@@ -172,7 +174,6 @@ class _OfflineStatusPillState extends State<_OfflineStatusPill> {
                               Text(
                                 'OFFLINE MODE ACTIVE',
                                 style: TextStyle(
-                                  fontFamily: 'JetBrainsMono',
                                   fontSize: 16,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 2,
@@ -230,7 +231,6 @@ class _OfflineStatusPillState extends State<_OfflineStatusPill> {
                           child: Text(
                             'Retry Sync',
                             style: TextStyle(
-                              fontFamily: 'JetBrainsMono',
                               color: GlassConstants.neonCyan,
                               fontWeight: FontWeight.w700,
                             ),

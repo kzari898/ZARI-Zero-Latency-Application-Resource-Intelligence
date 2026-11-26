@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../widgets/app_icon.dart';
 import '../../core/constants/glass_constants.dart';
 import '../../widgets/glass_card.dart';
 
@@ -22,14 +23,10 @@ class PermissionsExplanationScreen extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
-                    Icons.admin_panel_settings_rounded,
-                    size: 64,
-                    color: GlassConstants.neonAmber,
-                  ),
+                  const EmptyMark(Icons.lock_outline_rounded),
                   const SizedBox(height: 24),
                   Text(
-                    'PERMISSIONS REQUIRED',
+                    'Permissions needed',
                     style: theme.textTheme.headlineSmall?.copyWith(
                       color: GlassConstants.textPrimary,
                       fontWeight: FontWeight.bold,
@@ -52,7 +49,7 @@ class PermissionsExplanationScreen extends StatelessWidget {
                         backgroundColor: GlassConstants.neonAmber,
                         foregroundColor: Colors.black,
                       ),
-                      child: const Text('TAP TO RETRY'),
+                      child: const Text('Try again'),
                     ),
                   ),
                 ],

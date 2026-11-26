@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'dart:async';
 
-import '../../screens/opening/video_opening_screen.dart';
 import '../../screens/welcome/welcome_screen.dart';
 import '../../screens/onboarding/onboarding_screen.dart';
 import '../../screens/auth/create_account_screen.dart';
@@ -49,7 +48,6 @@ class _GoRouterRefreshStream extends ChangeNotifier {
 
 // ── Route name constants ─────────────────────────────────────────────
 abstract final class AppRoutes {
-  static const String opening        = '/opening';
   static const String welcome        = '/welcome';
   static const String signIn         = '/sign-in';
   static const String createAccount  = '/create-account';
@@ -78,7 +76,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   ref.onDispose(refresh.dispose);
 
   return GoRouter(
-    initialLocation: AppRoutes.opening,
+    initialLocation: AppRoutes.welcome,
     debugLogDiagnostics: false,
     errorBuilder: (context, state) => const NotFoundScreen(),
     refreshListenable: refresh,
@@ -93,8 +91,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final loc         = state.matchedLocation;
 
       // Routes accessible without a verified account
-      final authAllowed = loc == AppRoutes.opening ||
-          loc == AppRoutes.welcome ||
+      final authAllowed = loc == AppRoutes.welcome ||
           loc == AppRoutes.signIn ||
           loc == AppRoutes.createAccount ||
           loc == AppRoutes.forgotPassword ||
@@ -108,8 +105,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       //    an unclicked link) → sign-in, which explains and offers a resend.
       if (isLoggedIn && !isVerified && !authAllowed) return AppRoutes.signIn;
 
-      // 3. Verified user sitting on opening, welcome, or sign-in → dashboard
-      if (isVerified && (loc == AppRoutes.opening || loc == AppRoutes.signIn || loc == AppRoutes.welcome)) {
+      // 3. Verified user sitting on welcome or sign-in → dashboard
+      if (isVerified && (loc == AppRoutes.signIn || loc == AppRoutes.welcome)) {
         return AppRoutes.dashboard;
       }
 
@@ -118,15 +115,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     },
 
     routes: [
-      // ── Opening Video Screen (outside shell) ─────────────
-      GoRoute(
-        path: AppRoutes.opening,
-        pageBuilder: (context, state) => _fadeScalePage(
-          key: state.pageKey,
-          child: const VideoOpeningScreen(),
-        ),
-      ),
-
       // ── Welcome/Auth (outside shell) ─────────────────────
       GoRoute(
         path: AppRoutes.welcome,

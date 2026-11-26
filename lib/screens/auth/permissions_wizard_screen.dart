@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
+import '../../widgets/app_icon.dart';
 import '../../core/constants/glass_constants.dart';
 import '../../core/router/app_router.dart';
 import '../../widgets/glass_card.dart';
@@ -165,16 +166,12 @@ class _PermissionsWizardScreenState extends State<PermissionsWizardScreen> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(
-                            p['icon'],
-                            size: 64,
-                            color: isWindowsPlan ? GlassConstants.neonAmber : GlassConstants.neonCyan,
-                          ),
-                          const SizedBox(height: 24),
+                          EmptyMark(Icons.lock_outline_rounded, color: isWindowsPlan ? GlassConstants.neonAmber : null),
+                          const SizedBox(height: 18),
                           Text(
                             p['title'],
                             style: theme.textTheme.headlineSmall?.copyWith(
-                              color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
+                              color: isDark ? const Color(0xFFF2F2F2) : GlassConstants.textPrimary,
                               fontWeight: FontWeight.bold,
                               letterSpacing: 2,
                             ),
@@ -185,7 +182,7 @@ class _PermissionsWizardScreenState extends State<PermissionsWizardScreen> {
                             p['description'],
                             textAlign: TextAlign.center,
                             style: theme.textTheme.bodyLarge?.copyWith(
-                              color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
+                              color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted,
                               height: 1.5,
                             ),
                           ),
@@ -235,7 +232,7 @@ class _PermissionsWizardScreenState extends State<PermissionsWizardScreen> {
                               Text(
                                 isWindowsPlan ? 'Validate & enable background service' : 'I agree to grant this permission',
                                 style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
+                                  color: isDark ? const Color(0xFFF2F2F2) : GlassConstants.textPrimary,
                                 ),
                               ),
                             ],
@@ -265,7 +262,7 @@ class _PermissionsWizardScreenState extends State<PermissionsWizardScreen> {
                                 decoration: BoxDecoration(
                                   color: dotIndex == _currentIndex 
                                       ? GlassConstants.neonCyan 
-                                      : (isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
+                                      : (isDark ? const Color(0xFF222222) : GlassConstants.borderWeak),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                               ),

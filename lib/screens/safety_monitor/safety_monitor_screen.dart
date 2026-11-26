@@ -11,6 +11,7 @@ import '../../core/constants/glass_constants.dart';
 import '../../services/safety_settings_service.dart';
 import '../../services/system_monitor.dart';
 import '../../widgets/glass_card.dart';
+import '../../widgets/page_layout.dart';
 import '../../widgets/status_indicator.dart';
 import '../../core/motion/motion.dart';
 
@@ -28,49 +29,30 @@ class SafetyMonitorScreen extends ConsumerWidget {
     final isBlocked = safety.isBlocked;
     final accent    = isBlocked ? GlassConstants.neonRed : GlassConstants.neonGreen;
 
-    return Entrance(
+    return PageScaffold(
       id: 'safety',
-      child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // ── Header ───────────────────────────────────────
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 4),
-                    Text(
-                      'SAFETY MONITOR',
-                      style: theme.textTheme.headlineLarge
-                          ?.copyWith(letterSpacing: 5),
-                    ),
-                    Text('Real-time system health & AI safety guards',
-                        style: theme.textTheme.bodyMedium),
-                  ],
-                ),
-                StatusIndicator(
-                  status: isBlocked
-                      ? SystemStatus.blocked
-                      : SystemStatus.running,
-                  label: isBlocked ? 'PRE-LOAD BLOCKED' : 'ALL CLEAR',
-                ),
-              ],
-            ),
-            const SizedBox(height: 32),
-
+      header: PageHeader(
+        eyebrow: 'Monitor',
+        title: 'Safety monitor',
+        subtitle: isBlocked
+            ? 'Preloading is paused until the readings below are back inside the limits.'
+            : 'ZARI only preloads while the CPU is cool and the battery has charge to spare.',
+        actions: [
+          StatusIndicator(
+            status: isBlocked ? SystemStatus.blocked : SystemStatus.running,
+            label: isBlocked ? 'Preloading blocked' : 'All clear',
+          ),
+        ],
+      ),
+      sections: [
             // ── Safety status card ────────────────────────────
             GlassCard(
               borderColor: isBlocked
                   ? GlassConstants.borderDanger
                   : GlassConstants.borderSuccess,
               backgroundColor: isBlocked
-                  ? (isDark ? const Color(0xFF28141D) : GlassConstants.redFill)
-                  : (isDark ? const Color(0xFF132A24) : GlassConstants.greenFill),
+                  ? (isDark ? const Color(0xFF241214) : GlassConstants.redFill)
+                  : (isDark ? const Color(0xFF0E211C) : GlassConstants.greenFill),
               padding: const EdgeInsets.all(28),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -88,10 +70,10 @@ class SafetyMonitorScreen extends ConsumerWidget {
                       Expanded(
                         child: Text(
                           isBlocked
-                              ? 'SAFETY PROTOCOL ACTIVE'
-                              : 'SYSTEM WITHIN SAFE PARAMETERS',
+                              ? 'Safety protocol active'
+                              : 'System within safe limits',
                           style: theme.textTheme.headlineMedium
-                              ?.copyWith(color: accent, letterSpacing: 2),
+                              ?.copyWith(color: accent),
                         ),
                       ),
                     ],
@@ -101,7 +83,6 @@ class SafetyMonitorScreen extends ConsumerWidget {
                     Text(
                       safety.message,
                       style: const TextStyle(
-                        fontFamily: 'JetBrainsMono',
                         fontSize: 13,
                         color: GlassConstants.neonRed,
                       ),
@@ -110,13 +91,12 @@ class SafetyMonitorScreen extends ConsumerWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 24),
 
             // ── Readings row ──────────────────────────────────
-            Row(
+            SplitRow(
+              breakpoint: 720,
               children: [
-                Expanded(
-                  child: GlassCard(
+                GlassCard(
                     padding: const EdgeInsets.all(20),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -126,7 +106,7 @@ class SafetyMonitorScreen extends ConsumerWidget {
                             const Icon(Icons.thermostat_rounded,
                                 size: 16, color: GlassConstants.neonCyan),
                             const SizedBox(width: 8),
-                            Text('TEMPERATURE', style: theme.textTheme.labelSmall),
+                            Text('Temperature', style: theme.textTheme.labelMedium),
                           ],
                         ),
                         const SizedBox(height: 8),
@@ -136,7 +116,6 @@ class SafetyMonitorScreen extends ConsumerWidget {
                               : 'N/A',
                           duration: Motion.chart,
                           style: TextStyle(
-                            fontFamily: 'JetBrainsMono',
                             fontSize: 32,
                             fontWeight: FontWeight.w700,
                             color: (safety.currentTemp ?? 0) >
@@ -163,11 +142,8 @@ class SafetyMonitorScreen extends ConsumerWidget {
                         ],
                       ],
                     ),
-                  ),
                 ),
-                const SizedBox(width: 20),
-                Expanded(
-                  child: GlassCard(
+                GlassCard(
                     padding: const EdgeInsets.all(20),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -177,7 +153,7 @@ class SafetyMonitorScreen extends ConsumerWidget {
                             const Icon(Icons.battery_full_rounded,
                                 size: 16, color: GlassConstants.neonGreen),
                             const SizedBox(width: 8),
-                            Text('BATTERY', style: theme.textTheme.labelSmall),
+                            Text('Battery', style: theme.textTheme.labelMedium),
                           ],
                         ),
                         const SizedBox(height: 8),
@@ -187,7 +163,6 @@ class SafetyMonitorScreen extends ConsumerWidget {
                               : 'N/A',
                           duration: Motion.chart,
                           style: TextStyle(
-                            fontFamily: 'JetBrainsMono',
                             fontSize: 32,
                             fontWeight: FontWeight.w700,
                             color: (safety.currentBattery ?? 100) <
@@ -212,7 +187,7 @@ class SafetyMonitorScreen extends ConsumerWidget {
                                     size: 14,
                                     color: safety.isPluggedIn!
                                         ? GlassConstants.neonGreen
-                                        : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
+                                        : (isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted),
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
@@ -222,7 +197,7 @@ class SafetyMonitorScreen extends ConsumerWidget {
                                     style: theme.textTheme.bodyMedium?.copyWith(
                                       color: safety.isPluggedIn!
                                           ? GlassConstants.neonGreen
-                                          : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
+                                          : (isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted),
                                     ),
                                   ),
                                 ],
@@ -242,11 +217,9 @@ class SafetyMonitorScreen extends ConsumerWidget {
                         ],
                       ],
                     ),
-                  ),
                 ),
               ],
             ),
-            const SizedBox(height: 24),
 
             // ── Threshold Settings ────────────────────────────
             settings.when(
@@ -261,10 +234,7 @@ class SafetyMonitorScreen extends ConsumerWidget {
                     ref.read(safetySettingsProvider.notifier).resetToDefaults(),
               ),
             ),
-          ],
-        ),
-      ),
-      ),
+      ],
     );
   }
 }
@@ -330,8 +300,8 @@ class _ThresholdSettingsCardState extends State<_ThresholdSettingsCard> {
                     size: 16, color: GlassConstants.neonCyan),
               ),
               const SizedBox(width: 12),
-              Text('SAFETY THRESHOLDS',
-                  style: theme.textTheme.labelSmall),
+              Text('Safety thresholds',
+                  style: theme.textTheme.labelMedium),
               const Spacer(),
               TextButton.icon(
                 onPressed: () {
@@ -341,9 +311,9 @@ class _ThresholdSettingsCardState extends State<_ThresholdSettingsCard> {
                 icon: const Icon(Icons.restart_alt_rounded, size: 14),
                 label: const Text('RESET TO DEFAULT',
                     style: TextStyle(
-                        fontFamily: 'JetBrainsMono', fontSize: 10)),
+                        fontSize: 10)),
                 style: TextButton.styleFrom(
-                    foregroundColor: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
+                    foregroundColor: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted),
               ),
             ],
           ),
@@ -376,7 +346,6 @@ class _ThresholdSettingsCardState extends State<_ThresholdSettingsCard> {
                           child: Text(
                             '${_tempValue.round()} °C',
                             style: TextStyle(
-                              fontFamily: 'JetBrainsMono',
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
                               color: _sliderColor,
@@ -391,7 +360,7 @@ class _ThresholdSettingsCardState extends State<_ThresholdSettingsCard> {
                         activeTrackColor: _sliderColor,
                         thumbColor: _sliderColor,
                         overlayColor: _sliderColor.withValues(alpha: 0.15),
-                        inactiveTrackColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+                        inactiveTrackColor: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
                         trackHeight: 4,
                       ),
                       child: Slider(
@@ -408,17 +377,14 @@ class _ThresholdSettingsCardState extends State<_ThresholdSettingsCard> {
                       children: [
                         Text('30°C',
                             style: const TextStyle(
-                                fontFamily: 'JetBrainsMono',
                                 fontSize: 9,
                                 color: GlassConstants.neonGreen)),
                         Text('SAFE: ≤ 45°C  |  WARN: 45–60°C  |  HOT: > 60°C',
                             style: TextStyle(
-                                fontFamily: 'JetBrainsMono',
                                 fontSize: 9,
-                                color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted)),
+                                color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted)),
                         Text('80°C',
                             style: const TextStyle(
-                                fontFamily: 'JetBrainsMono',
                                 fontSize: 9,
                                 color: GlassConstants.neonRed)),
                       ],
@@ -433,9 +399,9 @@ class _ThresholdSettingsCardState extends State<_ThresholdSettingsCard> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF12151A) : GlassConstants.violetFill,
+              color: isDark ? const Color(0xFF0D0D0D) : GlassConstants.violetFill,
               borderRadius: GlassConstants.smallRadius,
-              border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderPrimary),
+              border: Border.all(color: isDark ? const Color(0xFF222222) : GlassConstants.borderPrimary),
             ),
             child: const Row(
               children: [
@@ -446,7 +412,6 @@ class _ThresholdSettingsCardState extends State<_ThresholdSettingsCard> {
                   child: Text(
                     'When CPU temperature exceeds the threshold, AI pre-loading is paused to protect your hardware. Default is 40°C.',
                     style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
                         fontSize: 10,
                         color: GlassConstants.neonViolet),
                   ),
@@ -486,7 +451,7 @@ class _ThresholdBar extends StatelessWidget {
               builder: (_, c, __) => LinearProgressIndicator(
                 value: v,
                 minHeight: 4,
-                backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+                backgroundColor: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
                 valueColor: AlwaysStoppedAnimation<Color>(c ?? color),
               ),
             ),
@@ -497,7 +462,7 @@ class _ThresholdBar extends StatelessWidget {
           child: Container(
             width: 2, height: 12,
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFFE6E8EB) : const Color(0xFF1B1F24),
+              color: isDark ? const Color(0xFFF2F2F2) : const Color(0xFF1B1F24),
               borderRadius: BorderRadius.circular(1),
             ),
           ),

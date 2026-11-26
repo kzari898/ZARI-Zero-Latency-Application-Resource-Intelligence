@@ -51,8 +51,8 @@ class _EnginePipelineFlowState extends State<EnginePipelineFlow> with SingleTick
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final line = dark ? const Color(0xFF262B33) : const Color(0xFFDDE1E7);
-    final muted = dark ? const Color(0xFF8A929E) : const Color(0xFF5F6672);
+    final line = dark ? const Color(0xFF222222) : const Color(0xFFDDE1E7);
+    final muted = dark ? const Color(0xFF9C9C9C) : const Color(0xFF5F6672);
     final n = widget.stages.length - 1;
 
     // Its own layer: a pulse frame repaints this row only, not the card around it.
@@ -136,7 +136,7 @@ class _Node extends StatelessWidget {
                   key: ValueKey(stage.detail),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: c, fontWeight: FontWeight.w600),
+                  style: TextStyle(fontSize: 10, color: c, fontWeight: FontWeight.w600),
                 ),
               ),
             ]),

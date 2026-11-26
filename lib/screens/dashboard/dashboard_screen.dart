@@ -23,11 +23,13 @@ import '../../services/game_mode_service.dart';
 import '../../screens/inference/feature_inference_screen.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/metric_tile.dart';
-import '../../widgets/status_indicator.dart';
 import '../../widgets/app_list_card.dart';
 import '../../widgets/accuracy_chart_card.dart';
 import '../../widgets/engine_pipeline_flow.dart';
+import '../../widgets/page_layout.dart';
 import '../../core/motion/motion.dart';
+import '../../widgets/app_icon.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -36,9 +38,6 @@ class DashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
-  /// First open per session: sections arrive one after another (60 ms apart); revisits rest.
-  static Widget _enter(int i, Widget child) => Entrance(id: 'dashboard', index: i, child: child);
-
   @override
   Widget build(BuildContext context) {
     final monitor = ref.watch(systemMonitorProvider);
@@ -48,159 +47,121 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final history = ref.watch(inferenceHistoryProvider);
 
     return ConnectivityGuard(
-      child: CustomScrollView(
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(32, 32, 32, 0),
-              sliver: SliverToBoxAdapter(child: _enter(0, _Header())),
+      child: PageScaffold(
+        id: 'dashboard',
+        header: _header(context, ref),
+        sections: [
+          // ── Bento: the prediction leads, RAM and warmed apps beside it ──
+          SplitRow(
+            flex: const [7, 5],
+            breakpoint: 1040,
+            children: [
+              const _UpNextHero(),
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                _RamGaugeCard(monitor: monitor),
+                const SizedBox(height: kSectionGap),
+                const _WarmAppsCard(),
+              ]),
+            ],
+          ),
+          _MetricsRow(monitor: monitor, prefs: prefs.value),
+          SplitRow(
+            flex: const [7, 5],
+            breakpoint: 1040,
+            children: const [_SparklineCard(), _ActivityFeed()],
+          ),
+          // ── Pinned & Blocked apps ─────────────────────────
+          prefs.when(
+            loading: () => const SizedBox.shrink(),
+            error:   (_, __) => const SizedBox.shrink(),
+            data: (p) => SplitRow(
+              breakpoint: 860,
+              children: [
+                AppListCard(
+                  title: 'PINNED APPS',
+                  subtitle: 'Always pre-loaded into RAM',
+                  icon: Icons.push_pin_rounded,
+                  color: GlassConstants.neonGreen,
+                  apps: p.pinnedApps,
+                  excludedApps: p.blacklistedApps,
+                  onAdd:    (a) => ref.read(appPrefsProvider.notifier).addPinned(a),
+                  onRemove: (a) => ref.read(appPrefsProvider.notifier).removePinned(a),
+                ),
+                AppListCard(
+                  title: 'BLOCKED APPS',
+                  subtitle: 'Never pre-loaded (ignored by AI)',
+                  icon: Icons.block_rounded,
+                  color: GlassConstants.neonRed,
+                  apps: p.blacklistedApps,
+                  excludedApps: p.pinnedApps,
+                  onAdd:    (a) => ref.read(appPrefsProvider.notifier).addBlacklisted(a),
+                  onRemove: (a) => ref.read(appPrefsProvider.notifier).removeBlacklisted(a),
+                ),
+              ],
             ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(32, 24, 32, 0),
-              sliver: SliverToBoxAdapter(
-                child: _enter(1, _MetricsRow(
-                  monitor: monitor,
-                  prefs: prefs.value,
-                )),
-              ),
-            ),
-            // ── Background engine status ─────────────────────
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(32, 20, 32, 0),
-              sliver: SliverToBoxAdapter(child: _enter(2, const _EnginePipelineCard())),
-            ),
-            // ── Gauge + prediction + activity ────────────────
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(32, 20, 32, 0),
-              sliver: SliverToBoxAdapter(
-                child: _enter(3, SizedBox(
-                  height: 600,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: 5,
-                        child: Column(children: [
-                          Expanded(child: _RamGaugeCard(monitor: monitor)),
-                          const SizedBox(height: 16),
-                          const _SparklineCard(),
-                        ]),
-                      ),
-                      const SizedBox(width: 20),
-                      Expanded(
-                        flex: 4,
-                        child: Column(children: [
-                          _LiveInferenceBadge(
-                              onTap: () => context.go(AppRoutes.inference)),
-                          const SizedBox(height: 16),
-                          const Expanded(child: _ActivityFeed()),
-                        ]),
-                      ),
-                    ],
-                  ),
-                )),
-              ),
-            ),
-            // ── Pinned & Blacklisted apps ─────────────────────
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(32, 20, 32, 0),
-              sliver: SliverToBoxAdapter(
-                child: _enter(4, prefs.when(
-                  loading: () => const SizedBox.shrink(),
-                  error:   (_, __) => const SizedBox.shrink(),
-                  data: (p) => Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: AppListCard(
-                        title: 'PINNED APPS',
-                        subtitle: 'Always pre-loaded into RAM',
-                        icon: Icons.push_pin_rounded,
-                        color: GlassConstants.neonGreen,
-                        apps: p.pinnedApps,
-                        excludedApps: p.blacklistedApps,
-                        onAdd:    (a) => ref.read(appPrefsProvider.notifier).addPinned(a),
-                        onRemove: (a) => ref.read(appPrefsProvider.notifier).removePinned(a),
-                      )),
-                      const SizedBox(width: 20),
-                      Expanded(child: AppListCard(
-                        title: 'BLOCKED APPS',
-                        subtitle: 'Never pre-loaded (ignored by AI)',
-                        icon: Icons.block_rounded,
-                        color: GlassConstants.neonRed,
-                        apps: p.blacklistedApps,
-                        excludedApps: p.pinnedApps,
-                        onAdd:    (a) => ref.read(appPrefsProvider.notifier).addBlacklisted(a),
-                        onRemove: (a) => ref.read(appPrefsProvider.notifier).removeBlacklisted(a),
-                      )),
-                    ],
-                  ),
-                )),
-              ),
-            ),
-            // ── Accuracy chart ────────────────────────────────
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(32, 20, 32, 32),
-              sliver: SliverToBoxAdapter(
-                child: _enter(5, history.when(
-                  loading: () => const Skeleton(height: 220, radius: 16),
-                  error:   (_, __) => const SizedBox.shrink(),
-                  data: (records) {
-                    String norm(String s) {
-                      var n = s.trim().toLowerCase();
-                      if (n.endsWith('.exe')) n = n.substring(0, n.length - 4);
-                      return n.trim();
-                    }
-                    final blocked = (prefs.value?.blacklistedApps ?? [])
-                        .map(norm)
-                        .toSet();
-                    return AccuracyChartCard(
-                      records: records
-                          .where((r) => !blocked.contains(norm(r.predictedApp)))
-                          .toList(),
-                    );
-                  },
-                )),
-              ),
-            ),
-          ],
-        ),
+          ),
+          // ── Accuracy chart ────────────────────────────────
+          history.when(
+            loading: () => const Skeleton(height: 220, radius: 16),
+            error:   (_, __) => const SizedBox.shrink(),
+            data: (records) {
+              String norm(String s) {
+                var n = s.trim().toLowerCase();
+                if (n.endsWith('.exe')) n = n.substring(0, n.length - 4);
+                return n.trim();
+              }
+              final blocked = (prefs.value?.blacklistedApps ?? [])
+                  .map(norm)
+                  .toSet();
+              return AccuracyChartCard(
+                records: records
+                    .where((r) => !blocked.contains(norm(r.predictedApp)))
+                    .toList(),
+              );
+            },
+          ),
+        ],
+      ),
     );
   }
-}
 
-// ── Header ────────────────────────────────────────────────────
-class _Header extends ConsumerWidget {
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
+  PageHeader _header(BuildContext context, WidgetRef ref) {
     final isGreenMode = ref.watch(greenModeProvider);
     final now  = DateTime.now();
     final greeting = now.hour < 12 ? 'Good morning'
         : now.hour < 17 ? 'Good afternoon' : 'Good evening';
     final time = '${now.hour.toString().padLeft(2,'0')}:${now.minute.toString().padLeft(2,'0')}';
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('$greeting · $time', style: theme.textTheme.bodyMedium),
-            const SizedBox(height: 4),
-            Text('Dashboard', style: theme.textTheme.headlineLarge),
-            const SizedBox(height: 4),
-            Text('Live memory, predictions and preloading on this PC',
-                style: theme.textTheme.bodyMedium),
-          ],
-        ),
-        const Spacer(),
-        const _GameModePill(),
-        const SizedBox(width: 10),
+    return PageHeader(
+      eyebrow: '$greeting · $time',
+      title: 'Dashboard',
+      subtitle: dashboardSummary(
+        ref.watch(engineStatusProvider).value,
+        ref.watch(systemMonitorProvider).ramMetrics?.usagePercent,
+      ),
+      actions: [
+        if (ref.watch(gameModeProvider).isGamingActive) const _GameModePill(),
         _EcoModePill(isGreenMode: isGreenMode),
-        const SizedBox(width: 10),
-        const _EnginePill(),
       ],
     );
   }
+}
+
+/// One plain sentence on what ZARI is doing right now, read before any card.
+String dashboardSummary(EngineStatus? st, double? ramPct) {
+  final parts = <String>[];
+  if (st == null || !st.isLive) {
+    parts.add('The background engine is not running, so nothing is being preloaded');
+  } else if (!st.safetyOk) {
+    parts.add('Preloading is paused for safety${st.safetyReason == null ? '' : ' (${st.safetyReason})'}');
+  } else if (st.predictedApp != null) {
+    parts.add('Next likely app: ${appTitle(st.predictedApp!)} (${(100 * (st.confidence ?? 0)).toStringAsFixed(0)}%)');
+    final warm = st.preloads.where((p) => p.state == 'warm' || p.state == 'warmed').length;
+    if (st.preloads.isNotEmpty) parts.add('$warm of ${st.preloads.length} preloads ready');
+  } else {
+    parts.add('Watching your activity; no confident prediction yet');
+  }
+  if (ramPct != null) parts.add('RAM ${ramPct.toStringAsFixed(0)}% used');
+  return parts.join(' · ');
 }
 
 /// One status-pill look for the header: tinted fill, thin border, no glow.
@@ -208,52 +169,31 @@ class _Pill extends StatelessWidget {
   final Color color;
   final IconData? icon;
   final String? label;
-  final Widget? child;
-  const _Pill({required this.color, this.icon, this.label, this.child});
+  const _Pill({required this.color, this.icon, this.label});
 
   @override
   Widget build(BuildContext context) {
     return AnimatedContainer(
       duration: Motion.of(context, Motion.panel),
       curve: Motion.ease,
-      constraints: const BoxConstraints(minHeight: 40),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      constraints: const BoxConstraints(minHeight: 36),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
       decoration: BoxDecoration(
-        color: Color.alphaBlend(color.withValues(alpha: 0.10), Theme.of(context).colorScheme.surface),
+        color: Theme.of(context).colorScheme.surface,
         borderRadius: GlassConstants.pillRadius,
-        border: Border.all(color: color.withValues(alpha: 0.45)),
+        border: Border.all(color: Theme.of(context).colorScheme.outline),
+        boxShadow: GlassConstants.cardShadow,
       ),
-      child: child ?? Row(
+      child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[Icon(icon, color: color, size: 16), const SizedBox(width: 8)],
+          if (icon != null) ...[Icon(icon, color: color, size: 15), const SizedBox(width: 7)],
           Text(label ?? '', style: TextStyle(
-            fontFamily: 'JetBrainsMono', fontSize: 11,
-            fontWeight: FontWeight.w600, color: color, letterSpacing: 0.6,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurface,
           )),
         ],
       ),
-    );
-  }
-}
-
-/// The background engine's real state (it was a fixed "ZARI ACTIVE" label).
-class _EnginePill extends ConsumerWidget {
-  const _EnginePill();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final st = ref.watch(engineStatusProvider).value;
-    final (status, label, color) = st == null || !st.isLive
-        ? (SystemStatus.blocked, 'ENGINE STOPPED', GlassConstants.neonRed)
-        : !st.safetyOk
-            ? (SystemStatus.warning, 'SAFETY PAUSE', GlassConstants.neonAmber)
-            : (SystemStatus.running, 'ENGINE LIVE', GlassConstants.neonGreen);
-    return Tooltip(
-      message: st == null ? 'The background engine has not written a status yet'
-          : !st.isLive ? 'No engine update for over a minute'
-          : st.safetyReason ?? st.blocked ?? 'Predicting and preloading every ${st.pollSeconds.toStringAsFixed(0)} s',
-      child: _Pill(color: color, child: StatusIndicator(status: status, label: label)),
     );
   }
 }
@@ -289,7 +229,7 @@ class _EcoModePill extends StatelessWidget {
         child: _Pill(
           color: isGreenMode ? GlassConstants.neonGreen : GlassConstants.neonAmber,
           icon: isGreenMode ? Icons.eco_rounded : Icons.bolt_rounded,
-          label: isGreenMode ? 'ECO ACTIVE' : 'STANDARD',
+          label: isGreenMode ? 'Eco mode' : 'Standard mode',
         ),
       ),
     );
@@ -304,73 +244,50 @@ class _MetricsRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final ram = monitor.ramMetrics;
     final modelInfo = prefs?.modelInfo;
     final slots = prefs?.maxPreloadApps ?? 3;
     final hit = ref.watch(liveHitRateProvider).value;
 
-    // IntrinsicHeight + stretch: every tile matches the tallest one.
-    return IntrinsicHeight(child: Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    // As many columns as fit, balanced across rows; tiles in a row share a height.
+    return AutoGrid(
+      minTileWidth: 190,
       children: [
-        Expanded(child: MetricTile(
-          label: 'RAM Used', icon: Icons.memory_rounded,
-          value: ram != null ? ram.usedGb.toStringAsFixed(1) : '--', unit: 'GB',
-          valueColor: _ramColor(ram?.usagePercent ?? 0),
-          isHighlighted: (ram?.usagePercent ?? 0) > 80,
-        )),
-        const SizedBox(width: 12),
-        Expanded(child: MetricTile(
-          label: 'RAM Free', icon: Icons.check_circle_outline_rounded,
-          value: ram != null ? ram.freeGb.toStringAsFixed(1) : '--', unit: 'GB',
-        )),
-        const SizedBox(width: 12),
-        Expanded(child: MetricTile(
+        MetricTile(
           // Estimated from a per-preload constant; not a measured launch time.
-          label: 'Time Saved (est.)', icon: Icons.bolt_rounded,
+          label: 'Time saved', icon: Icons.bolt_rounded,
           value: prefs?.timeSavedLabel ?? '0.0s', unit: '',
-          subtitle: '${prefs?.preloadCount ?? 0} preloads',
-        )),
-        const SizedBox(width: 12),
-        Expanded(child: MetricTile(
+          subtitle: 'estimated · ${prefs?.preloadCount ?? 0} preloads',
+        ),
+        MetricTile(
           // Measured: apps you launched that ZARI had predicted / preloaded (backend-scored).
-          label: 'Hit Rate (7d)', icon: Icons.track_changes_rounded,
+          label: 'Hit rate · 7d', icon: Icons.track_changes_rounded,
           value: hit?.label ?? '--', unit: '',
           subtitle: hit == null || hit.scored == 0
               ? 'no app launches scored yet'
               : '${hit.hits}/${hit.scored} launches were ready',
-        )),
-        const SizedBox(width: 12),
-        Expanded(child: MetricTile(
+        ),
+        MetricTile(
           // Held-out, newest data: next app among the user's own number of preloads (training_status.json).
-          label: 'Preload Accuracy', icon: Icons.psychology_rounded,
+          label: 'Accuracy', icon: Icons.psychology_rounded,
           value: modelInfo?.preloadAccuracyLabel(slots) ?? '--', unit: '',
           subtitle: [
             slots == 1 ? '1 app preloaded' : 'next app in your $slots preloads',
             if (modelInfo?.heldOutSummary(slots).isNotEmpty ?? false) modelInfo!.heldOutSummary(slots),
           ].join(' · '),
-        )),
-        const SizedBox(width: 12),
-        Expanded(child: MetricTile(
+        ),
+        MetricTile(
           label: 'Processes', icon: Icons.apps_rounded,
           value: monitor.processes.length.toString(), unit: '',
-        )),
-        const SizedBox(width: 12),
-        Expanded(child: MetricTile(
+        ),
+        MetricTile(
           label: 'Zombies', icon: Icons.bug_report_rounded,
           value: monitor.zombieProcesses.length.toString(), unit: '',
           valueColor: monitor.zombieProcesses.isNotEmpty
               ? GlassConstants.neonRed : GlassConstants.neonGreen,
           isHighlighted: monitor.zombieProcesses.isNotEmpty,
-        )),
+        ),
       ],
-    ));
-  }
-
-  Color _ramColor(double pct) {
-    if (pct > 85) return GlassConstants.neonRed;
-    if (pct > 65) return GlassConstants.neonAmber;
-    return GlassConstants.neonViolet;
+    );
   }
 }
 
@@ -396,68 +313,54 @@ class _RamGaugeCard extends StatelessWidget {
       builder: (context, c, _) {
     final gaugeColor = c ?? target;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+      padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF12151A) : Colors.white,
+        color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
         borderRadius: GlassConstants.largeRadius,
-        border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
+        border: Border.all(color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak),
         boxShadow: GlassConstants.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Text('Memory', style: theme.textTheme.labelMedium),
+          const SizedBox(height: 14),
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(
-                  color: gaugeColor.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Icon(Icons.memory_rounded, color: gaugeColor, size: 16),
+              CircularPercentIndicator(
+                radius: 54,
+                lineWidth: 10,
+                percent: (pct / 100).clamp(0.0, 1.0),
+                center: AnimatedNumber('${pct.toStringAsFixed(0)}%',
+                    duration: Motion.chart,
+                    style: theme.textTheme.headlineMedium?.copyWith(color: gaugeColor)),
+                progressColor: gaugeColor,
+                backgroundColor: gaugeColor.withValues(alpha: 0.12),
+                circularStrokeCap: CircularStrokeCap.round,
+                animation: !Motion.reduced(context),
+                animateFromLastPercent: true,
+                animationDuration: Motion.live.inMilliseconds,
+                curve: Motion.ease,
               ),
-              const SizedBox(width: 10),
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('RAM UTILISATION', style: theme.textTheme.labelSmall),
-                Text('Live monitor', style: theme.textTheme.bodyMedium?.copyWith(fontSize: 10)),
-              ]),
+              const SizedBox(width: 22),
+              Expanded(
+                child: ram == null
+                    ? Text('Reading memory…', style: theme.textTheme.bodyMedium)
+                    : Column(children: [
+                        _RamBar(label: 'Used',      value: ram.usedGb,      total: ram.totalGb, color: gaugeColor),
+                        const SizedBox(height: 10),
+                        _RamBar(label: 'Available', value: ram.availableGb, total: ram.totalGb, color: GlassConstants.neonGreen),
+                        const SizedBox(height: 10),
+                        Row(children: [
+                          Text('Total', style: theme.textTheme.bodyMedium),
+                          const Spacer(),
+                          Text('${ram.totalGb.toStringAsFixed(1)} GB',
+                              style: GoogleFonts.dmMono(fontSize: 12, color: theme.colorScheme.onSurfaceVariant)),
+                        ]),
+                      ]),
+              ),
             ],
           ),
-          const SizedBox(height: 14),
-          Center(
-            child: CircularPercentIndicator(
-              radius: 78,
-              lineWidth: 12,
-              percent: (pct / 100).clamp(0.0, 1.0),
-              center: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AnimatedNumber('${pct.toStringAsFixed(1)}%',
-                      duration: Motion.chart,
-                      style: TextStyle(
-                        fontFamily: 'JetBrainsMono', fontSize: 23,
-                        fontWeight: FontWeight.w800, color: gaugeColor,
-                      )),
-                  Text('IN USE', style: theme.textTheme.labelSmall?.copyWith(fontSize: 9)),
-                ],
-              ),
-              progressColor: gaugeColor,
-              backgroundColor: gaugeColor.withValues(alpha: 0.10),
-              circularStrokeCap: CircularStrokeCap.round,
-              animation: !Motion.reduced(context),
-              animateFromLastPercent: true,
-              animationDuration: Motion.live.inMilliseconds,
-              curve: Motion.ease,
-            ),
-          ),
-          const SizedBox(height: 14),
-          if (ram != null) ...[
-            _RamBar(label: 'Used',      value: ram.usedGb,      total: ram.totalGb, color: gaugeColor),
-            const SizedBox(height: 6),
-            _RamBar(label: 'Available', value: ram.availableGb, total: ram.totalGb, color: GlassConstants.neonGreen),
-            const SizedBox(height: 6),
-            _RamBar(label: 'Total',     value: ram.totalGb,     total: ram.totalGb, color: GlassConstants.neonCyan),
-          ],
         ],
       ),
     );
@@ -498,141 +401,8 @@ class _RamBar extends StatelessWidget {
         const SizedBox(width: 10),
         AnimatedNumber('${value.toStringAsFixed(1)} GB',
             duration: Motion.chart,
-            style: TextStyle(fontFamily: 'JetBrainsMono',
-                fontSize: 11, color: color, fontWeight: FontWeight.w700)),
+            style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w700)),
       ],
-    );
-  }
-}
-
-// ── Background engine: pipeline, RAM managed, hit rate (FR7.1, FR2.1) ──
-class _EnginePipelineCard extends ConsumerWidget {
-  const _EnginePipelineCard();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final st = ref.watch(engineStatusProvider).value;
-    final muted = isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted;
-    final mono = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11, color: isDark ? Colors.white70 : Colors.black87);
-
-    Widget stat(String label, String value, Color color) => Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label, style: theme.textTheme.labelSmall?.copyWith(color: muted)),
-            const SizedBox(height: 4),
-            AnimatedNumber(value, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 16, fontWeight: FontWeight.w700, color: color)),
-          ]),
-        );
-
-    final live = st != null && st.isLive;
-    final hit = st?.hitRate;
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF12151A) : Colors.white,
-        borderRadius: GlassConstants.defaultRadius,
-        border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
-        boxShadow: GlassConstants.cardShadow,
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Icon(Icons.memory_rounded, size: 16, color: live ? GlassConstants.neonGreen : GlassConstants.neonRed),
-          const SizedBox(width: 8),
-          Text('BACKGROUND ENGINE', style: theme.textTheme.labelSmall),
-          const SizedBox(width: 8),
-          Text(
-            !live
-                ? (st == null ? 'not running' : 'stopped – last update ${st.updatedAt}')
-                : 'live • every ${st.pollSeconds.toStringAsFixed(0)} s${st.greenMode ? ' (Green Mode)' : ''}'
-                    '${st.engineCpuPercent != null ? ' • ${st.engineCpuPercent!.toStringAsFixed(2)}% CPU' : ''}',
-            style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: live ? GlassConstants.neonGreen : GlassConstants.neonRed),
-          ),
-        ]),
-        if (st != null) ...[
-          const SizedBox(height: 14),
-          EnginePipelineFlow(
-            tick: st.updatedAt,
-            live: live,
-            stages: [
-              PipelineStage(icon: Icons.sensors_rounded, label: 'Context',
-                  detail: st.activeApp ?? 'no app in front', color: GlassConstants.neonCyan),
-              PipelineStage(icon: Icons.psychology_rounded,
-                  label: '${st.model ?? 'Forest'}${st.verifierApp == null ? '' : ' + verifier'}',
-                  detail: st.predictedApp == null
-                      ? 'nothing to predict'
-                      : '${st.predictedApp} ${(100 * (st.confidence ?? 0)).toStringAsFixed(0)}%'
-                        '${st.verifierApp == null ? '' : st.verifierAgreed ? ' ✓' : ' ≠'}',
-                  color: GlassConstants.neonViolet),
-              PipelineStage(icon: Icons.bolt_rounded, label: 'Preload',
-                  detail: st.preloads.isEmpty
-                      ? 'nothing planned'
-                      : '${st.preloads.where((p) => p.state == 'warm' || p.state == 'warmed').length}/${st.preloads.length} warm',
-                  color: GlassConstants.neonAmber),
-              PipelineStage(
-                  icon: st.safetyOk ? Icons.rocket_launch_rounded : Icons.shield_rounded,
-                  label: 'Ready',
-                  detail: !st.safetyOk ? 'paused for safety'
-                      : st.preloads.any((p) => p.state == 'warm' || p.state == 'warmed') ? 'opens fast' : 'waiting',
-                  color: st.safetyOk ? GlassConstants.neonGreen : GlassConstants.neonRed),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(children: [
-            stat('HIT RATE (7 DAYS)', hit == null ? 'measuring…' : '${(hit * 100).toStringAsFixed(1)}%',
-                GlassConstants.neonCyan),
-            stat('SCORED', '${st.hits} / ${st.hits + st.misses}', GlassConstants.neonViolet),
-            stat('RAM MANAGED TODAY', '${st.ramManagedMb.toStringAsFixed(0)} MB', GlassConstants.neonGreen),
-            stat('CPU TEMP', st.cpuTempC == null ? 'n/a' : '${st.cpuTempC!.toStringAsFixed(0)} °C / ${st.tempThresholdC.toStringAsFixed(0)}',
-                st.safetyOk ? GlassConstants.neonAmber : GlassConstants.neonRed),
-          ]),
-          const SizedBox(height: 14),
-          // Pipeline: prediction → preload → launch
-          Text(
-            st.predictedApp == null
-                ? 'Prediction: –'
-                : 'Prediction: ${st.predictedApp} ${(100 * (st.confidence ?? 0)).toStringAsFixed(0)}% '
-                    '(${st.model?.toLowerCase() ?? 'model'}'
-                    '${st.verifierApp == null ? '' : st.verifierAgreed ? ', network agrees' : ', network says ${st.verifierApp}'})',
-            style: mono,
-          ),
-          const SizedBox(height: 6),
-          AnimatedSize(
-            duration: Motion.of(context, Motion.panel),
-            curve: Motion.ease,
-            alignment: Alignment.topLeft,
-            child: st.preloads.isEmpty
-            ? Text('Preload: nothing planned', style: mono)
-            : Wrap(spacing: 8, runSpacing: 6, children: [
-              for (final p in st.preloads)
-                Chip(
-                  visualDensity: VisualDensity.compact,
-                  avatar: Icon(
-                    p.state == 'warmed' || p.state == 'warm' ? Icons.check_circle_rounded
-                        : p.state == 'blocked' ? Icons.block_rounded : Icons.hourglass_top_rounded,
-                    size: 14,
-                    color: p.state == 'warmed' || p.state == 'warm' ? GlassConstants.neonGreen
-                        : p.state == 'blocked' ? GlassConstants.neonRed : GlassConstants.neonAmber,
-                  ),
-                  label: Text('${p.app} • ${p.source} • ${p.state}', style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10)),
-                ),
-            ]),
-          ),
-          if (st.blocked != null) ...[
-            const SizedBox(height: 6),
-            Text('⚠ ${st.blocked}', style: mono.copyWith(color: GlassConstants.neonAmber)),
-          ],
-          const SizedBox(height: 6),
-          Text(
-            'Model: ${st.primaryModel} primary'
-            '${st.locationStatus != null ? ' • location ${st.locationStatus}' : ''}'
-            '${st.audioDevice != null ? ' • audio ${st.audioDevice}${st.headphones ? ' (headphones)' : ''}' : ''}'
-            '${st.game != null ? ' • game ${st.game}' : ''}'
-            '${st.unavailableApps.isNotEmpty ? ' • not installed: ${st.unavailableApps.join(', ')}' : ''}',
-            style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: muted),
-          ),
-        ],
-      ]),
     );
   }
 }
@@ -646,8 +416,8 @@ class _SparklineCard extends ConsumerWidget {
     final history = ref.watch(ramHistoryProvider);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final muted = isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted;
-    final mono = TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: muted);
+    final muted = isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted;
+    final mono = TextStyle(fontSize: 10, color: muted);
 
     if (history.length < 2) {
       return SizedBox(
@@ -682,9 +452,9 @@ class _SparklineCard extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF12151A) : Colors.white,
+        color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
         borderRadius: GlassConstants.defaultRadius,
-        border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
+        border: Border.all(color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak),
         boxShadow: GlassConstants.cardShadow,
       ),
       child: Column(
@@ -694,7 +464,7 @@ class _SparklineCard extends ConsumerWidget {
             children: [
               const Icon(Icons.show_chart_rounded, size: 16, color: GlassConstants.neonCyan),
               const SizedBox(width: 8),
-              Text('RAM USAGE – LAST ${RamHistoryNotifier.window.inMinutes} MIN', style: theme.textTheme.labelSmall),
+              Text('RAM usage · last ${RamHistoryNotifier.window.inMinutes} min', style: theme.textTheme.labelMedium),
               const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -705,7 +475,7 @@ class _SparklineCard extends ConsumerWidget {
                 child: Text(
                   '${current.toStringAsFixed(1)}%$memText',
                   style: const TextStyle(
-                      fontFamily: 'JetBrainsMono', fontSize: 10, fontWeight: FontWeight.w700, color: GlassConstants.neonCyan),
+                      fontSize: 10, fontWeight: FontWeight.w700, color: GlassConstants.neonCyan),
                 ),
               ),
               const Spacer(),
@@ -733,13 +503,13 @@ class _SparklineCard extends ConsumerWidget {
                   verticalInterval: 60,
                   horizontalInterval: (range.max - range.min) / 4,
                   getDrawingHorizontalLine: (_) => FlLine(
-                    color: isDark ? const Color(0xFF262B33).withValues(alpha: 0.6) : GlassConstants.borderWeak,
+                    color: isDark ? const Color(0xFF222222).withValues(alpha: 0.6) : GlassConstants.borderWeak,
                     strokeWidth: 1,
                     dashArray: [4, 4],
                   ),
                   getDrawingVerticalLine: (_) => FlLine(
                     color: isDark
-                        ? const Color(0xFF262B33).withValues(alpha: 0.35)
+                        ? const Color(0xFF222222).withValues(alpha: 0.35)
                         : GlassConstants.borderWeak.withValues(alpha: 0.5),
                     strokeWidth: 1,
                   ),
@@ -787,7 +557,7 @@ class _SparklineCard extends ConsumerWidget {
                       for (final it in items)
                         LineTooltipItem(
                           '${it.y.toStringAsFixed(1)}%  (${(-it.x).round()} s ago)',
-                          const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: Colors.white),
+                          const TextStyle(fontSize: 10, color: Colors.white),
                         ),
                     ],
                   ),
@@ -843,129 +613,275 @@ class _SparklineCard extends ConsumerWidget {
   }
 }
 
-// ── Live Inference badge card (from predictionProvider) ──────
-class _LiveInferenceBadge extends ConsumerWidget {
-  final VoidCallback onTap;
-  const _LiveInferenceBadge({required this.onTap});
+// ── Up next (hero) ────────────────────────────────────────────
+/// The dashboard's lead card: the app ZARI expects next, shown with its real
+/// icon, how sure the model is, the runners-up, and the live pipeline.
+class _UpNextHero extends ConsumerWidget {
+  const _UpNextHero();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme      = Theme.of(context);
-    final predState  = ref.watch(predictionProvider);
-    final prediction = predState.prediction;
-    final appName    = prediction?.predictedAppName ?? '---';
-    final confidence = prediction?.confidenceScore  ?? 0.0;
-    final shouldPreload = prediction?.shouldPreload  ?? false;
-    final accentColor   = shouldPreload ? GlassConstants.neonGreen : GlassConstants.neonViolet;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final st = ref.watch(engineStatusProvider).value;
+    final live = st != null && st.isLive;
+    final fallback = ref.watch(predictionProvider).prediction;
+    final app = live ? st.predictedApp : fallback?.predictedAppName;
+    final p = live ? st.confidence ?? 0 : fallback?.confidenceScore ?? 0;
+    bool isWarm(String a) =>
+        live && st.preloads.any((x) => x.app == a && (x.state == 'warm' || x.state == 'warmed'));
+    final warm = app != null && isWarm(app);
+    final others = live ? st.top.where((t) => t.$1 != app).take(3).toList() : const <(String, double)>[];
+
+    final (statusText, statusColor) = !live
+        ? ('Engine stopped', GlassConstants.neonRed)
+        : !st.safetyOk
+            ? ('Paused for safety', GlassConstants.neonAmber)
+            : warm
+                ? ('Warm in RAM', GlassConstants.neonGreen)
+                : ('Predicted', scheme.primary);
 
     return GlassCard(
-      onTap: onTap,
-      padding: const EdgeInsets.all(22),
+      onTap: () => context.go(AppRoutes.inference),
+      padding: EdgeInsets.zero,
       borderRadius: GlassConstants.largeRadius,
-      borderColor: shouldPreload ? accentColor.withValues(alpha: 0.5) : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: 0.12),
-                    borderRadius: GlassConstants.smallRadius,
-                  ),
-                  child: Icon(Icons.psychology_rounded, color: accentColor, size: 18),
-                ),
-                const SizedBox(width: 10),
-                Text('ML PREDICTION', style: theme.textTheme.labelSmall),
-              ]),
-              AnimatedSwitcher(
-                duration: Motion.of(context, Motion.slide),
-                switchInCurve: Motion.enterCurve,
-                transitionBuilder: (c, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: c)),
-                child: shouldPreload ? const _PreloadBadge() : const SizedBox.shrink(),
-              ),
-            ],
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
+        decoration: BoxDecoration(
+          borderRadius: GlassConstants.largeRadius,
+          gradient: RadialGradient(
+            center: const Alignment(-1.1, -1.3),
+            radius: 1.6,
+            colors: [scheme.primary.withValues(alpha: isDark ? 0.16 : 0.10), scheme.primary.withValues(alpha: 0)],
           ),
-          const SizedBox(height: 16),
-          // A new prediction rolls in from below; the old one rises out.
-          ClipRect(
-            child: AnimatedSwitcher(
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Text('Up next', style: theme.textTheme.labelMedium),
+              const Spacer(),
+              _StatusDot(text: statusText, color: statusColor),
+            ]),
+            const SizedBox(height: 18),
+            AnimatedSwitcher(
               duration: Motion.of(context, Motion.enter),
               switchInCurve: Motion.enterCurve,
-              switchOutCurve: Motion.ease,
               transitionBuilder: (c, a) => FadeTransition(
                 opacity: a,
-                child: SlideTransition(
-                  position: Tween(begin: const Offset(0, 0.6), end: Offset.zero).animate(a),
-                  child: c,
-                ),
+                child: SlideTransition(position: Tween(begin: const Offset(0, 0.15), end: Offset.zero).animate(a), child: c),
               ),
-              layoutBuilder: (cur, prev) =>
-                  Stack(alignment: Alignment.centerLeft, children: [...prev, if (cur != null) cur]),
-              child: Text(appName, key: ValueKey(appName), style: theme.textTheme.headlineMedium),
+              child: Row(
+                key: ValueKey(app),
+                children: [
+                  if (app != null)
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: scheme.onSurface.withValues(alpha: isDark ? 0.06 : 0.04),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: scheme.outline),
+                      ),
+                      child: AppIcon(app, size: 56),
+                    )
+                  else
+                    const EmptyMark(Icons.hourglass_empty_rounded),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(app == null ? 'Learning your routine' : appTitle(app),
+                            maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.displayMedium?.copyWith(fontSize: 40)),
+                        const SizedBox(height: 4),
+                        Text(
+                          app == null
+                              ? 'No confident guess yet. ZARI predicts every few seconds.'
+                              : live
+                                  ? '${st.model ?? 'Forest'} model'
+                                    '${st.verifierApp == null ? '' : st.verifierAgreed ? ', network agrees' : ', network says ${appTitle(st.verifierApp!)}'}'
+                                  : 'In-app model (engine not running)',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (app != null)
+                    AnimatedNumber('${(p * 100).toStringAsFixed(0)}%',
+                        duration: Motion.chart,
+                        style: theme.textTheme.displayMedium?.copyWith(fontSize: 44, color: scheme.primary)),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text('Predicted next application to launch',
-              style: theme.textTheme.bodyMedium),
-          const SizedBox(height: 12),
-          Row(children: [
-            AnimatedNumber('${(confidence * 100).toStringAsFixed(1)}%',
-                duration: Motion.chart,
-                style: TextStyle(fontFamily: 'JetBrainsMono',
-                    fontSize: 14, fontWeight: FontWeight.w700, color: accentColor)),
-            const SizedBox(width: 8),
-            Expanded(child: ClipRRect(
-              borderRadius: GlassConstants.pillRadius,
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0, end: confidence),
-                duration: Motion.of(context, Motion.chart),
-                curve: Motion.enterCurve,
-                builder: (_, v, __) => LinearProgressIndicator(
-                  value: v, minHeight: 6,
-                  backgroundColor: accentColor.withValues(alpha: 0.12),
-                  valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+            if (app != null) ...[
+              const SizedBox(height: 16),
+              ClipRRect(
+                borderRadius: GlassConstants.pillRadius,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: p),
+                  duration: Motion.of(context, Motion.chart),
+                  curve: Motion.ease,
+                  builder: (_, v, __) => LinearProgressIndicator(
+                    value: v, minHeight: 8,
+                    backgroundColor: scheme.onSurface.withValues(alpha: 0.08),
+                  ),
                 ),
               ),
-            )),
-          ]),
-          const SizedBox(height: 12),
-          Row(children: [
-            Text('Open full inference',
-                style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary)),
-            const SizedBox(width: 4),
-            Icon(Icons.arrow_forward_rounded, size: 14, color: theme.colorScheme.primary),
-          ]),
-        ],
+            ],
+            if (others.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              Text('Also likely', style: theme.textTheme.labelMedium),
+              const SizedBox(height: 10),
+              Wrap(spacing: 10, runSpacing: 10, children: [
+                for (final o in others)
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
+                    decoration: BoxDecoration(
+                      color: scheme.surface,
+                      borderRadius: GlassConstants.pillRadius,
+                      border: Border.all(color: scheme.outline),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      AppIcon(o.$1, size: 22),
+                      const SizedBox(width: 8),
+                      Text(appTitle(o.$1), style: theme.textTheme.titleSmall),
+                      const SizedBox(width: 8),
+                      Text('${(o.$2 * 100).toStringAsFixed(0)}%',
+                          style: GoogleFonts.dmMono(fontSize: 12, color: scheme.onSurfaceVariant)),
+                      if (isWarm(o.$1)) ...[
+                        const SizedBox(width: 6),
+                        const Icon(Icons.bolt_rounded, size: 14, color: GlassConstants.neonGreen),
+                      ],
+                    ]),
+                  ),
+              ]),
+            ],
+            if (st != null) ...[
+              const SizedBox(height: 22),
+              // The pipeline: one pulse per engine update travels context → model → preload → ready.
+              EnginePipelineFlow(
+                tick: st.updatedAt,
+                live: live,
+                stages: [
+                  PipelineStage(icon: Icons.sensors_rounded, label: 'Context',
+                      detail: st.activeApp ?? 'no app in front', color: GlassConstants.neonCyan),
+                  PipelineStage(icon: Icons.psychology_rounded,
+                      label: st.model ?? 'Forest',
+                      detail: st.predictedApp == null ? 'nothing to predict'
+                          : '${appTitle(st.predictedApp!)} ${(100 * (st.confidence ?? 0)).toStringAsFixed(0)}%',
+                      color: scheme.primary),
+                  PipelineStage(icon: Icons.bolt_rounded, label: 'Preload',
+                      detail: st.preloads.isEmpty ? 'nothing planned'
+                          : '${st.preloads.where((x) => x.state == 'warm' || x.state == 'warmed').length}/${st.preloads.length} warm',
+                      color: GlassConstants.neonAmber),
+                  PipelineStage(
+                      icon: st.safetyOk ? Icons.rocket_launch_rounded : Icons.shield_rounded,
+                      label: 'Ready',
+                      detail: !st.safetyOk ? 'paused for safety'
+                          : st.preloads.any((x) => x.state == 'warm' || x.state == 'warmed') ? 'opens fast' : 'waiting',
+                      color: st.safetyOk ? GlassConstants.neonGreen : GlassConstants.neonRed),
+                ],
+              ),
+              if (st.blocked != null) ...[
+                const SizedBox(height: 10),
+                Text(st.blocked!, style: theme.textTheme.bodySmall?.copyWith(color: GlassConstants.neonAmber)),
+              ],
+            ],
+          ],
+        ),
       ),
     );
   }
 }
 
-class _PreloadBadge extends StatelessWidget {
-  const _PreloadBadge();
+class _StatusDot extends StatelessWidget {
+  final String text;
+  final Color color;
+  const _StatusDot({required this.text, required this.color});
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: GlassConstants.neonGreen.withValues(alpha: 0.14),
-        borderRadius: GlassConstants.pillRadius,
-        border: Border.all(color: GlassConstants.neonGreen.withValues(alpha: 0.5)),
-      ),
-      child: const Row(
-        mainAxisSize: MainAxisSize.min,
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: GlassConstants.pillRadius,
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          const SizedBox(width: 7),
+          Text(text, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: color)),
+        ]),
+      );
+}
+
+/// "microsoft teams" -> "Microsoft Teams"; "vs code" -> "VS Code" (labels are stored lower case).
+String appTitle(String app) => app
+    .split(' ')
+    .map((w) => w.isEmpty ? w : (w.length <= 2 ? w.toUpperCase() : w[0].toUpperCase() + w.substring(1)))
+    .join(' ');
+
+// ── Ready in RAM ──────────────────────────────────────────────
+/// The apps the engine has warmed right now, each with its real icon.
+class _WarmAppsCard extends ConsumerWidget {
+  const _WarmAppsCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final st = ref.watch(engineStatusProvider).value;
+    final preloads = st != null && st.isLive ? st.preloads : const <EnginePreload>[];
+
+    return GlassCard(
+      padding: const EdgeInsets.all(22),
+      borderRadius: GlassConstants.largeRadius,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.bolt_rounded, size: 12, color: GlassConstants.neonGreen),
-          SizedBox(width: 4),
-          Text('PRE-LOAD', style: TextStyle(fontFamily: 'JetBrainsMono',
-              fontSize: 10, fontWeight: FontWeight.w700,
-              letterSpacing: 0.8, color: GlassConstants.neonGreen)),
+          Row(children: [
+            Text('Ready in RAM', style: theme.textTheme.labelMedium),
+            const Spacer(),
+            if (st != null)
+              Text('${(st.warmedMbToday / 1024).toStringAsFixed(1)} GB warmed today',
+                  style: theme.textTheme.bodySmall),
+          ]),
+          const SizedBox(height: 14),
+          if (preloads.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                st == null || !st.isLive
+                    ? 'Start the background engine to preload apps.'
+                    : 'Nothing preloaded right now. Apps appear here once ZARI is confident.',
+                style: theme.textTheme.bodyMedium,
+              ),
+            )
+          else
+            for (final x in preloads) ...[
+              Row(children: [
+                AppIcon(x.app, size: 36),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(appTitle(x.app), maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
+                    Text(
+                      '${x.source == 'model' ? 'Predicted' : x.source == 'pinned' ? 'Pinned' : appTitle(x.source)}'
+                      ' · ${(x.probability * 100).toStringAsFixed(0)}%',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ]),
+                ),
+                _StatusDot(
+                  text: x.state == 'warm' || x.state == 'warmed' ? 'Warm'
+                      : x.state == 'blocked' ? 'Blocked' : 'Warming',
+                  color: x.state == 'warm' || x.state == 'warmed' ? GlassConstants.neonGreen
+                      : x.state == 'blocked' ? GlassConstants.neonRed : GlassConstants.neonAmber,
+                ),
+              ]),
+              if (x != preloads.last) Divider(height: 22, color: scheme.outline),
+            ],
         ],
       ),
     );
@@ -1071,9 +987,9 @@ class _ActivityFeed extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF12151A) : Colors.white,
+        color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
         borderRadius: GlassConstants.largeRadius,
-        border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
+        border: Border.all(color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak),
         boxShadow: GlassConstants.cardShadow,
       ),
       child: Column(
@@ -1090,7 +1006,7 @@ class _ActivityFeed extends ConsumerWidget {
                   size: 14, color: GlassConstants.neonViolet),
             ),
             const SizedBox(width: 10),
-            Text('LIVE ACTIVITY', style: theme.textTheme.labelSmall),
+            Text('Live activity', style: theme.textTheme.labelMedium),
             const Spacer(),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -1106,7 +1022,7 @@ class _ActivityFeed extends ConsumerWidget {
                   SizedBox(width: 5),
                   Text('LIVE',
                     style: TextStyle(
-                      fontFamily: 'JetBrainsMono', fontSize: 10,
+                      fontSize: 10,
                       color: GlassConstants.neonGreen, fontWeight: FontWeight.w700,
                       letterSpacing: 1.2,
                     )),
@@ -1115,28 +1031,28 @@ class _ActivityFeed extends ConsumerWidget {
             ),
           ]),
           const SizedBox(height: 14),
-          Expanded(
-            child: items.isEmpty
-                ? Center(
-                    child: Text('Waiting for system data…',
-                      style: TextStyle(
-                        fontFamily: 'JetBrainsMono', fontSize: 11,
-                        color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
-                      )),
-                  )
-                : ListView.builder(
-                    itemCount: items.length,
-                    itemBuilder: (_, i) => Entrance(
-                      id: 'feed:${items[i].id}',
-                      index: i,
-                      child: _ActivityRow(
-                        key: ValueKey(items[i].id),
-                        item: items[i],
-                        isLast: i == items.length - 1,
-                      ),
-                    ),
-                  ),
-          ),
+          if (items.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Center(
+                child: Text('Waiting for system data…',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted,
+                  )),
+              ),
+            )
+          else
+            for (var i = 0; i < items.length; i++)
+              Entrance(
+                id: 'feed:${items[i].id}',
+                index: i,
+                child: _ActivityRow(
+                  key: ValueKey(items[i].id),
+                  item: items[i],
+                  isLast: i == items.length - 1,
+                ),
+              ),
         ],
       ),
     );
@@ -1181,7 +1097,7 @@ class _ActivityRow extends StatelessWidget {
                 ),
                 if (!isLast)
                   Expanded(child: Center(
-                    child: Container(width: 1, color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
+                    child: Container(width: 1, color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak),
                   )),
               ],
             ),
@@ -1196,7 +1112,7 @@ class _ActivityRow extends StatelessWidget {
                 children: [
                   Text(item.text,
                     style: theme.textTheme.bodyMedium?.copyWith(
-                      color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
+                      color: isDark ? const Color(0xFFF2F2F2) : GlassConstants.textPrimary,
                       fontWeight: FontWeight.w500,
                     )),
                   const SizedBox(height: 2),
@@ -1212,8 +1128,8 @@ class _ActivityRow extends StatelessWidget {
                       const SizedBox(width: 5),
                       Text(item.time,
                         style: TextStyle(
-                          fontFamily: 'JetBrainsMono', fontSize: 10,
-                          color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted, letterSpacing: 0.5,
+                          fontSize: 10,
+                          color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted, letterSpacing: 0.5,
                         )),
                     ],
                   ),

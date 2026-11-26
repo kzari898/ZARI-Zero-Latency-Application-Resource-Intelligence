@@ -14,6 +14,7 @@ import '../../core/constants/glass_constants.dart';
 import '../../core/router/app_router.dart';
 import '../../services/firebase_service.dart';
 import '../../widgets/glass_card.dart';
+import '../../widgets/page_layout.dart';
 
 class AccountSecurityScreen extends ConsumerStatefulWidget {
   const AccountSecurityScreen({super.key});
@@ -305,7 +306,7 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF12151A),
+        backgroundColor: const Color(0xFF0D0D0D),
         shape: RoundedRectangleBorder(
           borderRadius: GlassConstants.largeRadius,
           side: const BorderSide(color: GlassConstants.neonRed, width: 1.5),
@@ -319,7 +320,7 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
         ),
         content: const Text(
           'You will be signed out of your account on this device. Local offline prediction logs will remain saved locally.',
-          style: TextStyle(color: Color(0xFFA3AAB5), fontSize: 13),
+          style: TextStyle(color: Color(0xFFB5B5B5), fontSize: 13),
         ),
         actions: [
           TextButton(
@@ -355,64 +356,43 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
     final createdStr = createdAt != null ? DateFormat('MMMM d, y • HH:mm').format(createdAt) : 'Unknown';
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(32),
+      padding: EdgeInsets.fromLTRB(pageGutter(context), 6, pageGutter(context), pageGutter(context) + 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Top Bar / Breadcrumb ─────────────────────────────
-          Row(
-            children: [
-              OutlinedButton.icon(
-                onPressed: () => context.go(AppRoutes.settings),
-                icon: const Icon(Icons.arrow_back_rounded, size: 16),
-                label: const Text('BACK TO SETTINGS'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: GlassConstants.neonCyan,
-                  side: const BorderSide(color: GlassConstants.neonCyan),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                ),
-              ),
-              const Spacer(),
+          // ── Breadcrumb ───────────────────────────────────────
+          TextButton.icon(
+            onPressed: () => context.go(AppRoutes.settings),
+            icon: const Icon(Icons.arrow_back_rounded, size: 16),
+            label: const Text('Settings'),
+          ),
+          const SizedBox(height: 8),
+          PageHeader(
+            eyebrow: 'Account',
+            title: 'Account & security',
+            subtitle: 'Sign-in details, password and email verification.',
+            actions: [
               if (isEmailUser)
-                IconButton(
+                IconButton.outlined(
                   onPressed: _isReloadingUser ? null : _refreshUserState,
                   icon: _isReloadingUser
                       ? const SizedBox(
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: GlassConstants.neonCyan),
+                          child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.refresh_rounded, color: GlassConstants.neonCyan),
-                  tooltip: 'Refresh Account Status',
+                      : const Icon(Icons.refresh_rounded, size: 18),
+                  tooltip: 'Refresh account status',
                 ),
             ],
           ),
-          const SizedBox(height: 20),
-
-          // Header Title
-          ShaderMask(
-            shaderCallback: (b) => GlassConstants.cyanGradient.createShader(b),
-            child: Text(
-              'ACCOUNT & SECURITY',
-              style: theme.textTheme.headlineLarge?.copyWith(
-                color: Colors.white,
-                letterSpacing: 4,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Manage your authentication credentials, update password, verify email, and configure access security.',
-            style: theme.textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 26),
 
           // ── Section 1: Active Account Identity & Verification ─
           GlassCard(
             padding: const EdgeInsets.all(24),
-            backgroundColor: isDark ? const Color(0xFF12151A) : Colors.white,
-            borderColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+            backgroundColor: isDark ? const Color(0xFF0D0D0D) : Colors.white,
+            borderColor: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -420,9 +400,8 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
                   children: [
                     const Icon(Icons.badge_rounded, size: 18, color: GlassConstants.neonCyan),
                     const SizedBox(width: 10),
-                    Text(
-                      'ACTIVE ACCOUNT PROFILE',
-                      style: theme.textTheme.labelSmall?.copyWith(
+                    Text('Active account profile',
+                      style: theme.textTheme.labelMedium?.copyWith(
                         letterSpacing: 1.2,
                         color: GlassConstants.neonCyan,
                         fontWeight: FontWeight.w800,
@@ -453,7 +432,6 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
                               Text(
                                 email,
                                 style: const TextStyle(
-                                  fontFamily: 'JetBrainsMono',
                                   fontSize: 16,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -480,7 +458,6 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
                                     Text(
                                       isVerified ? 'VERIFIED' : 'UNVERIFIED',
                                       style: TextStyle(
-                                        fontFamily: 'JetBrainsMono',
                                         fontSize: 10,
                                         fontWeight: FontWeight.w700,
                                         color: isVerified ? GlassConstants.neonGreen : GlassConstants.neonAmber,
@@ -495,7 +472,6 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
                           Text(
                             'UID: ${user?.uid ?? "local_user"}  •  Created: $createdStr',
                             style: theme.textTheme.bodyMedium?.copyWith(
-                              fontFamily: 'JetBrainsMono',
                               fontSize: 11,
                             ),
                           ),
@@ -553,8 +529,8 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
           // ── Section 2: Password Management ───────────────────
           GlassCard(
             padding: const EdgeInsets.all(24),
-            backgroundColor: isDark ? const Color(0xFF12151A) : Colors.white,
-            borderColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+            backgroundColor: isDark ? const Color(0xFF0D0D0D) : Colors.white,
+            borderColor: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -562,9 +538,8 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
                   children: [
                     const Icon(Icons.lock_reset_rounded, size: 18, color: GlassConstants.neonCyan),
                     const SizedBox(width: 10),
-                    Text(
-                      'CHANGE PASSWORD',
-                      style: theme.textTheme.labelSmall?.copyWith(
+                    Text('Change password',
+                      style: theme.textTheme.labelMedium?.copyWith(
                         letterSpacing: 1.2,
                         color: GlassConstants.neonCyan,
                         fontWeight: FontWeight.w800,
@@ -691,7 +666,7 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: isDark ? const Color(0xFFB6BBC4) : GlassConstants.textMuted,
                                 side: BorderSide(
-                                  color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+                                  color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
                                 ),
                                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                               ),
@@ -709,8 +684,8 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
           // ── Section 3: Email Address Management ──────────────
           GlassCard(
             padding: const EdgeInsets.all(24),
-            backgroundColor: isDark ? const Color(0xFF12151A) : Colors.white,
-            borderColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+            backgroundColor: isDark ? const Color(0xFF0D0D0D) : Colors.white,
+            borderColor: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -718,9 +693,8 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
                   children: [
                     const Icon(Icons.alternate_email_rounded, size: 18, color: GlassConstants.neonViolet),
                     const SizedBox(width: 10),
-                    Text(
-                      'UPDATE EMAIL ADDRESS',
-                      style: theme.textTheme.labelSmall?.copyWith(
+                    Text('Update email address',
+                      style: theme.textTheme.labelMedium?.copyWith(
                         letterSpacing: 1.2,
                         color: GlassConstants.neonViolet,
                         fontWeight: FontWeight.w800,
@@ -809,7 +783,7 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
           // ── Section 4: Sign Out / Danger Zone ────────────────
           GlassCard(
             padding: const EdgeInsets.all(24),
-            backgroundColor: isDark ? const Color(0xFF12151A) : Colors.white,
+            backgroundColor: isDark ? const Color(0xFF0D0D0D) : Colors.white,
             borderColor: GlassConstants.neonRed.withValues(alpha: 0.35),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -860,7 +834,6 @@ class _AccountSecurityScreenState extends ConsumerState<AccountSecurityScreen> {
             child: Text(
               'Z.A.R.I. Security Engine  •  Firebase Auth 256-bit AES  •  Win32 Desktop',
               style: const TextStyle(
-                fontFamily: 'JetBrainsMono',
                 fontSize: 11,
                 color: GlassConstants.neonCyan,
               ),

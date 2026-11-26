@@ -13,7 +13,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:window_manager/window_manager.dart';
 
-import 'package:video_player_win/video_player_win.dart';
 
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
@@ -28,11 +27,6 @@ import 'services/tflite_inference.dart';
 // ── Entry point ──────────────────────────────────────────────
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
-  // ① Windows / Desktop platform initializations
-  if (Platform.isWindows) {
-    WindowsVideoPlayer.registerWith();
-  }
 
   // ② Firebase (non-blocking: app still boots if misconfigured)
   FirebaseInitState firebaseInitState;

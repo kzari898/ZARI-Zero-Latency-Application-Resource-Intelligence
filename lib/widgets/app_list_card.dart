@@ -4,6 +4,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'app_icon.dart';
+import 'page_layout.dart';
 import '../core/constants/glass_constants.dart';
 import '../services/app_name_matcher.dart';
 import '../services/installed_apps_service.dart';
@@ -122,7 +124,7 @@ class _AppListCardState extends ConsumerState<AppListCard> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF12151A) : Colors.white,
+        color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
         borderRadius: GlassConstants.largeRadius,
         border: Border.all(color: c.withValues(alpha: 0.25)),
         boxShadow: GlassConstants.cardShadow,
@@ -146,8 +148,7 @@ class _AppListCardState extends ConsumerState<AppListCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(widget.title,
-                        style: theme.textTheme.labelSmall?.copyWith(color: c)),
+                    Text(sentenceCase(widget.title), style: theme.textTheme.titleMedium),
                     Text(widget.subtitle, style: theme.textTheme.bodyMedium),
                   ],
                 ),
@@ -185,7 +186,7 @@ class _AppListCardState extends ConsumerState<AppListCard> {
             const SizedBox(height: 14),
             Container(
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF0B0D10) : GlassConstants.inputBackground,
+                color: isDark ? const Color(0xFF000000) : GlassConstants.inputBackground,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: c.withValues(alpha: 0.35), width: 1.2),
                 boxShadow: [
@@ -212,17 +213,15 @@ class _AppListCardState extends ConsumerState<AppListCard> {
                             controller: _searchCtrl,
                             focusNode: _focusNode,
                             style: TextStyle(
-                              fontFamily: 'JetBrainsMono',
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
+                              color: isDark ? const Color(0xFFF2F2F2) : GlassConstants.textPrimary,
                             ),
                             decoration: InputDecoration(
                               hintText: 'Search or filter installed apps & games...',
                               hintStyle: TextStyle(
-                                fontFamily: 'JetBrainsMono',
                                 fontSize: 12,
-                                color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
+                                color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted,
                               ),
                               border: InputBorder.none,
                               isDense: true,
@@ -234,7 +233,7 @@ class _AppListCardState extends ConsumerState<AppListCard> {
                         if (_searchQuery.isNotEmpty)
                           IconButton(
                             icon: const Icon(Icons.clear_rounded, size: 14),
-                            color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
+                            color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted,
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(),
                             onPressed: () => _searchCtrl.clear(),
@@ -275,7 +274,6 @@ class _AppListCardState extends ConsumerState<AppListCard> {
                           Text(
                             'Scanning PC for installed applications...',
                             style: TextStyle(
-                              fontFamily: 'JetBrainsMono',
                               fontSize: 11,
                               color: c.withValues(alpha: 0.8),
                             ),
@@ -291,7 +289,6 @@ class _AppListCardState extends ConsumerState<AppListCard> {
                             child: Text(
                               'Could not scan apps ($err)',
                               style: const TextStyle(
-                                fontFamily: 'JetBrainsMono',
                                 fontSize: 11,
                                 color: GlassConstants.neonRed,
                               ),
@@ -342,7 +339,6 @@ class _AppListCardState extends ConsumerState<AppListCard> {
                                         child: Text(
                                           'Add custom: "$_searchQuery"',
                                           style: TextStyle(
-                                            fontFamily: 'JetBrainsMono',
                                             fontSize: 11,
                                             fontWeight: FontWeight.w700,
                                             color: c,
@@ -361,7 +357,6 @@ class _AppListCardState extends ConsumerState<AppListCard> {
                                   child: Text(
                                     'App already added to list',
                                     style: TextStyle(
-                                      fontFamily: 'JetBrainsMono',
                                       fontSize: 11,
                                       color: c.withValues(alpha: 0.6),
                                     ),
@@ -375,7 +370,6 @@ class _AppListCardState extends ConsumerState<AppListCard> {
                                   child: Text(
                                     'All discovered apps are already added',
                                     style: TextStyle(
-                                      fontFamily: 'JetBrainsMono',
                                       fontSize: 11,
                                       color: c.withValues(alpha: 0.6),
                                     ),
@@ -400,10 +394,9 @@ class _AppListCardState extends ConsumerState<AppListCard> {
                                           child: Text(
                                             app,
                                             style: TextStyle(
-                                              fontFamily: 'JetBrainsMono',
                                               fontSize: 12,
                                               fontWeight: FontWeight.w600,
-                                              color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
+                                              color: isDark ? const Color(0xFFF2F2F2) : GlassConstants.textPrimary,
                                             ),
                                           ),
                                         ),
@@ -432,7 +425,6 @@ class _AppListCardState extends ConsumerState<AppListCard> {
               child: Text(
                 'No apps added yet. Click + to select installed apps.',
                 style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
                   fontSize: 11,
                   color: c.withValues(alpha: 0.55),
                 ),
@@ -447,15 +439,13 @@ class _AppListCardState extends ConsumerState<AppListCard> {
               spacing: 8,
               runSpacing: 8,
               children: effectiveApps.map((app) {
-                final icon = _getAppIcon(app);
                 return AnimatedContainer(
                   duration: const Duration(milliseconds: 200),
                   child: Chip(
-                    avatar: Icon(icon, size: 13, color: c),
+                    avatar: AppIcon(app, size: 16),
                     label: Text(
                       app,
                       style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
                         fontSize: 11,
                         color: c,
                         fontWeight: FontWeight.w700,

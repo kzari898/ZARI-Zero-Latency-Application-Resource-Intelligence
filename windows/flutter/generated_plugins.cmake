@@ -12,7 +12,6 @@ list(APPEND FLUTTER_PLUGIN_LIST
   firebase_storage
   permission_handler_windows
   screen_retriever_windows
-  video_player_win
   webview_windows
   window_manager
 )

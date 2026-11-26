@@ -1,7 +1,7 @@
 // ============================================================
-//  widgets/metric_tile.dart  –  v2  (Light vibrant)
-//  Premium stat card: coloured icon background, value,
-//  unit, optional trend badge, and hover lift.
+//  widgets/metric_tile.dart  –  v3
+//  Stat card: quiet label, large neutral figure (colour only
+//  when the caller passes a status colour), unit, subtitle.
 // ============================================================
 
 import 'package:flutter/material.dart';
@@ -59,6 +59,7 @@ class _MetricTileState extends State<MetricTile>
     final theme  = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final accent = widget.valueColor ?? GlassConstants.neonViolet;
+    final muted  = theme.colorScheme.onSurfaceVariant;
 
     return MouseRegion(
       cursor: widget.onTap != null ? SystemMouseCursors.click : SystemMouseCursors.basic,
@@ -78,16 +79,17 @@ class _MetricTileState extends State<MetricTile>
             duration: Motion.of(context, Motion.panel),
             // Only a tappable tile lifts; a static one just answers with its border.
             transform: Matrix4.translationValues(0, widget.onTap != null ? -_lift.value * 2 : 0, 0),
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
             decoration: BoxDecoration(
               color: widget.isHighlighted
-                  ? accent.withValues(alpha: 0.08)
-                  : (isDark ? const Color(0xFF12151A) : Colors.white),
+                  ? Color.alphaBlend(accent.withValues(alpha: 0.07), isDark ? GlassConstants.darkCard : Colors.white)
+                  : (isDark ? GlassConstants.darkCard : Colors.white),
+              gradient: widget.isHighlighted ? null : GlassConstants.cardSheen(isDark),
               borderRadius: GlassConstants.defaultRadius,
               border: Border.all(
                 color: _hovered || widget.isHighlighted
-                    ? accent.withValues(alpha: 0.45)
-                    : (isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
+                    ? accent.withValues(alpha: 0.40)
+                    : (isDark ? GlassConstants.darkBorder : GlassConstants.borderWeak),
               ),
               boxShadow: _hovered && widget.onTap != null
                   ? GlassConstants.accentShadow
@@ -100,30 +102,21 @@ class _MetricTileState extends State<MetricTile>
                 // Icon + Label
                 Row(
                   children: [
-                    Container(
-                      width: 32, height: 32,
-                      decoration: BoxDecoration(
-                        color: accent.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(widget.icon ?? Icons.bar_chart_rounded,
-                          size: 16, color: accent),
-                    ),
-                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        widget.label.toUpperCase(),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
-                          letterSpacing: 0.6,
+                        widget.label,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 12.5, fontWeight: FontWeight.w500, color: muted,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    const SizedBox(width: 8),
+                    Icon(widget.icon ?? Icons.bar_chart_rounded, size: 16,
+                        color: widget.valueColor ?? muted.withValues(alpha: 0.7)),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
 
                 // Value + Unit
                 Row(
@@ -132,22 +125,22 @@ class _MetricTileState extends State<MetricTile>
                     AnimatedNumber(
                       widget.value,
                       style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
-                        fontSize: 30,
-                        fontWeight: FontWeight.w700,
-                        color: accent,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.9,
+                        color: widget.valueColor ?? theme.colorScheme.onSurface,
                         height: 1.0,
                       ),
                     ),
                     if (widget.unit != null) ...[
                       const SizedBox(width: 4),
                       Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
+                        padding: const EdgeInsets.only(bottom: 3),
                         child: Text(
                           widget.unit!,
                           style: theme.textTheme.bodyMedium?.copyWith(
-                            color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
-                            fontWeight: FontWeight.w600,
+                            color: muted,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ),
@@ -156,15 +149,14 @@ class _MetricTileState extends State<MetricTile>
                 ),
 
                 if (widget.subtitle != null && widget.subtitle!.isNotEmpty) ...[
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 8),
                   Text(
                     widget.subtitle!,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      fontSize: 10,
-                      color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
-                      fontWeight: FontWeight.w500,
+                      fontSize: 11.5,
+                      color: muted,
                     ),
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
@@ -203,8 +195,7 @@ class _TrendBadge extends StatelessWidget {
               size: 12, color: color),
           const SizedBox(width: 4),
           Text('${pct.abs().toStringAsFixed(1)}%',
-              style: TextStyle(fontFamily: 'JetBrainsMono',
-                  fontSize: 10, color: color, fontWeight: FontWeight.w700)),
+              style: TextStyle(fontSize: 10, color: color, fontWeight: FontWeight.w700)),
         ],
       ),
     );

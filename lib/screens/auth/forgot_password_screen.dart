@@ -16,8 +16,8 @@ import 'package:go_router/go_router.dart';
 import '../../core/constants/glass_constants.dart';
 import '../../core/router/app_router.dart';
 import '../../services/auth_email_service.dart';
-import '../../widgets/glass_card.dart';
 import '../../core/motion/motion.dart';
+import '../../widgets/auth_split_layout.dart';
 
 enum ForgotPasswordStep { requestLink, linkSent }
 
@@ -96,21 +96,22 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    return Scaffold(
-      body: SizedBox.expand(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: GlassCard(
-                padding: const EdgeInsets.all(32),
-                child: _currentStep == ForgotPasswordStep.requestLink
-                    ? _buildRequestStep(theme, isDark)
-                    : _buildLinkSentStep(theme, isDark),
-              ),
-            ),
-          ),
+    return AuthSplitLayout(
+      headline: 'Locked out? It happens.',
+      body: 'We will email you a secure link to choose a new password. '
+          'Your settings, pinned apps and history stay exactly as they are.',
+      topAction: AuthSwitchLink(
+        question: 'Remembered it?',
+        action: 'Sign in',
+        onTap: () => context.go(AppRoutes.signIn),
+      ),
+      child: AnimatedSwitcher(
+        duration: Motion.of(context, Motion.slide),
+        child: KeyedSubtree(
+          key: ValueKey(_currentStep),
+          child: _currentStep == ForgotPasswordStep.requestLink
+              ? _buildRequestStep(theme, isDark)
+              : _buildLinkSentStep(theme, isDark),
         ),
       ),
     );
@@ -179,8 +180,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   color: theme.colorScheme.onSurface,
-                  fontFamily: 'JetBrainsMono',
-                ),
+                  ),
               ),
               const TextSpan(text: ', a password reset link is on its way.'),
             ],

@@ -190,7 +190,8 @@ class _AnimatedNumberState extends State<AnimatedNumber> {
 
   @override
   Widget build(BuildContext context) {
-    final text = widget.text, style = widget.style;
+    // Tabular figures so a counting number keeps its width (scoped here: Inter's tnum also widens '-' and '.').
+    final text = widget.text, style = (widget.style ?? const TextStyle()).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
     final v = AnimatedNumber.parse(text);
     if (v == null || Motion.reduced(context)) return Text(text, style: style);
     return TweenAnimationBuilder<double>(
@@ -227,7 +228,7 @@ class Skeleton extends StatelessWidget {
     if (Motion.reduced(context)) return block;
     return Shimmer.fromColors(
       baseColor: base,
-      highlightColor: dark ? const Color(0xFF262B33) : const Color(0xFFF6F7F9),
+      highlightColor: dark ? const Color(0xFF222222) : const Color(0xFFF6F7F9),
       period: const Duration(milliseconds: 1600),
       child: block,
     );

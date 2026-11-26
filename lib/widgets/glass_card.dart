@@ -1,7 +1,7 @@
 // ============================================================
 //  widgets/glass_card.dart
-//  Premium light card – white surface, coloured shadow,
-//  subtle border, optional hover lift animation.
+//  The one card surface: hairline border, layered soft shadow,
+//  top-lit sheen in dark mode, lift on hover when tappable.
 // ============================================================
 
 import 'package:flutter/material.dart';
@@ -69,8 +69,8 @@ class _GlassCardState extends State<GlassCard>
     final isDark  = Theme.of(context).brightness == Brightness.dark;
 
     // Default card background: white in light mode, deep card in dark mode
-    final defaultBg = isDark ? const Color(0xFF12151A) : GlassConstants.cardBackground;
-    final defaultBorder = isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak;
+    final defaultBg = isDark ? GlassConstants.darkCard : GlassConstants.cardBackground;
+    final defaultBorder = isDark ? GlassConstants.darkBorder : GlassConstants.borderWeak;
     final defaultBorderHover = isDark
         ? (widget.borderColor ?? GlassConstants.borderPrimary).withValues(alpha: 0.6)
         : (widget.borderColor ?? GlassConstants.borderPrimary).withValues(alpha: 0.4);
@@ -101,6 +101,7 @@ class _GlassCardState extends State<GlassCard>
               transform: Matrix4.translationValues(0, -lift * 2, 0),
               decoration: BoxDecoration(
                 color: widget.backgroundColor ?? defaultBg,
+                gradient: widget.backgroundColor == null ? GlassConstants.cardSheen(isDark) : null,
                 borderRadius: radius,
                 border: Border.all(
                   color: _hovered ? defaultBorderHover : (widget.borderColor ?? defaultBorder),

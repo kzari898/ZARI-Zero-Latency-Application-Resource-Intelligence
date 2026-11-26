@@ -67,8 +67,7 @@ class _PermissionsGateScreenState extends State<PermissionsGateScreen> {
               'Configuring application...',
               style: TextStyle(
                 color: GlassConstants.textPrimary,
-                fontFamily: 'JetBrainsMono',
-              ),
+                ),
             ),
           ],
         ),

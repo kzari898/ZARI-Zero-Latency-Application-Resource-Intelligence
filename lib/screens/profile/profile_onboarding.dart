@@ -255,7 +255,6 @@ class _ProfileOnboardingScreenState
                     child: const Text(
                       'Z',
                       style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
                         fontSize: 28,
                         fontWeight: FontWeight.w800,
                         color: Colors.white,
@@ -280,7 +279,7 @@ class _ProfileOnboardingScreenState
                               ? GlassConstants.neonViolet
                               : (isCompleted
                                   ? GlassConstants.neonCyan
-                                  : (isDark ? const Color(0xFF262B33) : GlassConstants.borderMedium)),
+                                  : (isDark ? const Color(0xFF222222) : GlassConstants.borderMedium)),
                           borderRadius: GlassConstants.pillRadius,
                         ),
                       );
@@ -630,7 +629,7 @@ class _StepCard extends StatelessWidget {
           Text(
             subtitle,
             style: theme.textTheme.bodyMedium?.copyWith(
-              color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
+              color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted,
             ),
             textAlign: TextAlign.center,
           ),
@@ -694,7 +693,7 @@ class _PhotoStep extends StatelessWidget {
                     color: GlassConstants.neonViolet,
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: isDark ? const Color(0xFF12151A) : Colors.white,
+                      color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
                       width: 2,
                     ),
                   ),
@@ -779,7 +778,6 @@ class _SinglePermissionStep extends StatelessWidget {
                 child: Text(
                   'PERMISSION $permissionNumber OF $totalPermissions',
                   style: TextStyle(
-                    fontFamily: 'JetBrainsMono',
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
                     color: iconColor,
@@ -793,7 +791,6 @@ class _SinglePermissionStep extends StatelessWidget {
                   Text(
                     value ? 'ALLOWED' : 'DISABLED',
                     style: TextStyle(
-                      fontFamily: 'JetBrainsMono',
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                       color: value ? iconColor : GlassConstants.textMuted,
@@ -838,7 +835,7 @@ class _SinglePermissionStep extends StatelessWidget {
           Text(
             subtitle,
             style: theme.textTheme.bodyMedium?.copyWith(
-              color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
+              color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted,
             ),
             textAlign: TextAlign.center,
           ),
@@ -934,7 +931,6 @@ class _WelcomeStep extends StatelessWidget {
                       const Text(
                         'AI Engine & Context Guard Online',
                         style: TextStyle(
-                          fontFamily: 'JetBrainsMono',
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: GlassConstants.neonGreen,
@@ -981,7 +977,6 @@ class _WelcomeStep extends StatelessWidget {
                     Text(
                       'Redirecting to Dashboard in $secondsRemaining second${secondsRemaining == 1 ? '' : 's'}...',
                       style: const TextStyle(
-                        fontFamily: 'JetBrainsMono',
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: GlassConstants.neonCyan,

@@ -5,6 +5,7 @@
 import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'app_icon.dart';
 import '../core/constants/glass_constants.dart';
 import '../services/app_prefs_service.dart';
 import '../core/motion/motion.dart';
@@ -76,10 +77,10 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF12151A) : Colors.white,
+        color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
         borderRadius: GlassConstants.largeRadius,
         border: Border.all(
-          color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+          color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
         ),
         boxShadow: GlassConstants.cardShadow,
       ),
@@ -105,7 +106,7 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('PREDICTION ACCURACY GRAPH', style: theme.textTheme.labelSmall),
+                  Text('Prediction accuracy graph', style: theme.textTheme.labelMedium),
                   Text(
                     '7-Minute Launch Verification • Last ${records.length} Predictions',
                     style: theme.textTheme.bodyMedium?.copyWith(fontSize: 11),
@@ -182,7 +183,7 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
                 lineTouchData: LineTouchData(
                   handleBuiltInTouches: true,
                   touchTooltipData: LineTouchTooltipData(
-                    getTooltipColor: (_) => const Color(0xFF12151A),
+                    getTooltipColor: (_) => const Color(0xFF0D0D0D),
                     getTooltipItems: (touchedSpots) {
                       if (touchedSpots.isEmpty) return [];
                       final idx = touchedSpots.first.spotIndex;
@@ -205,7 +206,6 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
                         LineTooltipItem(
                           '${r.predictedApp}\n',
                           const TextStyle(
-                            fontFamily: 'JetBrainsMono',
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                             color: Colors.white,
@@ -248,7 +248,7 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
                   horizontalInterval: 1,
                   getDrawingHorizontalLine: (_) => FlLine(
                     color: isDark
-                        ? const Color(0xFF262B33).withValues(alpha: 0.5)
+                        ? const Color(0xFF222222).withValues(alpha: 0.5)
                         : GlassConstants.borderWeak,
                     strokeWidth: 1,
                     dashArray: [4, 4],
@@ -272,14 +272,13 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
                             ? GlassConstants.neonGreen
                             : isWrong
                                 ? GlassConstants.neonRed
-                                : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted);
+                                : (isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted);
 
                         return Padding(
                           padding: const EdgeInsets.only(top: 8),
                           child: Text(
                             short,
                             style: TextStyle(
-                              fontFamily: 'JetBrainsMono',
                               fontSize: 9,
                               fontWeight: isCorrect || isWrong ? FontWeight.w700 : FontWeight.w500,
                               color: labelColor,
@@ -298,9 +297,8 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
                       getTitlesWidget: (val, _) => Text(
                         '${val.toInt()}',
                         style: TextStyle(
-                          fontFamily: 'JetBrainsMono',
                           fontSize: 9,
-                          color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
+                          color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted,
                         ),
                       ),
                     ),
@@ -390,7 +388,6 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
               const Text(
                 '7-Min Auto Verification: If you open the predicted app within 7 minutes, it confirms Correct (Green).',
                 style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
                   fontSize: 10,
                   color: GlassConstants.neonCyan,
                 ),
@@ -406,22 +403,19 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
     return Container(
       padding: const EdgeInsets.all(32),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF12151A) : Colors.white,
+        color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
         borderRadius: GlassConstants.largeRadius,
         border: Border.all(
-          color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+          color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
         ),
         boxShadow: GlassConstants.cardShadow,
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Icons.insights_rounded, size: 48, color: GlassConstants.neonGreen),
+          const EmptyMark(Icons.insights_rounded),
           const SizedBox(height: 16),
-          Text(
-            'No Prediction Data Yet',
-            style: theme.textTheme.headlineMedium?.copyWith(color: GlassConstants.neonGreen),
-          ),
+          Text('No prediction data yet', style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
           Text(
             'Run inference to start tracking the 7-minute prediction accuracy graph.',
@@ -445,7 +439,7 @@ class _LegendDot extends StatelessWidget {
     children: [
       Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
       const SizedBox(width: 6),
-      Text(label, style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 10, color: color, fontWeight: FontWeight.w600)),
+      Text(label, style: TextStyle(fontSize: 10, color: color, fontWeight: FontWeight.w600)),
     ],
   );
 }
@@ -471,7 +465,6 @@ class _StatBubble extends StatelessWidget {
           value,
           duration: Motion.chart,
           style: TextStyle(
-            fontFamily: 'JetBrainsMono',
             fontSize: 18,
             fontWeight: FontWeight.w800,
             color: color,
@@ -481,7 +474,6 @@ class _StatBubble extends StatelessWidget {
         Text(
           label,
           style: TextStyle(
-            fontFamily: 'JetBrainsMono',
             fontSize: 9,
             color: color.withValues(alpha: 0.8),
             letterSpacing: 0.5,

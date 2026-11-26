@@ -13,6 +13,7 @@ import '../../core/constants/glass_constants.dart';
 import '../../models/chat_intent.dart';
 import '../../services/chatbot/chatbot_service.dart';
 import '../../widgets/glass_card.dart';
+import '../../widgets/page_layout.dart';
 import '../../core/motion/motion.dart';
 
 class ChatbotScreen extends ConsumerStatefulWidget {
@@ -65,112 +66,40 @@ class _ChatbotScreenState extends ConsumerState<ChatbotScreen> {
     return Entrance(
       id: 'chatbot',
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: EdgeInsets.fromLTRB(pageGutter(context), 10, pageGutter(context), pageGutter(context)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── Header ──────────────────────────────────────────
-            Row(
-              children: [
+            PageHeader(
+              eyebrow: 'Intelligence',
+              title: 'Assistant',
+              subtitle: 'Ask about your RAM, predictions or settings. Answers use live data from this PC.',
+              actions: [
                 Container(
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   decoration: BoxDecoration(
-                    gradient: GlassConstants.cyanGradient,
-                    borderRadius: GlassConstants.smallRadius,
-                    boxShadow: GlassConstants.accentShadow,
-                  ),
-                  child: const Icon(
-                    Icons.smart_toy_rounded,
-                    color: Colors.white,
-                    size: 22,
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'ZARI INTELLIGENCE',
-                      style: theme.textTheme.headlineLarge?.copyWith(
-                        letterSpacing: 4,
-                        fontSize: 21,
-                      ),
-                    ),
-                    Text(
-                      'Context-aware AI assistant',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: isDark ? const Color(0xFFA3AAB5) : GlassConstants.textMuted,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ],
-                ),
-                const Spacer(),
-
-                // Status Indicator
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: GlassConstants.neonGreen.withValues(alpha: 0.12),
+                    color: GlassConstants.neonGreen.withValues(alpha: 0.10),
                     borderRadius: GlassConstants.pillRadius,
-                    border: Border.all(
-                      color: GlassConstants.neonGreen.withValues(alpha: 0.4),
-                    ),
+                    border: Border.all(color: GlassConstants.neonGreen.withValues(alpha: 0.4)),
                   ),
-                  child: Row(
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: GlassConstants.neonGreen,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: GlassConstants.neonGreen.withValues(alpha: 0.6),
-                              blurRadius: 6,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'ONLINE',
-                        style: TextStyle(
-                          fontFamily: 'JetBrainsMono',
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.5,
-                          color: GlassConstants.neonGreen,
-                        ),
-                      ),
+                      Icon(Icons.circle, size: 8, color: GlassConstants.neonGreen),
+                      SizedBox(width: 8),
+                      Text('Online', style: TextStyle(
+                        fontSize: 12.5, fontWeight: FontWeight.w600, color: GlassConstants.neonGreen)),
                     ],
                   ),
                 ),
-                const SizedBox(width: 12),
-
-                // Reset / Clear Chat Button
-                Container(
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF171B21) : Colors.white.withValues(alpha: 0.6),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isDark ? const Color(0xFF262B33) : GlassConstants.borderMedium,
-                    ),
-                  ),
-                  child: IconButton(
-                    tooltip: 'Reset Conversation',
-                    icon: Icon(
-                      Icons.refresh_rounded,
-                      size: 19,
-                      color: isDark ? const Color(0xFFA3AAB5) : GlassConstants.textMuted,
-                    ),
-                    onPressed: () => ref.read(chatbotServiceProvider.notifier).clearHistory(),
-                  ),
+                OutlinedButton.icon(
+                  onPressed: () => ref.read(chatbotServiceProvider.notifier).clearHistory(),
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: const Text('New conversation'),
                 ),
               ],
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 22),
 
             // ── Main Chat Area ──────────────────────────────────
             Expanded(
@@ -198,6 +127,30 @@ class _ChatbotScreenState extends ConsumerState<ChatbotScreen> {
                         },
                       ),
                     ),
+                    // Starter questions until the first message: each matches an intent the assistant handles.
+                    if (chatState.messages.length <= 1 && !chatState.isTyping)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final q in const [
+                              'How is my system doing?',
+                              'Why did you predict that app?',
+                              'How accurate is the model?',
+                              'What did you predict today?',
+                              'Show my prediction schedule',
+                              'What is green mode?',
+                            ])
+                              ActionChip(
+                                avatar: const Icon(Icons.auto_awesome_rounded, size: 14),
+                                label: Text(q),
+                                onPressed: () => _send(q),
+                              ),
+                          ],
+                        ),
+                      ),
                     _InputBar(
                       controller: _inputCtrl,
                       isDark: isDark,
@@ -236,11 +189,11 @@ class _MessageBubbleState extends State<_MessageBubble> {
       SnackBar(
         content: const Text(
           'Copied to clipboard',
-          style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12),
+          style: TextStyle(fontSize: 12),
         ),
         duration: const Duration(seconds: 2),
         behavior: SnackBarBehavior.floating,
-        backgroundColor: const Color(0xFF171B21),
+        backgroundColor: const Color(0xFF151515),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
           side: const BorderSide(color: GlassConstants.neonCyan, width: 0.8),
@@ -296,7 +249,7 @@ class _MessageBubbleState extends State<_MessageBubble> {
                           ? null
                           : Border.all(
                               color: isDark
-                                  ? const Color(0xFF262B33)
+                                  ? const Color(0xFF222222)
                                   : GlassConstants.borderMedium,
                               width: 1,
                             ),
@@ -347,9 +300,8 @@ class _MessageBubbleState extends State<_MessageBubble> {
                       Text(
                         '${widget.message.timestamp.hour.toString().padLeft(2, '0')}:${widget.message.timestamp.minute.toString().padLeft(2, '0')}',
                         style: TextStyle(
-                          fontFamily: 'JetBrainsMono',
                           fontSize: 10,
-                          color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
+                          color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted,
                         ),
                       ),
                       if (!isUser && _hovered) ...[
@@ -367,17 +319,16 @@ class _MessageBubbleState extends State<_MessageBubble> {
                                   size: 11,
                                   color: _copied
                                       ? GlassConstants.neonGreen
-                                      : (isDark ? const Color(0xFFA3AAB5) : GlassConstants.textMuted),
+                                      : (isDark ? const Color(0xFFB5B5B5) : GlassConstants.textMuted),
                                 ),
                                 const SizedBox(width: 3),
                                 Text(
                                   _copied ? 'Copied' : 'Copy',
                                   style: TextStyle(
-                                    fontFamily: 'JetBrainsMono',
                                     fontSize: 9.5,
                                     color: _copied
                                         ? GlassConstants.neonGreen
-                                        : (isDark ? const Color(0xFFA3AAB5) : GlassConstants.textMuted),
+                                        : (isDark ? const Color(0xFFB5B5B5) : GlassConstants.textMuted),
                                   ),
                                 ),
                               ],
@@ -443,7 +394,6 @@ class _ConfirmationCard extends ConsumerWidget {
             Text(
               'Action Confirmed & Executed',
               style: TextStyle(
-                fontFamily: 'JetBrainsMono',
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
                 color: GlassConstants.neonGreen,
@@ -470,7 +420,6 @@ class _ConfirmationCard extends ConsumerWidget {
             Text(
               'Action Cancelled',
               style: TextStyle(
-                fontFamily: 'JetBrainsMono',
                 fontSize: 11,
                 color: isDark ? Colors.white60 : Colors.black54,
               ),
@@ -503,7 +452,6 @@ class _ConfirmationCard extends ConsumerWidget {
               Text(
                 action.title.toUpperCase(),
                 style: const TextStyle(
-                  fontFamily: 'JetBrainsMono',
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1.2,
@@ -531,8 +479,7 @@ class _ConfirmationCard extends ConsumerWidget {
                 child: Text(
                   'Cancel',
                   style: TextStyle(
-                    fontFamily: 'JetBrainsMono',
-                    color: isDark ? const Color(0xFFA3AAB5) : GlassConstants.textMuted,
+                    color: isDark ? const Color(0xFFB5B5B5) : GlassConstants.textMuted,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -590,7 +537,6 @@ class _PredictionExplanationCard extends StatelessWidget {
               Text(
                 '✦ LATEST PREDICTION ANALYSIS',
                 style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1.2,
@@ -607,7 +553,6 @@ class _PredictionExplanationCard extends StatelessWidget {
                 child: Text(
                   'Context Match: HIGH',
                   style: TextStyle(
-                    fontFamily: 'JetBrainsMono',
                     fontSize: 9.5,
                     fontWeight: FontWeight.w700,
                     color: GlassConstants.neonGreen,
@@ -661,7 +606,6 @@ class _SystemStatusCard extends StatelessWidget {
               const Text(
                 'SYSTEM TELEMETRY SUMMARY',
                 style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1.2,
@@ -711,7 +655,6 @@ class _PredictionHistoryCard extends StatelessWidget {
           const Text(
             'RECENT PREDICTIONS',
             style: TextStyle(
-              fontFamily: 'JetBrainsMono',
               fontSize: 11,
               fontWeight: FontWeight.w800,
               letterSpacing: 1.2,
@@ -726,9 +669,8 @@ class _PredictionHistoryCard extends StatelessWidget {
                     Text(
                       r['time'] ?? '',
                       style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
                         fontSize: 11,
-                        color: isDark ? const Color(0xFFA3AAB5) : GlassConstants.textMuted,
+                        color: isDark ? const Color(0xFFB5B5B5) : GlassConstants.textMuted,
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -740,12 +682,12 @@ class _PredictionHistoryCard extends StatelessWidget {
                     ),
                     Text(
                       r['confidence'] ?? '',
-                      style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11),
+                      style: const TextStyle(fontSize: 11),
                     ),
                     const SizedBox(width: 14),
                     Text(
                       r['status'] ?? '',
-                      style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11),
+                      style: const TextStyle(fontSize: 11),
                     ),
                   ],
                 ),
@@ -780,7 +722,6 @@ class _ModelStatusCard extends StatelessWidget {
               Text(
                 'MODEL SPECIFICATIONS',
                 style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1.2,
@@ -828,7 +769,6 @@ class _ScheduleListCard extends StatelessWidget {
           const Text(
             'ACTIVE PREDICTION SCHEDULES',
             style: TextStyle(
-              fontFamily: 'JetBrainsMono',
               fontSize: 11,
               fontWeight: FontWeight.w800,
               letterSpacing: 1.2,
@@ -849,7 +789,7 @@ class _ScheduleListCard extends StatelessWidget {
                     const SizedBox(width: 10),
                     Text(
                       s['timeRange'] ?? '',
-                      style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11),
+                      style: const TextStyle(fontSize: 11),
                     ),
                   ],
                 ),
@@ -871,10 +811,10 @@ class _MetricChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF171B21) : GlassConstants.violetFill,
+        color: isDark ? const Color(0xFF151515) : GlassConstants.violetFill,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: isDark ? const Color(0xFF262B33) : GlassConstants.borderMedium,
+          color: isDark ? const Color(0xFF222222) : GlassConstants.borderMedium,
         ),
       ),
       child: Row(
@@ -884,13 +824,12 @@ class _MetricChip extends StatelessWidget {
             '$label: ',
             style: TextStyle(
               fontSize: 10.5,
-              color: isDark ? const Color(0xFFA3AAB5) : GlassConstants.textMuted,
+              color: isDark ? const Color(0xFFB5B5B5) : GlassConstants.textMuted,
             ),
           ),
           Text(
             value,
             style: const TextStyle(
-              fontFamily: 'JetBrainsMono',
               fontSize: 11,
               fontWeight: FontWeight.w700,
             ),
@@ -949,7 +888,7 @@ class _RichContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final baseColor = isUser
         ? Colors.white
-        : (isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary);
+        : (isDark ? const Color(0xFFF2F2F2) : GlassConstants.textPrimary);
     final lines = text.split('\n');
 
     final widgets = <Widget>[];
@@ -1045,11 +984,11 @@ class _TableBlock extends StatelessWidget {
     final accent = isUser ? Colors.white : GlassConstants.neonCyan;
     final borderC = isUser
         ? Colors.white.withValues(alpha: 0.3)
-        : (isDark ? const Color(0xFF262B33) : GlassConstants.borderMedium);
+        : (isDark ? const Color(0xFF222222) : GlassConstants.borderMedium);
     final evenBg = isUser
         ? Colors.white.withValues(alpha: 0.08)
         : (isDark
-            ? const Color(0xFF12151A)
+            ? const Color(0xFF0D0D0D)
             : GlassConstants.violetFill.withValues(alpha: 0.4));
 
     return ClipRRect(
@@ -1079,7 +1018,6 @@ class _TableBlock extends StatelessWidget {
                       child: Text(
                         h,
                         style: TextStyle(
-                          fontFamily: 'JetBrainsMono',
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                           color: accent,
@@ -1103,12 +1041,11 @@ class _TableBlock extends StatelessWidget {
                         child: Text(
                           cell,
                           style: TextStyle(
-                            fontFamily: 'JetBrainsMono',
                             fontSize: 11,
                             color: isUser
                                 ? Colors.white
                                 : (isDark
-                                    ? const Color(0xFFE6E8EB)
+                                    ? const Color(0xFFF2F2F2)
                                     : GlassConstants.textPrimary),
                           ),
                         ),
@@ -1170,7 +1107,7 @@ class _TypingIndicatorState extends State<_TypingIndicator>
               ),
               border: Border.all(
                 color: widget.isDark
-                    ? const Color(0xFF262B33)
+                    ? const Color(0xFF222222)
                     : GlassConstants.borderMedium,
               ),
             ),
@@ -1225,7 +1162,7 @@ class _InputBar extends StatelessWidget {
       decoration: BoxDecoration(
         border: Border(
           top: BorderSide(
-            color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+            color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
           ),
         ),
       ),
@@ -1238,20 +1175,20 @@ class _InputBar extends StatelessWidget {
               style: TextStyle(
                 fontSize: 14,
                 color: isDark
-                    ? const Color(0xFFE6E8EB)
+                    ? const Color(0xFFF2F2F2)
                     : GlassConstants.textPrimary,
               ),
               decoration: InputDecoration(
                 hintText: 'Ask ZARI anything...',
                 hintStyle: TextStyle(
                   color: isDark
-                      ? const Color(0xFF8A929E)
+                      ? const Color(0xFF9C9C9C)
                       : GlassConstants.textMuted,
                   fontSize: 13.5,
                 ),
                 filled: true,
                 fillColor: isDark
-                    ? const Color(0xFF0B0D10)
+                    ? const Color(0xFF000000)
                     : GlassConstants.inputBackground,
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 20,
@@ -1261,7 +1198,7 @@ class _InputBar extends StatelessWidget {
                   borderRadius: GlassConstants.pillRadius,
                   borderSide: BorderSide(
                     color: isDark
-                        ? const Color(0xFF262B33)
+                        ? const Color(0xFF222222)
                         : GlassConstants.borderMedium,
                   ),
                 ),
@@ -1269,7 +1206,7 @@ class _InputBar extends StatelessWidget {
                   borderRadius: GlassConstants.pillRadius,
                   borderSide: BorderSide(
                     color: isDark
-                        ? const Color(0xFF262B33)
+                        ? const Color(0xFF222222)
                         : GlassConstants.borderMedium,
                   ),
                 ),

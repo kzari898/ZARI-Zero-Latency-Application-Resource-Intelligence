@@ -10,12 +10,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../widgets/app_icon.dart';
 import '../../core/constants/glass_constants.dart';
 import '../../models/context_snapshot.dart';
 import '../../models/ram_metrics.dart';
 import '../../services/context_collector_service.dart';
 import '../../services/firebase_service.dart';
 import '../../widgets/glass_card.dart';
+import '../../widgets/page_layout.dart';
 import '../../core/motion/motion.dart';
 
 // ── Provider that loads all snapshots ─────────────────────────
@@ -37,296 +39,155 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
   String _searchQuery = '';
   int _activeTab = 0; // 0: All, 1: High RAM (>70%), 2: On Battery, 3: Office WiFi
 
+  List<ContextSnapshot> _filter(List<ContextSnapshot> snapshots) => snapshots.where((s) {
+        if (_searchQuery.isNotEmpty) {
+          final q = _searchQuery.toLowerCase();
+          final appMatch = s.foregroundApps.any((a) => a.toLowerCase().contains(q));
+          final ssidMatch = s.wifiSsid?.toLowerCase().contains(q) ?? false;
+          final sessionMatch = s.loginSessionId.toLowerCase().contains(q);
+          if (!appMatch && !ssidMatch && !sessionMatch) return false;
+        }
+        if (_activeTab == 1 && s.ramUsagePercent <= 70) return false;
+        if (_activeTab == 2 && s.isCharging) return false;
+        if (_activeTab == 3 && !s.isOfficeNetwork) return false;
+        return true;
+      }).toList();
+
+  Future<void> _captureNow() async {
+    final svc = ref.read(firebaseServiceProvider);
+    final uid = svc.currentUser?.uid ?? 'local_user';
+    final snap = await ContextCollectorService.instance.captureNow(userId: uid);
+    ref.invalidate(_snapshotsProvider);
+    if (!mounted) return;
+    final appCount = snap?.foregroundApps.length ?? 0;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(snap != null
+          ? 'Snapshot captured ($appCount active apps recorded)'
+          : 'Captured a new live context snapshot'),
+    ));
+  }
+
+  Future<void> _showCsvPath() async {
+    final file = await ContextCollectorService.csvFile;
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('CSV file: ${file.path}'),
+      action: SnackBarAction(
+        label: 'Copy path',
+        onPressed: () => Clipboard.setData(ClipboardData(text: file.path)),
+      ),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     final snapshotsAsync = ref.watch(_snapshotsProvider);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final all = snapshotsAsync.value;
+    final filtered = all == null ? null : _filter(all);
 
-    return Entrance(
+    const tabs = ['All', 'High RAM (>70%)', 'On battery', 'Office Wi-Fi'];
+
+    return PageScaffold(
       id: 'logs',
-      child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // ── Header ─────────────────────────────────────────
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  gradient: GlassConstants.violetGradient,
-                  borderRadius: GlassConstants.smallRadius,
-                  boxShadow: GlassConstants.accentShadow,
-                ),
-                child: const Icon(Icons.receipt_long_rounded,
-                    color: Colors.white, size: 22),
-              ),
-              const SizedBox(width: 14),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('BEHAVIORAL LOGS',
-                      style: theme.textTheme.headlineLarge
-                          ?.copyWith(letterSpacing: 4)),
-                  Text('Context snapshots & telemetry recorded by ZARI',
-                      style: theme.textTheme.bodyMedium),
-                ],
-              ),
-              const Spacer(),
-              // Force snapshot button
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final svc = ref.read(firebaseServiceProvider);
-                  final uid = svc.currentUser?.uid ?? 'local_user';
-                  final snap = await ContextCollectorService.instance.captureNow(userId: uid);
-                  ref.invalidate(_snapshotsProvider);
-                  if (context.mounted) {
-                    final appCount = snap?.foregroundApps.length ?? 0;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        backgroundColor: isDark ? const Color(0xFF1E2139) : GlassConstants.cardBackground,
-                        content: Text(
-                          snap != null
-                              ? 'Live snapshot captured! ($appCount active apps recorded)'
-                              : 'Captured new live context snapshot!',
-                          style: const TextStyle(
-                            fontFamily: 'JetBrainsMono',
-                            color: GlassConstants.neonCyan,
-                          ),
-                        ),
-                      ),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.camera_alt_outlined, size: 16),
-                label: const Text('CAPTURE NOW',
-                    style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600)),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: GlassConstants.neonCyan,
-                  side: const BorderSide(color: GlassConstants.neonCyan),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: GlassConstants.smallRadius),
-                ),
-              ),
-              const SizedBox(width: 10),
-              // CSV Path / Export button
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final file = await ContextCollectorService.csvFile;
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        backgroundColor: isDark ? const Color(0xFF1E2139) : GlassConstants.cardBackground,
-                        content: Text(
-                          'CSV Path: ${file.path}',
-                          style: const TextStyle(
-                            fontFamily: 'JetBrainsMono',
-                            fontSize: 12,
-                            color: GlassConstants.neonGreen,
-                          ),
-                        ),
-                        action: SnackBarAction(
-                          label: 'COPY',
-                          textColor: GlassConstants.neonCyan,
-                          onPressed: () {
-                            Clipboard.setData(ClipboardData(text: file.path));
-                          },
-                        ),
-                      ),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.file_download_outlined, size: 16),
-                label: const Text('CSV FILE',
-                    style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600)),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: GlassConstants.neonGreen,
-                  side: const BorderSide(color: GlassConstants.neonGreen),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: GlassConstants.smallRadius),
-                ),
-              ),
-              const SizedBox(width: 10),
-              // Refresh button
-              IconButton(
-                onPressed: () => ref.invalidate(_snapshotsProvider),
-                icon: const Icon(Icons.refresh_rounded),
-                tooltip: 'Refresh snapshots',
-                style: IconButton.styleFrom(
-                  backgroundColor: isDark ? GlassConstants.neonCyan.withValues(alpha: 0.15) : GlassConstants.cyanFill,
-                  foregroundColor: GlassConstants.neonCyan,
-                ),
-              ),
-            ],
+      header: PageHeader(
+        eyebrow: 'Monitor',
+        title: 'Behavioral logs',
+        subtitle: all == null
+            ? 'Context snapshots and telemetry recorded by ZARI.'
+            : '${all.length} context snapshots recorded'
+              '${filtered!.length != all.length ? ' · ${filtered.length} match the filter' : ''}',
+        actions: [
+          FilledButton.icon(
+            onPressed: _captureNow,
+            icon: const Icon(Icons.camera_alt_outlined, size: 16),
+            label: const Text('Capture now'),
           ),
-          const SizedBox(height: 20),
-
-          // ── Stats bar ──────────────────────────────────────
-          snapshotsAsync.whenOrNull(
-            data: (snapshots) => snapshots.isNotEmpty
-                ? _SnapshotsStatsBar(snapshots: snapshots, isDark: isDark)
-                : const SizedBox.shrink(),
-          ) ?? const SizedBox.shrink(),
-
-          const SizedBox(height: 16),
-
-          // ── Search & Filter Controls ───────────────────────
-          Row(
-            children: [
-              // Search text box
-              Expanded(
-                child: Container(
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF0B0D10) : GlassConstants.inputBackground,
-                    borderRadius: GlassConstants.smallRadius,
-                    border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
-                  ),
-                  child: TextField(
-                    onChanged: (val) => setState(() => _searchQuery = val),
-                    style: TextStyle(
-                      fontFamily: 'JetBrainsMono',
-                      fontSize: 12,
-                      color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
-                    ),
-                    decoration: InputDecoration(
-                      hintText: 'Search by app name, WiFi SSID, or session ID...',
-                      hintStyle: TextStyle(
-                        fontFamily: 'JetBrainsMono',
-                        fontSize: 12,
-                        color: isDark ? const Color(0xFF8A929E) : Colors.grey,
-                      ),
-                      prefixIcon: Icon(Icons.search_rounded, size: 18, color: isDark ? const Color(0xFF8A929E) : Colors.grey),
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              // Filter chips
-              _FilterChipTab(
-                label: 'All',
-                index: 0,
-                activeTab: _activeTab,
-                onTap: () => setState(() => _activeTab = 0),
-              ),
-              const SizedBox(width: 8),
-              _FilterChipTab(
-                label: 'High RAM (>70%)',
-                index: 1,
-                activeTab: _activeTab,
-                onTap: () => setState(() => _activeTab = 1),
-              ),
-              const SizedBox(width: 8),
-              _FilterChipTab(
-                label: 'On Battery',
-                index: 2,
-                activeTab: _activeTab,
-                onTap: () => setState(() => _activeTab = 2),
-              ),
-              const SizedBox(width: 8),
-              _FilterChipTab(
-                label: 'Office WiFi',
-                index: 3,
-                activeTab: _activeTab,
-                onTap: () => setState(() => _activeTab = 3),
-              ),
-            ],
+          OutlinedButton.icon(
+            onPressed: _showCsvPath,
+            icon: const Icon(Icons.file_download_outlined, size: 16),
+            label: const Text('CSV file'),
           ),
-          const SizedBox(height: 16),
-
-          // ── Snapshots list ──────────────────────────────────
-          Expanded(
-            child: snapshotsAsync.when(
-              // Placeholder rows shaped like the real cards.
-              loading: () => Column(
-                children: [
-                  for (var i = 0; i < 4; i++) ...[
-                    const Skeleton(height: 96, radius: 12),
-                    const SizedBox(height: 10),
-                  ],
-                ],
-              ),
-              error: (e, _) => Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.error_outline_rounded,
-                        size: 48, color: GlassConstants.neonRed),
-                    const SizedBox(height: 16),
-                    Text('Error loading snapshots',
-                        style: theme.textTheme.headlineMedium
-                            ?.copyWith(color: GlassConstants.neonRed)),
-                    const SizedBox(height: 8),
-                    Text(e.toString(),
-                        style: const TextStyle(
-                            fontFamily: 'JetBrainsMono',
-                            fontSize: 11,
-                            color: GlassConstants.neonRed)),
-                  ],
-                ),
-              ),
-              data: (snapshots) {
-                // Apply filters
-                final filtered = snapshots.where((s) {
-                  // Search query filter
-                  if (_searchQuery.isNotEmpty) {
-                    final q = _searchQuery.toLowerCase();
-                    final appMatch =
-                        s.foregroundApps.any((a) => a.toLowerCase().contains(q));
-                    final ssidMatch =
-                        s.wifiSsid?.toLowerCase().contains(q) ?? false;
-                    final sessionMatch =
-                        s.loginSessionId.toLowerCase().contains(q);
-                    if (!appMatch && !ssidMatch && !sessionMatch) return false;
-                  }
-
-                  // Tab filter
-                  if (_activeTab == 1 && s.ramUsagePercent <= 70) return false;
-                  if (_activeTab == 2 && s.isCharging) return false;
-                  if (_activeTab == 3 && !s.isOfficeNetwork) return false;
-
-                  return true;
-                }).toList();
-
-                // A filter or search change cross-fades the list.
-                return AnimatedSwitcher(
-                  duration: Motion.of(context, Motion.panel),
-                  child: filtered.isEmpty
-                      ? _EmptyLogsState(key: const ValueKey('empty'), isDark: isDark)
-                      : ListView.separated(
-                          key: ValueKey('$_activeTab|$_searchQuery'),
-                          itemCount: filtered.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 10),
-                          itemBuilder: (_, i) {
-                            final card = _SnapshotCard(snapshot: filtered[i], isDark: isDark);
-                            // Only the first screen of rows slides in (a new snapshot arrives at the top);
-                            // rows reached by scrolling are already at rest.
-                            return i < 8
-                                ? Entrance(id: 'log:${filtered[i].capturedAt.millisecondsSinceEpoch}', index: i, child: card)
-                                : card;
-                          },
-                        ),
-                );
-              },
-            ),
+          IconButton.outlined(
+            onPressed: () => ref.invalidate(_snapshotsProvider),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            tooltip: 'Refresh snapshots',
           ),
         ],
       ),
-      ),
+      sections: [
+        if (all != null && all.isNotEmpty) _SnapshotsStatsBar(snapshots: all, isDark: isDark),
+        // ── Search & filter: chips wrap under the search box on narrow windows ──
+        LayoutBuilder(builder: (context, c) => Wrap(
+          spacing: 8,
+          runSpacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            SizedBox(
+              // Full row on narrow pages, so the filter chips stay together on the next line.
+              width: c.maxWidth < 980 ? c.maxWidth : 380,
+              height: 42,
+              child: TextField(
+                onChanged: (val) => setState(() => _searchQuery = val),
+                style: const TextStyle(fontSize: 13),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  hintText: 'Search app, Wi-Fi name or session ID',
+                  prefixIcon: Icon(Icons.search_rounded, size: 18),
+                  contentPadding: EdgeInsets.symmetric(vertical: 10),
+                ),
+              ),
+            ),
+            for (var i = 0; i < tabs.length; i++)
+              _FilterChipTab(
+                label: tabs[i],
+                index: i,
+                activeTab: _activeTab,
+                onTap: () => setState(() => _activeTab = i),
+              ),
+          ],
+        )),
+      ],
+      slivers: [
+        snapshotsAsync.when(
+          // Placeholder rows shaped like the real cards.
+          loading: () => SliverList.separated(
+            itemCount: 4,
+            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            itemBuilder: (_, __) => const Skeleton(height: 96, radius: 12),
+          ),
+          error: (e, _) => SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 48),
+              child: Column(
+                children: [
+                  const EmptyMark(Icons.receipt_long_rounded, color: GlassConstants.neonRed),
+                  const SizedBox(height: 16),
+                  Text('Error loading snapshots',
+                      style: theme.textTheme.headlineMedium?.copyWith(color: GlassConstants.neonRed)),
+                  const SizedBox(height: 8),
+                  Text(e.toString(), style: const TextStyle(fontSize: 11, color: GlassConstants.neonRed)),
+                ],
+              ),
+            ),
+          ),
+          data: (_) => filtered!.isEmpty
+              ? SliverToBoxAdapter(child: _EmptyLogsState(isDark: isDark))
+              : SliverList.separated(
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (_, i) {
+                    final card = _SnapshotCard(snapshot: filtered[i], isDark: isDark);
+                    // Only the first screen of rows slides in (a new snapshot arrives at the top);
+                    // rows reached by scrolling are already at rest.
+                    return i < 8
+                        ? Entrance(id: 'log:${filtered[i].capturedAt.millisecondsSinceEpoch}', index: i, child: card)
+                        : card;
+                  },
+                ),
+        ),
+      ],
     );
   }
 }
@@ -413,13 +274,11 @@ class _StatChip extends StatelessWidget {
           const SizedBox(width: 6),
           Text('$label  ',
               style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
                   fontSize: 9,
                   color: color.withValues(alpha: 0.7))),
           AnimatedNumber(value,
               duration: Motion.chart,
               style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: color)),
@@ -461,18 +320,17 @@ class _FilterChipTab extends StatelessWidget {
           border: Border.all(
             color: isSelected
                 ? GlassConstants.neonCyan
-                : (isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
+                : (isDark ? const Color(0xFF222222) : GlassConstants.borderWeak),
           ),
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontFamily: 'JetBrainsMono',
             fontSize: 11,
             fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
             color: isSelected
                 ? GlassConstants.neonCyan
-                : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
+                : (isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted),
           ),
         ),
       ),
@@ -483,30 +341,19 @@ class _FilterChipTab extends StatelessWidget {
 // ── Empty State ───────────────────────────────────────────────
 class _EmptyLogsState extends StatelessWidget {
   final bool isDark;
-  const _EmptyLogsState({super.key, required this.isDark});
+  const _EmptyLogsState({required this.isDark});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Center(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 40),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 96,
-            height: 96,
-            decoration: BoxDecoration(
-              color: GlassConstants.neonViolet.withValues(alpha: 0.08),
-              shape: BoxShape.circle,
-            ),
-            alignment: Alignment.center,
-            child: const Icon(Icons.receipt_long_rounded,
-                size: 48, color: GlassConstants.neonViolet),
-          ),
+          const EmptyMark(Icons.receipt_long_rounded),
           const SizedBox(height: 24),
-          Text('NO MATCHING LOGS',
-              style: theme.textTheme.headlineMedium
-                  ?.copyWith(color: GlassConstants.neonViolet, letterSpacing: 4)),
+          Text('No matching logs', style: theme.textTheme.headlineMedium),
           const SizedBox(height: 12),
           Text(
             'ZARI continuously records context snapshots every few minutes.',
@@ -515,7 +362,7 @@ class _EmptyLogsState extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            'Click "CAPTURE NOW" above to trigger an immediate snapshot.',
+            'Use "Capture now" above to record one right away, or clear the search and filters.',
             style: theme.textTheme.bodyMedium,
             textAlign: TextAlign.center,
           ),
@@ -523,9 +370,9 @@ class _EmptyLogsState extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF12151A) : GlassConstants.cyanFill,
+              color: isDark ? const Color(0xFF0D0D0D) : GlassConstants.cyanFill,
               borderRadius: GlassConstants.smallRadius,
-              border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderPrimary),
+              border: Border.all(color: isDark ? const Color(0xFF222222) : GlassConstants.borderPrimary),
             ),
             child: const Row(
               mainAxisSize: MainAxisSize.min,
@@ -536,7 +383,6 @@ class _EmptyLogsState extends StatelessWidget {
                 Text(
                   'Snapshots are logged to SQLite and Documents\\ZARI_Data\\context_snapshots.csv.',
                   style: TextStyle(
-                      fontFamily: 'JetBrainsMono',
                       fontSize: 10,
                       color: GlassConstants.neonCyan),
                 ),
@@ -618,7 +464,6 @@ class _SnapshotCardState extends State<_SnapshotCard> {
                       Text(
                         fmt.format(s.capturedAt),
                         style: const TextStyle(
-                          fontFamily: 'JetBrainsMono',
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                           color: GlassConstants.neonViolet,
@@ -630,9 +475,8 @@ class _SnapshotCardState extends State<_SnapshotCard> {
                           Text(
                             '$dayStr (${s.isWeekend ? "Weekend" : "Weekday"})  •  Hour ${s.hourOfDay.toString().padLeft(2, '0')}:00',
                             style: TextStyle(
-                              fontFamily: 'JetBrainsMono',
                               fontSize: 10,
-                              color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
+                              color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted,
                             ),
                           ),
                           if (s.isOfficeNetwork) ...[
@@ -647,7 +491,6 @@ class _SnapshotCardState extends State<_SnapshotCard> {
                               child: const Text(
                                 'OFFICE',
                                 style: TextStyle(
-                                  fontFamily: 'JetBrainsMono',
                                   fontSize: 8,
                                   fontWeight: FontWeight.w700,
                                   color: GlassConstants.neonCyan,
@@ -673,7 +516,6 @@ class _SnapshotCardState extends State<_SnapshotCard> {
                     child: Text(
                       s.userId == 'background' ? 'BACKGROUND' : 'LIVE AGENT',
                       style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
                         fontSize: 9,
                         fontWeight: FontWeight.w700,
                         color: s.userId == 'background'
@@ -753,10 +595,9 @@ class _SnapshotCardState extends State<_SnapshotCard> {
                     child: Text(
                       'APPS:',
                       style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
-                        color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
+                        color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted,
                       ),
                     ),
                   ),
@@ -765,9 +606,8 @@ class _SnapshotCardState extends State<_SnapshotCard> {
                         ? Text(
                             'No active foreground apps captured',
                             style: TextStyle(
-                              fontFamily: 'JetBrainsMono',
                               fontSize: 11,
-                              color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
+                              color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted,
                             ),
                           )
                         : Wrap(
@@ -779,24 +619,19 @@ class _SnapshotCardState extends State<_SnapshotCard> {
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: isDark ? const Color(0xFF12151A) : GlassConstants.cyanFill,
+                                  color: isDark ? const Color(0xFF0D0D0D) : GlassConstants.cyanFill,
                                   borderRadius: GlassConstants.smallRadius,
                                   border: Border.all(
-                                      color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
+                                      color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak),
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Icon(
-                                      Icons.apps_rounded,
-                                      size: 11,
-                                      color: GlassConstants.neonCyan,
-                                    ),
-                                    const SizedBox(width: 5),
+                                    AppIcon(app, size: 16),
+                                    const SizedBox(width: 6),
                                     Text(
                                       friendly,
                                       style: TextStyle(
-                                        fontFamily: 'JetBrainsMono',
                                         fontSize: 11,
                                         fontWeight: FontWeight.w500,
                                         color: isDark
@@ -848,7 +683,6 @@ class _MetricBadge extends StatelessWidget {
           Text(
             label,
             style: TextStyle(
-              fontFamily: 'JetBrainsMono',
               fontSize: 10,
               fontWeight: FontWeight.w600,
               color: color,

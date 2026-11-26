@@ -40,5 +40,7 @@
 | [logs/backend/2026-11-24-launch-hit-rate-preload-accuracy.md](logs/backend/2026-11-24-launch-hit-rate-preload-accuracy.md) | Live hit rate per app launch; Preload Accuracy (top-3) | done | 2026-11-24 | 2026-11-24 |
 | [logs/backend/2026-11-24-focused-app-label-test.md](logs/backend/2026-11-24-focused-app-label-test.md) | Test: focused-app labels vs current snapshot labels | done | 2026-11-24 | 2026-11-24 |
 | [logs/backend/2026-11-24-retrain-install-check-per-user-accuracy.md](logs/backend/2026-11-24-retrain-install-check-per-user-accuracy.md) | Retrain only if better; per-preload accuracy; pre-launch scoring fix; release | done | 2026-11-24 | 2026-11-24 |
+| [logs/frontend/2026-11-26-premium-ui-revamp.md](logs/frontend/2026-11-26-premium-ui-revamp.md) | Premium UI revamp, opening video removed, split auth screens | done | 2026-11-26 | 2026-11-27 |
+| [logs/frontend/2026-11-27-layout-redesign-illustrations.md](logs/frontend/2026-11-27-layout-redesign-illustrations.md) | Layout redesign, taste-skill look, real app icons, RAM section | done | 2026-11-27 | 2026-11-27 |
 
 Moved-out files (local only): see [rough/README.md](rough/README.md).

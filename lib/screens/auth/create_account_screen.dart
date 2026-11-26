@@ -18,7 +18,7 @@ import '../../core/router/app_router.dart';
 import '../../services/email_address_validator.dart';
 import '../../services/firebase_service.dart';
 import '../../services/profile_service.dart';
-import '../../widgets/glass_card.dart';
+import '../../widgets/auth_split_layout.dart';
 import '../../core/motion/motion.dart';
 
 class CreateAccountScreen extends ConsumerStatefulWidget {
@@ -28,8 +28,7 @@ class CreateAccountScreen extends ConsumerStatefulWidget {
   ConsumerState<CreateAccountScreen> createState() => _CreateAccountScreenState();
 }
 
-class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
-    with SingleTickerProviderStateMixin {
+class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen> {
   final _formKey        = GlobalKey<FormState>();
   final _emailCtrl      = TextEditingController();
   final _passwordCtrl   = TextEditingController();
@@ -49,26 +48,12 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
   int _resendCooldown = 0;
   Timer? _cooldownTimer;
 
-  late final AnimationController _fadeCtrl;
-  late final Animation<double>   _fadeAnim;
-
-  @override
-  void initState() {
-    super.initState();
-    _fadeCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 500),
-    )..forward();
-    _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOutCubic);
-  }
-
   @override
   void dispose() {
     _cooldownTimer?.cancel();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
     _confirmCtrl.dispose();
-    _fadeCtrl.dispose();
     super.dispose();
   }
 
@@ -120,10 +105,10 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
   }
 
   String _strengthLabel(int s) {
-    if (s <= 1) return 'WEAK';
-    if (s == 2) return 'FAIR';
-    if (s == 3) return 'STRONG';
-    return 'EXCELLENT';
+    if (s <= 1) return 'Weak';
+    if (s == 2) return 'Fair';
+    if (s == 3) return 'Strong';
+    return 'Excellent';
   }
 
   String _friendlyAuthError(FirebaseAuthException e) {
@@ -300,27 +285,29 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
     final score  = _strengthScore(pw);
     final sColor = _strengthColor(score);
 
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      body: SizedBox.expand(
-        child: FadeTransition(
-          opacity: _fadeAnim,
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: SingleChildScrollView(
-                  child: GlassCard(
-                    padding: const EdgeInsets.all(32),
-                    child: _step == 0
-                        ? _buildCredentialsForm(theme, isDark, score, sColor)
-                        : _buildActivationScreen(theme, isDark),
-                  ),
-                ),
-              ),
-            ),
-          ),
+    return AuthSplitLayout(
+      headline: _step == 0
+          ? 'Stop waiting on apps to open.'
+          : 'One click left.',
+      body: _step == 0
+          ? 'ZARI learns the rhythm of your day, predicts the app you need next '
+            'and has it loaded into memory before you click.'
+          : 'Confirm your email and ZARI starts learning your routine '
+            'from the very next app you open.',
+      topAction: _step == 0
+          ? AuthSwitchLink(
+              question: 'Already have an account?',
+              action: 'Sign in',
+              onTap: _isLoading ? null : () => context.go(AppRoutes.signIn),
+            )
+          : null,
+      child: AnimatedSwitcher(
+        duration: Motion.of(context, Motion.slide),
+        child: KeyedSubtree(
+          key: ValueKey(_step),
+          child: _step == 0
+              ? _buildCredentialsForm(theme, isDark, score, sColor)
+              : _buildActivationScreen(theme, isDark),
         ),
       ),
     );
@@ -335,46 +322,13 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header Row
-          Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: GlassConstants.neonViolet,
-                  borderRadius: GlassConstants.defaultRadius,
-                ),
-                alignment: Alignment.center,
-                child: Text('Z', style: theme.textTheme.headlineSmall?.copyWith(color: Colors.white)),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Create account', style: theme.textTheme.headlineSmall),
-                    Text(
-                      'Set your login credentials',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: 'Back to Welcome',
-                onPressed: _isLoading ? null : () => context.go(AppRoutes.welcome),
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ],
+          const AuthHeader(
+            title: 'Create your account',
+            subtitle: 'Two minutes to set up. Faster every day after.',
           ),
-          const SizedBox(height: 20),
-          const Divider(),
-          const SizedBox(height: 24),
 
           // Email Field
+          const AuthFieldLabel('Email'),
           TextFormField(
             controller: _emailCtrl,
             enabled: !_isLoading,
@@ -382,14 +336,14 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
             autofillHints: const [AutofillHints.email, AutofillHints.username],
             validator: _validateEmail,
             decoration: const InputDecoration(
-              labelText: 'Email Address *',
               hintText: 'you@example.com',
               prefixIcon: Icon(Icons.email_outlined, size: 18),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
 
           // Password Field
+          const AuthFieldLabel('Password'),
           TextFormField(
             controller: _passwordCtrl,
             enabled: !_isLoading,
@@ -398,8 +352,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
             validator: _validatePassword,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              labelText: 'Password *',
-              hintText: 'Min 8 characters',
+              hintText: 'At least 8 characters',
               prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
               suffixIcon: IconButton(
                 onPressed: _isLoading ? null : () => setState(() => _obscurePw = !_obscurePw),
@@ -432,19 +385,18 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
                 Text(
                   _strengthLabel(score),
                   style: TextStyle(
-                    fontFamily: 'JetBrainsMono',
-                    fontSize: 10,
-                    letterSpacing: 1.5,
+                    fontSize: 12,
                     color: sColor,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
             ),
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
 
           // Confirm Password Field
+          const AuthFieldLabel('Confirm password'),
           TextFormField(
             controller: _confirmCtrl,
             enabled: !_isLoading,
@@ -453,8 +405,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
             validator: _validateConfirm,
             onFieldSubmitted: (_) => (!_isLoading) ? _createAccountAndRequestActivation() : null,
             decoration: InputDecoration(
-              labelText: 'Confirm Password *',
-              hintText: 'Re-enter password',
+              hintText: 'Type it again',
               prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
               suffixIcon: IconButton(
                 onPressed: _isLoading ? null : () => setState(() => _obscureConfirm = !_obscureConfirm),
@@ -474,12 +425,10 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
               Checkbox(
                 value: _agree,
                 onChanged: _isLoading ? null : (v) => setState(() => _agree = v ?? false),
-                side: const BorderSide(color: GlassConstants.borderMedium),
-                activeColor: GlassConstants.neonCyan,
               ),
               Expanded(
                 child: Text(
-                  'I accept the ZARI Terms & Privacy Policy.',
+                  'I agree to the ZARI Terms and Privacy Policy.',
                   style: theme.textTheme.bodyMedium,
                 ),
               ),
@@ -526,13 +475,9 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
           // Submit button
           SizedBox(
             width: double.infinity,
-            height: 48,
+            height: 50,
             child: ElevatedButton.icon(
               onPressed: _isLoading ? null : _createAccountAndRequestActivation,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: GlassConstants.neonViolet,
-                foregroundColor: Colors.white,
-              ),
               icon: AnimatedSwitcher(duration: Motion.of(context, Motion.panel), child: _isLoading
                   ? const SizedBox(
                       width: 18,
@@ -540,25 +485,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
                       child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                     )
                   : const Icon(Icons.arrow_forward_rounded, size: 18)),
-              label: Text(
-                _isLoading ? 'Creating account…' : 'Next',
-                style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // Already have account
-          Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('Already have an account? ', style: theme.textTheme.bodyMedium),
-                TextButton(
-                  onPressed: _isLoading ? null : () => context.go(AppRoutes.signIn),
-                  child: const Text('Sign In'),
-                ),
-              ],
+              label: Text(_isLoading ? 'Creating account…' : 'Create account'),
             ),
           ),
         ],
@@ -601,7 +528,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
         Text(
           'We have sent a verification email with an activation button to:',
           style: theme.textTheme.bodyMedium?.copyWith(
-            color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
+            color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted,
           ),
           textAlign: TextAlign.center,
         ),
@@ -618,7 +545,6 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
           child: Text(
             email,
             style: const TextStyle(
-              fontFamily: 'JetBrainsMono',
               fontWeight: FontWeight.w700,
               fontSize: 14,
               color: GlassConstants.neonCyan,
@@ -752,7 +678,7 @@ class _CreateAccountScreenState extends ConsumerState<CreateAccountScreen>
             _successMsg = null;
           }),
           icon: const Icon(Icons.edit_outlined, size: 14),
-          label: const Text('Change Email or Password', style: TextStyle(fontSize: 12)),
+          label: const Text('Change email or password', style: TextStyle(fontSize: 12)),
         ),
       ],
     );

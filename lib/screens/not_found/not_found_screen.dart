@@ -6,7 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/constants/glass_constants.dart';
+import '../../widgets/app_icon.dart';
 
 class NotFoundScreen extends StatelessWidget {
   const NotFoundScreen({super.key});
@@ -15,36 +15,26 @@ class NotFoundScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      backgroundColor: const Color(0xFF08090B),
       body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.error_outline_rounded,
-              size: 72,
-              color: GlassConstants.neonRed,
-            ),
-            const SizedBox(height: 24),
-            Text(
-              '404',
-              style: theme.textTheme.displayLarge?.copyWith(
-                color: GlassConstants.neonRed,
-                letterSpacing: 8,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const EmptyMark(Icons.explore_off_outlined),
+              const SizedBox(height: 28),
+              Text('This page wandered off', style: theme.textTheme.headlineMedium),
+              const SizedBox(height: 8),
+              Text("The link points somewhere ZARI doesn't have. Your data is fine.",
+                  style: theme.textTheme.bodyMedium, textAlign: TextAlign.center),
+              const SizedBox(height: 28),
+              FilledButton.icon(
+                onPressed: () => context.go('/dashboard'),
+                icon: const Icon(Icons.home_rounded, size: 18),
+                label: const Text('Back to dashboard'),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'PAGE NOT FOUND',
-              style: theme.textTheme.labelLarge,
-            ),
-            const SizedBox(height: 32),
-            OutlinedButton.icon(
-              onPressed: () => context.go('/dashboard'),
-              icon: const Icon(Icons.home_rounded),
-              label: const Text('BACK TO DASHBOARD'),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

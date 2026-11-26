@@ -1,8 +1,10 @@
 // ============================================================
 //  core/theme/app_theme.dart
 //  ZARI – Light + Dark Material 3 themes
-//  Alabaster (light) / Charcoal Ink (dark) grounds, cobalt accent.
-//  Space Grotesk headings, Inter text, JetBrains Mono for data.
+//  Dealt by taste-skill for a software page: palette "Candy on black"
+//  (#000 ground, #0d0d0d surface, aqua #93F1F7 accent), type Urbanist
+//  (display 500-600, tight tracking) with DM Mono for figures.
+//  Light mode keeps the same system on paper with a deeper teal.
 // ============================================================
 
 import 'package:flutter/material.dart';
@@ -26,19 +28,19 @@ abstract final class AppTheme {
     border:  GlassConstants.borderWeak,
     text:    GlassConstants.textPrimary,
     muted:   GlassConstants.textMuted,
-    primary: GlassConstants.neonViolet,
+    primary: Color(0xFF0B8C96), // teal, 4.6:1 on white
     input:   GlassConstants.inputBackground,
   );
 
   static const _dark = _Palette(
-    bg:      Color(0xFF0B0D10),
-    surface: Color(0xFF12151A),
-    card:    Color(0xFF12151A),
-    border:  Color(0xFF262B33),
-    text:    Color(0xFFE6E8EB),
-    muted:   Color(0xFF8A929E),
-    primary: Color(0xFF5B9BF0), // lighter cobalt: 6.8:1 on the dark card
-    input:   Color(0xFF171B21),
+    bg:      Color(0xFF000000),
+    surface: Color(0xFF0D0D0D),
+    card:    Color(0xFF0D0D0D),
+    border:  Color(0xFF222222),
+    text:    Color(0xFFFFFFFF),
+    muted:   Color(0xFF9C9C9C),
+    primary: Color(0xFF93F1F7), // dealt aqua: 15:1 on black
+    input:   Color(0xFF151515),
   );
 
   static ThemeData get lightTheme => _build(Brightness.light, _light);
@@ -50,7 +52,7 @@ abstract final class AppTheme {
     final scheme = base.copyWith(
       surface:                 p.surface,
       primary:                 p.primary,
-      onPrimary:               isDark ? const Color(0xFF0B0D10) : Colors.white,
+      onPrimary:               isDark ? Colors.black : Colors.white,
       secondary:               GlassConstants.neonCyan,
       onSecondary:             Colors.white,
       tertiary:                GlassConstants.neonGreen,
@@ -63,11 +65,14 @@ abstract final class AppTheme {
     );
 
     TextStyle head(double size, FontWeight w, [double ls = 0]) =>
-        GoogleFonts.spaceGrotesk(fontSize: size, fontWeight: w, letterSpacing: ls, color: p.text, height: 1.15);
+        GoogleFonts.urbanist(fontSize: size, fontWeight: w, letterSpacing: ls, color: p.text, height: 1.1);
     TextStyle body(double size, FontWeight w, Color c) =>
-        GoogleFonts.inter(fontSize: size, fontWeight: w, color: c, height: 1.45);
+        GoogleFonts.urbanist(fontSize: size, fontWeight: w, color: c, height: 1.45);
+    // Small eyebrow labels, tracked out, muted.
+    TextStyle label(double size, Color c, [FontWeight w = FontWeight.w600]) =>
+        GoogleFonts.urbanist(fontSize: size, fontWeight: w, letterSpacing: 0.6, color: c, height: 1.3);
 
-    final radius = BorderRadius.circular(8);
+    final radius = BorderRadius.circular(12);
     OutlineInputBorder field(Color c, [double w = 1]) =>
         OutlineInputBorder(borderRadius: radius, borderSide: BorderSide(color: c, width: w));
 
@@ -76,27 +81,27 @@ abstract final class AppTheme {
       brightness: b,
       colorScheme: scheme,
       scaffoldBackgroundColor: p.bg,
-      fontFamily: GoogleFonts.inter().fontFamily,
+      fontFamily: GoogleFonts.urbanist().fontFamily,
       textTheme: TextTheme(
-        displayLarge:   head(52, FontWeight.w700, -1.2),
-        displayMedium:  head(40, FontWeight.w700, -0.8),
-        headlineLarge:  head(30, FontWeight.w700, -0.5),
-        headlineMedium: head(24, FontWeight.w700, -0.3),
-        headlineSmall:  head(20, FontWeight.w600, -0.2),
-        titleLarge:     body(17, FontWeight.w600, p.text),
-        titleMedium:    body(15, FontWeight.w600, p.text),
-        titleSmall:     body(13, FontWeight.w600, p.text),
-        bodyLarge:      body(15, FontWeight.w400, p.text),
-        bodyMedium:     body(14, FontWeight.w400, p.muted),
-        bodySmall:      body(12, FontWeight.w400, p.muted),
-        labelLarge:     GoogleFonts.jetBrainsMono(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: p.primary),
-        labelMedium:    GoogleFonts.jetBrainsMono(fontSize: 11, fontWeight: FontWeight.w500, letterSpacing: 0.6, color: p.muted),
-        labelSmall:     GoogleFonts.jetBrainsMono(fontSize: 10, fontWeight: FontWeight.w500, letterSpacing: 0.8, color: p.muted),
+        displayLarge:   head(56, FontWeight.w600, -2.2),
+        displayMedium:  head(42, FontWeight.w600, -1.6),
+        headlineLarge:  head(32, FontWeight.w600, -1.1),
+        headlineMedium: head(24, FontWeight.w600, -0.7),
+        headlineSmall:  head(20, FontWeight.w600, -0.4),
+        titleLarge:     body(18, FontWeight.w600, p.text),
+        titleMedium:    body(16, FontWeight.w600, p.text),
+        titleSmall:     body(14, FontWeight.w600, p.text),
+        bodyLarge:      body(16, FontWeight.w500, p.text),
+        bodyMedium:     body(14.5, FontWeight.w500, p.muted),
+        bodySmall:      body(12.5, FontWeight.w500, p.muted),
+        labelLarge:     label(12.5, p.primary),
+        labelMedium:    label(12, p.muted),
+        labelSmall:     label(11, p.muted),
       ),
       appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent, elevation: 0, scrolledUnderElevation: 0,
         foregroundColor: p.text,
-        titleTextStyle: head(20, FontWeight.w600, -0.2),
+        titleTextStyle: head(20, FontWeight.w600, -0.4),
       ),
       cardTheme: CardThemeData(
         color: p.card, elevation: 0, shadowColor: Colors.transparent,
@@ -128,7 +133,7 @@ abstract final class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: p.text,
-          side: BorderSide(color: isDark ? const Color(0xFF353B45) : GlassConstants.borderMedium),
+          side: BorderSide(color: isDark ? const Color(0xFF2E2E2E) : GlassConstants.borderMedium),
           textStyle: body(14, FontWeight.w600, p.text),
           minimumSize: const Size(0, 44),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -169,15 +174,15 @@ abstract final class AppTheme {
       dividerTheme: DividerThemeData(color: p.border, thickness: 1, space: 1),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFFE6E8EB) : const Color(0xFF16181D),
-          borderRadius: BorderRadius.circular(6),
+          color: isDark ? const Color(0xFFF2F2F2) : const Color(0xFF16181D),
+          borderRadius: BorderRadius.circular(8),
         ),
         textStyle: body(12, FontWeight.w500, isDark ? const Color(0xFF16181D) : Colors.white),
         waitDuration: const Duration(milliseconds: 400),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isDark ? const Color(0xFF1F242B) : const Color(0xFF16181D),
+        backgroundColor: isDark ? const Color(0xFF1A1A1A) : const Color(0xFF16181D),
         contentTextStyle: body(13, FontWeight.w500, Colors.white),
         shape: RoundedRectangleBorder(borderRadius: radius),
       ),

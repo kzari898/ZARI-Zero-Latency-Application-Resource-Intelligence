@@ -22,6 +22,7 @@ import '../../services/sqlite_service.dart';
 import '../../services/system_monitor.dart';
 import '../../services/theme_service.dart';
 import '../../widgets/glass_card.dart';
+import '../../widgets/page_layout.dart';
 import '../../core/motion/motion.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -144,7 +145,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF12151A),
+        backgroundColor: const Color(0xFF0D0D0D),
         shape: RoundedRectangleBorder(
           borderRadius: GlassConstants.largeRadius,
           side: const BorderSide(color: GlassConstants.neonAmber, width: 1.5),
@@ -158,7 +159,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         content: const Text(
           'This will purge all local behavioral logs and context snapshot telemetry. Your trained model and app settings will remain intact.',
-          style: TextStyle(color: Color(0xFFA3AAB5), fontSize: 13),
+          style: TextStyle(color: Color(0xFFB5B5B5), fontSize: 13),
         ),
         actions: [
           TextButton(
@@ -195,7 +196,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF12151A),
+        backgroundColor: const Color(0xFF0D0D0D),
         shape: RoundedRectangleBorder(
           borderRadius: GlassConstants.largeRadius,
           side: const BorderSide(color: GlassConstants.neonRed, width: 1.5),
@@ -209,7 +210,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         content: const Text(
           'WARNING: This action will permanently erase all behavioral logs, context vectors, and inference history on this computer.',
-          style: TextStyle(color: Color(0xFFA3AAB5), fontSize: 13),
+          style: TextStyle(color: Color(0xFFB5B5B5), fontSize: 13),
         ),
         actions: [
           TextButton(
@@ -246,7 +247,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final result = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF12151A),
+        backgroundColor: const Color(0xFF0D0D0D),
         shape: RoundedRectangleBorder(
           borderRadius: GlassConstants.largeRadius,
           side: BorderSide(
@@ -301,31 +302,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final prefs      = prefsState.value ?? const AppPrefs();
     final modelInfo  = prefs.modelInfo;
 
-    return Entrance(
-      id: 'settings',
-      child: SingleChildScrollView(
-      padding: const EdgeInsets.all(32),
+    final g = pageGutter(context);
+    final body = SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(g, 10, g, g + 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header
-          ShaderMask(
-            shaderCallback: (b) => GlassConstants.cyanGradient.createShader(b),
-            child: Text(
-              'SETTINGS & CONTROLS',
-              style: theme.textTheme.headlineLarge?.copyWith(
-                color: Colors.white,
-                letterSpacing: 5,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
+          const PageHeader(
+            eyebrow: 'Account',
+            title: 'Settings',
+            subtitle: 'Prediction engine, Green Mode, privacy and integrations. Changes save as you make them.',
           ),
-          const SizedBox(height: 8),
-          Text(
-            'Configure prediction engine parameters, Green Mode thresholds, privacy, and system integrations.',
-            style: theme.textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 26),
 
           // ── 1. AI Model Intelligence (Header Card) ─────────
           _ModelInfoCard(modelInfo: modelInfo, slots: prefs.maxPreloadApps),
@@ -354,9 +342,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 trailing: DropdownButton<int>(
                   value: prefs.retrainFrequencyDays,
                   underline: const SizedBox.shrink(),
-                  dropdownColor: const Color(0xFF171B21),
+                  dropdownColor: const Color(0xFF151515),
                   style: const TextStyle(
-                    fontFamily: 'JetBrainsMono',
                     fontSize: 12,
                     color: GlassConstants.neonCyan,
                     fontWeight: FontWeight.w700,
@@ -383,9 +370,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 trailing: DropdownButton<String>(
                   value: prefs.modelSource,
                   underline: const SizedBox.shrink(),
-                  dropdownColor: const Color(0xFF171B21),
+                  dropdownColor: const Color(0xFF151515),
                   style: const TextStyle(
-                    fontFamily: 'JetBrainsMono',
                     fontSize: 12,
                     color: GlassConstants.neonCyan,
                     fontWeight: FontWeight.w700,
@@ -433,7 +419,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         label: Text(
                           _isTraining ? 'TRAINING...' : 'TRAIN MODEL NOW',
                           style: const TextStyle(
-                            fontFamily: 'JetBrainsMono',
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                           ),
@@ -446,7 +431,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF12151A),
+                          color: const Color(0xFF0D0D0D),
                           borderRadius: GlassConstants.smallRadius,
                           border: Border.all(
                             color: _trainStatus.startsWith('Training complete')
@@ -476,7 +461,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               child: Text(
                                 _trainStatus,
                                 style: const TextStyle(
-                                  fontFamily: 'JetBrainsMono',
                                   fontSize: 10,
                                   color: Color(0xFF9B9ECF),
                                 ),
@@ -563,7 +547,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 color: GlassConstants.neonViolet,
                 trailing: DropdownButton<String>(
                   value: prefs.predictionFrequency,
-                  dropdownColor: isDark ? const Color(0xFF1C2128) : Colors.white,
+                  dropdownColor: isDark ? const Color(0xFF171717) : Colors.white,
                   underline: const SizedBox.shrink(),
                   items: const [
                     DropdownMenuItem(value: 'high', child: Text('Aggressive (3s)')),
@@ -634,7 +618,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                     Text(
                       '${prefs.maxPreloadApps}',
-                      style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 16, fontWeight: FontWeight.w700),
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                     ),
                     IconButton(
                       icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
@@ -808,7 +792,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 color: GlassConstants.neonAmber,
                 trailing: DropdownButton<int>(
                   value: prefs.dataRetentionDays,
-                  dropdownColor: isDark ? const Color(0xFF1C2128) : Colors.white,
+                  dropdownColor: isDark ? const Color(0xFF171717) : Colors.white,
                   underline: const SizedBox.shrink(),
                   items: const [
                     DropdownMenuItem(value: 7, child: Text('7 Days')),
@@ -1047,7 +1031,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: effectivePinned.map((app) => Chip(
-                      label: Text(app, style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11)),
+                      label: Text(app, style: const TextStyle(fontSize: 11)),
                       backgroundColor: GlassConstants.neonCyan.withValues(alpha: 0.12),
                       side: BorderSide(color: GlassConstants.neonCyan.withValues(alpha: 0.3)),
                       deleteIcon: const Icon(Icons.close_rounded, size: 14),
@@ -1085,7 +1069,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: effectiveBlacklisted.map((app) => Chip(
-                      label: Text(app, style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11)),
+                      label: Text(app, style: const TextStyle(fontSize: 11)),
                       backgroundColor: GlassConstants.neonRed.withValues(alpha: 0.12),
                       side: BorderSide(color: GlassConstants.neonRed.withValues(alpha: 0.3)),
                       deleteIcon: const Icon(Icons.close_rounded, size: 14),
@@ -1103,7 +1087,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             child: Text(
               'Z.A.R.I. v1.0.0 (Thesis Release)  •  Win32 Desktop Engine  •  Flutter 3.35',
               style: const TextStyle(
-                fontFamily: 'JetBrainsMono',
                 fontSize: 11,
                 color: GlassConstants.neonCyan,
               ),
@@ -1111,7 +1094,72 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
         ],
       ),
-    ),
+    );
+
+    // Wide windows get an "On this page" index beside the long list of sections.
+    return Entrance(
+      id: 'settings',
+      child: LayoutBuilder(builder: (context, c) {
+        if (c.maxWidth < 1100) return body;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: body),
+            SizedBox(width: 248, child: Padding(
+              padding: EdgeInsets.fromLTRB(0, 10, g, 0),
+              child: const _SectionIndex(),
+            )),
+          ],
+        );
+      }),
+    );
+  }
+}
+
+/// Section titles in page order; the index jumps to each one.
+const _sectionTitles = [
+  'AI MODEL TRAINING',
+  'GENERAL SETTINGS',
+  'ACCOUNT SETTINGS & PASSWORD MANAGEMENT',
+  'PREDICTION ENGINE CONTROLS',
+  'PREDICTION SCHEDULING',
+  'GREEN MODE (POWER & RESOURCE SAVING)',
+  'CONTEXT & DATA HANDLING',
+  'CONTEXT TRIGGERS & GAMING MODE',
+  'LOCAL DATA, MODEL & BACKUP',
+  'PRIVACY & DATA GOVERNANCE',
+  'APP PREFERENCES & MEMORY OPTIMIZATION',
+];
+final _sectionKeys = {for (final t in _sectionTitles) t: GlobalKey(debugLabel: t)};
+
+class _SectionIndex extends StatelessWidget {
+  const _SectionIndex();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('On this page', style: theme.textTheme.labelMedium),
+        const SizedBox(height: 10),
+        for (final t in _sectionTitles)
+          InkWell(
+            borderRadius: GlassConstants.smallRadius,
+            onTap: () {
+              final ctx = _sectionKeys[t]!.currentContext;
+              if (ctx != null) {
+                Scrollable.ensureVisible(ctx,
+                    duration: Motion.of(context, Motion.slide), curve: Motion.travel, alignment: 0.02);
+              }
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              child: Text(sentenceCase(t),
+                  style: theme.textTheme.bodyMedium?.copyWith(fontSize: 13)),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -1136,9 +1184,10 @@ class _SectionWrapper extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
 
     return GlassCard(
+      key: _sectionKeys[title],
       padding: const EdgeInsets.all(24),
-      backgroundColor: isDark ? const Color(0xFF12151A) : Colors.white,
-      borderColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
+      backgroundColor: isDark ? const Color(0xFF0D0D0D) : Colors.white,
+      borderColor: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1146,14 +1195,7 @@ class _SectionWrapper extends StatelessWidget {
             children: [
               Icon(icon, size: 16, color: iconColor),
               const SizedBox(width: 10),
-              Text(
-                title,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  letterSpacing: 1.2,
-                  color: iconColor,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+              Text(sentenceCase(title), style: theme.textTheme.titleMedium),
             ],
           ),
           const Divider(height: 20),
@@ -1354,7 +1396,6 @@ class _SliderRow extends StatelessWidget {
               child: Text(
                 valueLabel,
                 style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   color: color,
@@ -1395,7 +1436,7 @@ class _ModelInfoCard extends StatelessWidget {
     return GlassCard(
       padding: const EdgeInsets.all(24),
       borderColor: GlassConstants.neonViolet.withValues(alpha: 0.35),
-      backgroundColor: isDark ? const Color(0xFF171B21) : Colors.white,
+      backgroundColor: isDark ? const Color(0xFF151515) : Colors.white,
       shadows: GlassConstants.cardShadow,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1421,9 +1462,8 @@ class _ModelInfoCard extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          'AI MODEL INTELLIGENCE',
-                          style: theme.textTheme.labelSmall?.copyWith(color: GlassConstants.neonViolet),
+                        Text('AI model intelligence',
+                          style: theme.textTheme.labelMedium?.copyWith(color: GlassConstants.neonViolet),
                         ),
                         const SizedBox(width: 8),
                         Container(
@@ -1436,7 +1476,6 @@ class _ModelInfoCard extends StatelessWidget {
                           child: const Text(
                             'ONLINE • TFLITE',
                             style: TextStyle(
-                              fontFamily: 'JetBrainsMono',
                               fontSize: 9,
                               fontWeight: FontWeight.w700,
                               color: GlassConstants.neonGreen,
@@ -1494,25 +1533,24 @@ class _ModelInfoCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF12151A) : GlassConstants.inputBackground,
+              color: isDark ? const Color(0xFF0D0D0D) : GlassConstants.inputBackground,
               borderRadius: GlassConstants.smallRadius,
-              border: Border.all(color: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
+              border: Border.all(color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak),
             ),
             child: Row(
               children: [
                 Icon(
                   Icons.info_outline_rounded,
                   size: 14,
-                  color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
+                  color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'Engine evaluates Hour, Day, Weekend, WiFi Signal, Bluetooth, Battery, Thermal & RAM metrics in real time.',
                     style: TextStyle(
-                      fontFamily: 'JetBrainsMono',
                       fontSize: 10,
-                      color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted.withValues(alpha: 0.9),
+                      color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted.withValues(alpha: 0.9),
                     ),
                   ),
                 ),
@@ -1558,7 +1596,6 @@ class _ModelStatTile extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
                   fontSize: 9,
                   fontWeight: FontWeight.w700,
                   color: color,
@@ -1571,10 +1608,9 @@ class _ModelStatTile extends StatelessWidget {
           Text(
             value,
             style: TextStyle(
-              fontFamily: 'JetBrainsMono',
               fontSize: 13,
               fontWeight: FontWeight.w700,
-              color: isDark ? const Color(0xFFE6E8EB) : const Color(0xFF0F172A),
+              color: isDark ? const Color(0xFFF2F2F2) : const Color(0xFF0F172A),
             ),
           ),
         ],
@@ -1622,7 +1658,6 @@ class _AccountSecurityLauncherCard extends ConsumerWidget {
                       Text(
                         email,
                         style: const TextStyle(
-                          fontFamily: 'JetBrainsMono',
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
                         ),
@@ -1646,7 +1681,6 @@ class _AccountSecurityLauncherCard extends ConsumerWidget {
                         child: Text(
                           isEmailUser ? (isVerified ? 'VERIFIED' : 'UNVERIFIED') : 'OFFLINE',
                           style: TextStyle(
-                            fontFamily: 'JetBrainsMono',
                             fontSize: 9,
                             fontWeight: FontWeight.w700,
                             color: isEmailUser
@@ -1775,7 +1809,7 @@ class _DataToolsCardState extends ConsumerState<_DataToolsCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = _stats;
-    final mono = const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11);
+    final mono = const TextStyle(fontSize: 11);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

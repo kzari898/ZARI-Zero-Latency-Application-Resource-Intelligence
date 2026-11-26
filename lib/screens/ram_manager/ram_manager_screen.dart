@@ -7,11 +7,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../widgets/app_icon.dart';
 import '../../core/constants/glass_constants.dart';
 import '../../models/ram_metrics.dart';
 import '../../services/action_engine_service.dart';
 import '../../services/system_monitor.dart';
+import '../../services/engine_status_service.dart';
 import '../../widgets/glass_card.dart';
+import '../../widgets/page_layout.dart';
+import 'package:google_fonts/google_fonts.dart';
 import '../../core/motion/motion.dart';
 
 class RamManagerScreen extends ConsumerStatefulWidget {
@@ -65,203 +69,230 @@ class _RamManagerScreenState extends ConsumerState<RamManagerScreen> {
     final actionState = ref.watch(actionEngineProvider);
     final ram       = monitor.ramMetrics;
     final processes = _filteredProcesses(monitor.processes);
-    final theme     = Theme.of(context);
     final notifier  = ref.read(systemMonitorProvider.notifier);
 
-    return Entrance(
+    final ramPct = ram?.usagePercent;
+    return PageScaffold(
       id: 'ram-manager',
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // ── Header ─────────────────────────────────────
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Removed Module Label
-                    const SizedBox(height: 4),
-                    Text(
-                      'RAM MANAGER',
-                      style: theme.textTheme.headlineLarge
-                          ?.copyWith(letterSpacing: 5),
-                    ),
-                  ],
-                ),
-                _ClearRamButton(),
-              ],
-            ),
-            const SizedBox(height: 28),
-
-            // ── RAM bar ────────────────────────────────────
-            if (ram != null) _RamUsageBar(ram: ram),
-            const SizedBox(height: 20),
-
-            // ── Preloaded in Memory Shelf ──────────────────
-            if (actionState.activePreloads.isNotEmpty)
-              _PreloadedRamShelf(preloads: actionState.activePreloads),
-
-            // ── Toolbar ────────────────────────────────────
-            _ProcessToolbar(
-              searchCtrl: _searchCtrl,
-              sortBy: _sortBy,
-              showZombiesOnly: _showZombiesOnly,
-              zombieCount: monitor.zombieProcesses.length,
-              onFilterChanged: (v) => setState(() => _filter = v),
-              onSortChanged: (v) => setState(() => _sortBy = v),
-              onZombieToggle: (v) => setState(() => _showZombiesOnly = v),
-            ),
-            const SizedBox(height: 16),
-
-            // ── Process table ──────────────────────────────
-            Expanded(
-              child: GlassCard(
-                padding: EdgeInsets.zero,
-                child: Column(
-                  children: [
-                    _ProcessTableHeader(),
-                    const Divider(height: 1),
-                    Expanded(
-                      child: processes.isEmpty
-                          ? const _EmptyState()
-                          : ListView.builder(
-                        itemCount: processes.length,
-                        itemBuilder: (context, index) {
-                          return _ProcessRow(
-                            process: processes[index],
-                            onTerminate: () async {
-                              final killed =
-                              await notifier.terminateProcess(
-                                  processes[index].pid);
-                              if (!killed && context.mounted) {
-                                ScaffoldMessenger.of(context)
-                                    .showSnackBar(
-                                  const SnackBar(
-                                    content:
-                                    Text('Failed to terminate process'),
-                                  ),
-                                );
-                              }
-                            },
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
+      header: PageHeader(
+        eyebrow: 'Monitor',
+        title: 'RAM manager',
+        subtitle: ram == null
+            ? 'Every running process, sorted by the memory it holds.'
+            : '${processes.length} of ${monitor.processes.length} processes shown · '
+              '${ramPct!.toStringAsFixed(0)}% of ${ram.totalGb.toStringAsFixed(0)} GB in use',
+        actions: [_ClearRamButton()],
+      ),
+      sections: [
+        if (ram != null)
+          SplitRow(
+            flex: const [7, 4],
+            breakpoint: 1080,
+            children: [
+              _MemoryMap(ram: ram, processes: monitor.processes),
+              _AtAGlance(
+                ram: ram,
+                processCount: monitor.processes.length,
+                zombieCount: monitor.zombieProcesses.length,
+                // The background engine does the preloading; count what it holds warm now.
+                preloadCount: () {
+                  final st = ref.watch(engineStatusProvider).value;
+                  return st == null || !st.isLive ? 0
+                      : st.preloads.where((x) => x.state == 'warm' || x.state == 'warmed').length;
+                }(),
+              ),
+            ],
+          ),
+        if (actionState.activePreloads.isNotEmpty)
+          _PreloadedRamShelf(preloads: actionState.activePreloads),
+        _ProcessToolbar(
+          searchCtrl: _searchCtrl,
+          sortBy: _sortBy,
+          showZombiesOnly: _showZombiesOnly,
+          zombieCount: monitor.zombieProcesses.length,
+          onFilterChanged: (v) => setState(() => _filter = v),
+          onSortChanged: (v) => setState(() => _sortBy = v),
+          onZombieToggle: (v) => setState(() => _showZombiesOnly = v),
+        ),
+      ],
+      slivers: [
+        // The table scrolls with the page: no fixed-height box, rows built only when on screen.
+        SliverCard(slivers: [
+          SliverToBoxAdapter(child: _ProcessTableHeader()),
+          const SliverToBoxAdapter(child: Divider(height: 1)),
+          if (processes.isEmpty)
+            const SliverToBoxAdapter(
+              child: Padding(padding: EdgeInsets.symmetric(vertical: 56), child: _EmptyState()),
+            )
+          else
+            SliverList.builder(
+              itemCount: processes.length,
+              itemBuilder: (context, index) => _ProcessRow(
+                process: processes[index],
+                maxMb: processes.fold<double>(1, (m, p) => p.memoryMb > m ? p.memoryMb : m),
+                onTerminate: () async {
+                  final killed = await notifier.terminateProcess(processes[index].pid);
+                  if (!killed && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Failed to terminate process')),
+                    );
+                  }
+                },
               ),
             ),
-          ],
-        ),
-      ),
+          const SliverToBoxAdapter(child: SizedBox(height: 8)),
+        ]),
+      ],
     );
   }
 }
 
-// ── RAM usage bar ─────────────────────────────────────────────
-class _RamUsageBar extends StatelessWidget {
+// ── Memory map ────────────────────────────────────────────────
+/// Where the RAM is: one bar split by the biggest apps (real icons in the
+/// legend), the rest of the system, and what is still free.
+class _MemoryMap extends StatelessWidget {
   final RamMetrics ram;
-  const _RamUsageBar({required this.ram});
+  final List<ProcessInfo> processes;
+  const _MemoryMap({required this.ram, required this.processes});
+
+  // Distinct, readable on black and white; never violet.
+  static const _colors = [
+    Color(0xFF2CC5CF), Color(0xFF3B82F6), Color(0xFF14A874),
+    Color(0xFFE5940A), Color(0xFFE06C9F),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    final theme   = Theme.of(context);
-    final isDark  = theme.brightness == Brightness.dark;
-    final pct     = ram.usagePercent / 100;
-    final target  = ram.usagePercent > 85
-        ? GlassConstants.neonRed
-        : ram.usagePercent > 65
-        ? GlassConstants.neonAmber
-        : GlassConstants.neonCyan;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final top = ([...processes]..sort((a, b) => b.memoryMb.compareTo(a.memoryMb))).take(5).toList();
+    final total = ram.totalGb <= 0 ? 1.0 : ram.totalGb;
+    final appsGb = top.fold<double>(0, (s, p) => s + p.memoryMb / 1024);
+    final otherGb = (ram.usedGb - appsGb).clamp(0.0, total);
+    final segments = <(String label, String? app, double gb, Color color)>[
+      for (var i = 0; i < top.length; i++) (top[i].displayName, top[i].name, top[i].memoryMb / 1024, _colors[i]),
+      ('System and other apps', null, otherGb, const Color(0xFF6B7280)),
+    ];
+    final pctColor = ram.usagePercent > 85 ? GlassConstants.neonRed
+        : ram.usagePercent > 65 ? GlassConstants.neonAmber : scheme.onSurface;
 
-    return TweenAnimationBuilder<Color?>(
-      tween: ColorTween(end: target),
-      duration: Motion.of(context, Motion.chart),
-      builder: (context, c, _) {
-    final color = c ?? target;
     return GlassCard(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
+      borderRadius: GlassConstants.largeRadius,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('MEMORY ALLOCATION', style: theme.textTheme.labelSmall),
-              AnimatedNumber(
-                '${ram.usedGb.toStringAsFixed(1)} / ${ram.totalGb.toStringAsFixed(0)} GB',
-                duration: Motion.chart,
-                style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
-                  fontSize: 13,
-                  color: color,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
+          Text('Memory map', style: theme.textTheme.labelMedium),
+          const SizedBox(height: 10),
+          Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+            AnimatedNumber(ram.usedGb.toStringAsFixed(1), duration: Motion.chart,
+                style: theme.textTheme.displayMedium?.copyWith(fontSize: 44, color: pctColor)),
+            const SizedBox(width: 8),
+            Text('of ${ram.totalGb.toStringAsFixed(1)} GB in use', style: theme.textTheme.titleMedium?.copyWith(color: scheme.onSurfaceVariant)),
+            const Spacer(),
+            Text('${ram.availableGb.toStringAsFixed(1)} GB free', style: theme.textTheme.titleSmall?.copyWith(color: GlassConstants.neonGreen)),
+          ]),
+          const SizedBox(height: 18),
+          // One bar: each app's share of total RAM, then the rest, then free space.
           ClipRRect(
-            borderRadius: GlassConstants.pillRadius,
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0, end: pct),
-              duration: Motion.of(context, Motion.chart),
-              curve: Motion.ease,
-              builder: (_, v, __) => LinearProgressIndicator(
-                value: v,
-                minHeight: 10,
-                backgroundColor: isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak,
-                valueColor: AlwaysStoppedAnimation<Color>(color),
-              ),
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(
+              height: 22,
+              child: LayoutBuilder(builder: (context, c) {
+                return Stack(children: [
+                  Positioned.fill(child: ColoredBox(color: scheme.onSurface.withValues(alpha: 0.07))),
+                  Row(children: [
+                    for (final s in segments)
+                      Tooltip(
+                        message: '${s.$1}: ${s.$3.toStringAsFixed(1)} GB',
+                        child: AnimatedContainer(
+                          duration: Motion.of(context, Motion.chart),
+                          curve: Motion.ease,
+                          width: (c.maxWidth * s.$3 / total).clamp(0.0, c.maxWidth),
+                          decoration: BoxDecoration(
+                            color: s.$4,
+                            border: Border(right: BorderSide(color: scheme.surface, width: 2)),
+                          ),
+                        ),
+                      ),
+                  ]),
+                ]);
+              }),
             ),
           ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _RamSegment('Used', ram.usedGb, GlassConstants.neonRed),
-              _RamSegment('Available', ram.availableGb, GlassConstants.neonGreen),
-              _RamSegment('Total', ram.totalGb, GlassConstants.neonCyan),
-            ],
-          ),
+          const SizedBox(height: 18),
+          // Legend: the real app behind each colour.
+          Wrap(spacing: 10, runSpacing: 10, children: [
+            for (final s in segments)
+              Container(
+                padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
+                decoration: BoxDecoration(
+                  borderRadius: GlassConstants.pillRadius,
+                  border: Border.all(color: scheme.outline),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Container(width: 10, height: 10, decoration: BoxDecoration(color: s.$4, borderRadius: BorderRadius.circular(3))),
+                  const SizedBox(width: 8),
+                  if (s.$2 != null) ...[AppIcon(s.$2!, size: 18), const SizedBox(width: 6)],
+                  Text(s.$1, style: theme.textTheme.titleSmall?.copyWith(fontSize: 13)),
+                  const SizedBox(width: 8),
+                  Text('${s.$3.toStringAsFixed(1)} GB', style: GoogleFonts.dmMono(fontSize: 12, color: scheme.onSurfaceVariant)),
+                ]),
+              ),
+          ]),
         ],
       ),
-    );
-      },
     );
   }
 }
 
-class _RamSegment extends StatelessWidget {
-  final String label;
-  final double value;
-  final Color color;
-  const _RamSegment(this.label, this.value, this.color);
+// ── At a glance ───────────────────────────────────────────────
+class _AtAGlance extends StatelessWidget {
+  final RamMetrics ram;
+  final int processCount, zombieCount, preloadCount;
+  const _AtAGlance({required this.ram, required this.processCount, required this.zombieCount, required this.preloadCount});
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 6),
-        AnimatedNumber(
-          '$label: ${value.toStringAsFixed(1)} GB',
-          duration: Motion.chart,
-          style: TextStyle(
-            fontFamily: 'JetBrainsMono',
-            fontSize: 11,
-            color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    Widget tile(IconData icon, String label, String value, String sub, [Color? color]) => Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: scheme.onSurface.withValues(alpha: 0.03),
+            borderRadius: GlassConstants.defaultRadius,
+            border: Border.all(color: scheme.outline),
           ),
-        ),
-      ],
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(icon, size: 16, color: color ?? scheme.onSurfaceVariant),
+              const SizedBox(width: 8),
+              Text(label, style: theme.textTheme.labelMedium),
+            ]),
+            const SizedBox(height: 10),
+            AnimatedNumber(value, duration: Motion.chart,
+                style: theme.textTheme.headlineMedium?.copyWith(color: color ?? scheme.onSurface)),
+            const SizedBox(height: 2),
+            Text(sub, style: theme.textTheme.bodySmall),
+          ]),
+        );
+
+    return GlassCard(
+      padding: const EdgeInsets.all(24),
+      borderRadius: GlassConstants.largeRadius,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('At a glance', style: theme.textTheme.labelMedium),
+        const SizedBox(height: 14),
+        AutoGrid(minTileWidth: 150, gap: 10, children: [
+          tile(Icons.pie_chart_rounded, 'In use', '${ram.usagePercent.toStringAsFixed(0)}%',
+              'auto-clean at 75%',
+              ram.usagePercent > 85 ? GlassConstants.neonRed : ram.usagePercent > 65 ? GlassConstants.neonAmber : null),
+          tile(Icons.apps_rounded, 'Processes', '$processCount', 'tracked now'),
+          tile(Icons.bolt_rounded, 'Preloaded', '$preloadCount', 'kept warm by ZARI', preloadCount > 0 ? GlassConstants.neonGreen : null),
+          tile(Icons.bug_report_rounded, 'Zombies', '$zombieCount', zombieCount == 0 ? 'none found' : 'not responding',
+              zombieCount > 0 ? GlassConstants.neonRed : null),
+        ]),
+      ]),
     );
   }
 }
@@ -321,7 +352,7 @@ class _ClearRamButtonState extends ConsumerState<_ClearRamButton> {
       ),
       label: AnimatedSwitcher(
         duration: Motion.of(context, Motion.panel),
-        child: Text(_loading ? 'CLEARING...' : _done ? 'CLEARED' : 'CLEAR STANDBY RAM',
+        child: Text(_loading ? 'Clearing…' : _done ? 'Cleared' : 'Clear standby RAM',
             key: ValueKey('$_loading$_done')),
       ),
       style: ElevatedButton.styleFrom(
@@ -364,9 +395,8 @@ class _ProcessToolbar extends StatelessWidget {
             controller: searchCtrl,
             onChanged: onFilterChanged,
             style: TextStyle(
-              fontFamily: 'JetBrainsMono',
               fontSize: 13,
-              color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
+              color: isDark ? const Color(0xFFF2F2F2) : GlassConstants.textPrimary,
             ),
             decoration: const InputDecoration(
               hintText: 'Filter processes...',
@@ -380,20 +410,19 @@ class _ProcessToolbar extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF171B21) : GlassConstants.cardBackground,
+            color: isDark ? const Color(0xFF151515) : GlassConstants.cardBackground,
             borderRadius: GlassConstants.smallRadius,
             border: Border.all(
-              color: isDark ? const Color(0xFF262B33) : GlassConstants.borderMedium,
+              color: isDark ? const Color(0xFF222222) : GlassConstants.borderMedium,
             ),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
               value: sortBy,
-              dropdownColor: isDark ? const Color(0xFF171B21) : Colors.white,
+              dropdownColor: isDark ? const Color(0xFF151515) : Colors.white,
               style: TextStyle(
-                fontFamily: 'JetBrainsMono',
                 fontSize: 12,
-                color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
+                color: isDark ? const Color(0xFFF2F2F2) : GlassConstants.textPrimary,
               ),
               items: const [
                 DropdownMenuItem(value: 'memory', child: Text('Sort: Memory')),
@@ -414,13 +443,13 @@ class _ProcessToolbar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               color: showZombiesOnly
-                  ? (isDark ? const Color(0xFF28141D) : GlassConstants.redFill)
-                  : (isDark ? const Color(0xFF171B21) : GlassConstants.cardBackground),
+                  ? (isDark ? const Color(0xFF241214) : GlassConstants.redFill)
+                  : (isDark ? const Color(0xFF151515) : GlassConstants.cardBackground),
               borderRadius: GlassConstants.smallRadius,
               border: Border.all(
                 color: showZombiesOnly
                     ? (isDark ? GlassConstants.borderDanger.withValues(alpha: 0.5) : GlassConstants.borderDanger)
-                    : (isDark ? const Color(0xFF262B33) : GlassConstants.borderMedium),
+                    : (isDark ? const Color(0xFF222222) : GlassConstants.borderMedium),
               ),
             ),
             child: Row(
@@ -430,19 +459,18 @@ class _ProcessToolbar extends StatelessWidget {
                   size: 16,
                   color: showZombiesOnly
                       ? GlassConstants.neonRed
-                      : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
+                      : (isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted),
                 ),
                 const SizedBox(width: 6),
                 Text(
                   'ZOMBIES ($zombieCount)',
                   style: TextStyle(
-                    fontFamily: 'JetBrainsMono',
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 1,
                     color: showZombiesOnly
                         ? GlassConstants.neonRed
-                        : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
+                        : (isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted),
                   ),
                 ),
               ],
@@ -460,20 +488,19 @@ class _ProcessTableHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final style = TextStyle(
-      fontFamily: 'JetBrainsMono',
       fontSize: 10,
       fontWeight: FontWeight.w700,
       letterSpacing: 1.5,
-      color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
+      color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted,
     );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       child: Row(
         children: [
-          const SizedBox(width: 24),
+          const SizedBox(width: 48),
           Expanded(flex: 3, child: Text('PROCESS NAME', style: style)),
           SizedBox(width: 80,  child: Text('PID',    style: style, textAlign: TextAlign.right)),
-          SizedBox(width: 100, child: Text('MEMORY', style: style, textAlign: TextAlign.right)),
+          SizedBox(width: 160, child: Text('MEMORY', style: style, textAlign: TextAlign.right)),
           SizedBox(width: 80,  child: Text('CPU',    style: style, textAlign: TextAlign.right)),
           SizedBox(width: 80,  child: Text('STATUS', style: style, textAlign: TextAlign.right)),
           const SizedBox(width: 64),
@@ -487,7 +514,9 @@ class _ProcessTableHeader extends StatelessWidget {
 class _ProcessRow extends StatefulWidget {
   final ProcessInfo process;
   final VoidCallback onTerminate;
-  const _ProcessRow({required this.process, required this.onTerminate});
+  /// Largest memory in the list: each row's bar is its share of that.
+  final double maxMb;
+  const _ProcessRow({required this.process, required this.onTerminate, required this.maxMb});
 
   @override
   State<_ProcessRow> createState() => _ProcessRowState();
@@ -528,24 +557,23 @@ class _ProcessRowState extends State<_ProcessRow> {
         ),
         child: Row(
           children: [
-            // Status dot
-            Container(
-              width: 8, height: 8,
-              decoration: BoxDecoration(
-                color: isZomb
-                    ? GlassConstants.neonRed
-                    : GlassConstants.neonGreen,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: (isZomb
-                        ? GlassConstants.neonRed
-                        : GlassConstants.neonGreen)
-                        .withValues(alpha: 0.6),
-                    blurRadius: 6,
+            // Real app icon, with a status dot on its corner
+            SizedBox(
+              width: 32, height: 32,
+              child: Stack(clipBehavior: Clip.none, children: [
+                AppIcon(p.name, size: 30),
+                Positioned(
+                  right: -2, bottom: -2,
+                  child: Container(
+                    width: 10, height: 10,
+                    decoration: BoxDecoration(
+                      color: isZomb ? GlassConstants.neonRed : GlassConstants.neonGreen,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: theme.colorScheme.surface, width: 2),
+                    ),
                   ),
-                ],
-              ),
+                ),
+              ]),
             ),
             const SizedBox(width: 16),
 
@@ -562,13 +590,12 @@ class _ProcessRowState extends State<_ProcessRow> {
                     Text(
                       p.displayName,
                       style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
                         fontSize: 13,
                         fontWeight: isZomb ? FontWeight.w700 : FontWeight.w500,
                         color: isZomb
                             ? GlassConstants.neonRed
                             : (isDark
-                                ? const Color(0xFFE6E8EB)
+                                ? const Color(0xFFF2F2F2)
                                 : GlassConstants.textPrimary),
                       ),
                       overflow: TextOverflow.ellipsis,
@@ -579,9 +606,8 @@ class _ProcessRowState extends State<_ProcessRow> {
                       Text(
                         p.name,
                         style: TextStyle(
-                          fontFamily: 'JetBrainsMono',
                           fontSize: 10,
-                          color: isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted,
+                          color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -596,23 +622,36 @@ class _ProcessRowState extends State<_ProcessRow> {
               child: Text(
                 p.pid.toString(),
                 style: theme.textTheme.bodyMedium?.copyWith(
-                  fontFamily: 'JetBrainsMono',
-                ),
+                  ),
                 textAlign: TextAlign.right,
               ),
             ),
 
-            // Memory
+            // Memory: figure over a bar scaled to the biggest process
             SizedBox(
-              width: 100,
-              child: Text(
-                '${p.memoryMb.toStringAsFixed(0)} MB',
-                style: const TextStyle(
-                  fontFamily: 'JetBrainsMono',
-                  fontSize: 13,
-                  color: GlassConstants.neonCyan,
-                ),
-                textAlign: TextAlign.right,
+              width: 160,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    p.memoryMb >= 1024 ? '${(p.memoryMb / 1024).toStringAsFixed(2)} GB' : '${p.memoryMb.toStringAsFixed(0)} MB',
+                    style: GoogleFonts.dmMono(fontSize: 13, color: theme.colorScheme.onSurface),
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: GlassConstants.pillRadius,
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(end: (p.memoryMb / widget.maxMb).clamp(0.0, 1.0)),
+                      duration: Motion.of(context, Motion.chart),
+                      curve: Motion.ease,
+                      builder: (_, v, __) => LinearProgressIndicator(
+                        value: v, minHeight: 5,
+                        backgroundColor: theme.colorScheme.onSurface.withValues(alpha: 0.07),
+                        valueColor: AlwaysStoppedAnimation(isZomb ? GlassConstants.neonRed : theme.colorScheme.primary),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
 
@@ -622,11 +661,10 @@ class _ProcessRowState extends State<_ProcessRow> {
               child: Text(
                 '${p.cpuPercent.toStringAsFixed(1)}%',
                 style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
                   fontSize: 13,
                   color: p.cpuPercent > 15
                       ? GlassConstants.neonAmber
-                      : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
+                      : (isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted),
                 ),
                 textAlign: TextAlign.right,
               ),
@@ -638,13 +676,12 @@ class _ProcessRowState extends State<_ProcessRow> {
               child: Text(
                 p.status.toUpperCase(),
                 style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 1,
                   color: isZomb
                       ? GlassConstants.neonRed
-                      : (isDark ? const Color(0xFF8A929E) : GlassConstants.textMuted),
+                      : (isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted),
                 ),
                 textAlign: TextAlign.right,
               ),
@@ -665,7 +702,7 @@ class _ProcessRowState extends State<_ProcessRow> {
                   onPressed: widget.onTerminate,
                   tooltip: 'Terminate process',
                   style: IconButton.styleFrom(
-                    backgroundColor: isDark ? const Color(0xFF28141D) : GlassConstants.redFill,
+                    backgroundColor: isDark ? const Color(0xFF241214) : GlassConstants.redFill,
                     padding: const EdgeInsets.all(4),
                   ),
                 ),
@@ -688,16 +725,11 @@ class _EmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
-            Icons.check_circle_outline_rounded,
-            size: 48,
-            color: GlassConstants.neonGreen,
-          ),
+          const EmptyMark(Icons.search_off_rounded),
           const SizedBox(height: 16),
-          Text(
-            'NO PROCESSES MATCH',
-            style: Theme.of(context).textTheme.labelLarge,
-          ),
+          Text('No processes match', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 6),
+          Text('Try another name, or turn off the zombie filter.', style: Theme.of(context).textTheme.bodyMedium),
         ],
       ),
     );
@@ -716,9 +748,7 @@ class _PreloadedRamShelf extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 20),
-      child: GlassCard(
+    return GlassCard(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         borderColor: GlassConstants.borderSuccess,
         child: Row(
@@ -745,7 +775,6 @@ class _PreloadedRamShelf extends StatelessWidget {
                     const Text(
                       'PRELOADED IN MEMORY',
                       style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 2,
@@ -762,7 +791,6 @@ class _PreloadedRamShelf extends StatelessWidget {
                       child: Text(
                         '${preloads.length} ACTIVE',
                         style: const TextStyle(
-                          fontFamily: 'JetBrainsMono',
                           fontSize: 9,
                           fontWeight: FontWeight.bold,
                           color: GlassConstants.neonGreen,
@@ -775,7 +803,7 @@ class _PreloadedRamShelf extends StatelessWidget {
                 Text(
                   'Standby memory pre-warmed for zero-latency launch',
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: isDark ? const Color(0xFF8A929E) : Colors.black54,
+                    color: isDark ? const Color(0xFF9C9C9C) : Colors.black54,
                     fontSize: 11,
                   ),
                 ),
@@ -811,26 +839,18 @@ class _PreloadedRamShelf extends StatelessWidget {
                       margin: const EdgeInsets.only(left: 8),
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF131828) : Colors.white.withValues(alpha: 0.8),
+                        color: isDark ? const Color(0xFF151515) : Colors.white.withValues(alpha: 0.8),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: chipColor.withValues(alpha: 0.4)),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: chipColor,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
+                          AppIcon(item.appName, size: 18),
+                          const SizedBox(width: 7),
                           Text(
                             item.appName,
                             style: TextStyle(
-                              fontFamily: 'JetBrainsMono',
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
                               color: isDark ? Colors.white : GlassConstants.textPrimary,
@@ -840,7 +860,6 @@ class _PreloadedRamShelf extends StatelessWidget {
                           Text(
                             statusLabel,
                             style: TextStyle(
-                              fontFamily: 'JetBrainsMono',
                               fontSize: 9,
                               fontWeight: FontWeight.w600,
                               color: chipColor,
@@ -862,7 +881,6 @@ class _PreloadedRamShelf extends StatelessWidget {
             ),
           ],
         ),
-      ),
     );
   }
 }

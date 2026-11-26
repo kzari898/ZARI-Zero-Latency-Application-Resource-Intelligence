@@ -158,7 +158,7 @@ class _AvatarPickerDialogState extends State<AvatarPickerDialog> {
         child: GlassCard(
           padding: const EdgeInsets.all(28),
           borderColor: GlassConstants.neonViolet.withValues(alpha: 0.35),
-          backgroundColor: isDark ? const Color(0xFF12151A) : Colors.white,
+          backgroundColor: isDark ? const Color(0xFF0D0D0D) : Colors.white,
           shadows: GlassConstants.cardShadow,
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -240,10 +240,10 @@ class _AvatarPickerDialogState extends State<AvatarPickerDialog> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   decoration: BoxDecoration(
-                    color: (isDark ? const Color(0xFF1C2128) : GlassConstants.violetFill).withValues(alpha: 0.5),
+                    color: (isDark ? const Color(0xFF171717) : GlassConstants.violetFill).withValues(alpha: 0.5),
                     borderRadius: GlassConstants.defaultRadius,
                     border: Border.all(
-                      color: (isDark ? const Color(0xFF262B33) : GlassConstants.borderWeak),
+                      color: (isDark ? const Color(0xFF222222) : GlassConstants.borderWeak),
                     ),
                   ),
                   child: Row(
@@ -254,10 +254,9 @@ class _AvatarPickerDialogState extends State<AvatarPickerDialog> {
                         child: Text(
                           'Select from Camera Roll folder',
                           style: TextStyle(
-                            fontFamily: 'JetBrainsMono',
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
+                            color: isDark ? const Color(0xFFF2F2F2) : GlassConstants.textPrimary,
                           ),
                         ),
                       ),
@@ -350,10 +349,9 @@ class _OptionTile extends StatelessWidget {
               Text(
                 title,
                 style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: isDark ? const Color(0xFFE6E8EB) : GlassConstants.textPrimary,
+                  color: isDark ? const Color(0xFFF2F2F2) : GlassConstants.textPrimary,
                 ),
               ),
               const SizedBox(height: 4),
@@ -361,7 +359,7 @@ class _OptionTile extends StatelessWidget {
                 subtitle,
                 style: TextStyle(
                   fontSize: 11,
-                  color: isDark ? const Color(0xFFA3AAB5) : GlassConstants.textMuted,
+                  color: isDark ? const Color(0xFFB5B5B5) : GlassConstants.textMuted,
                 ),
               ),
             ],
