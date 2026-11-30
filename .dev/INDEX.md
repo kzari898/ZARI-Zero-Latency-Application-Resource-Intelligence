@@ -56,5 +56,6 @@
 | [logs/review/2026-11-30-full-recheck-notify-chatbot.md](logs/review/2026-11-30-full-recheck-notify-chatbot.md) | Full re-check; Android Studio 96% no toast; chatbot accuracy | done | 2026-11-30 | 2026-11-30 |
 | [logs/docs/2026-11-30-model-comparison.md](logs/docs/2026-11-30-model-comparison.md) | Model comparison (RF + NN vs others), 7-day install check, how to raise accuracy | done | 2026-11-30 | 2026-11-30 |
 | [logs/backend/2026-11-30-recency-weighting-ram-safety.md](logs/backend/2026-11-30-recency-weighting-ram-safety.md) | Recency-weighted retraining + RAM safety limit stops predictions | done | 2026-11-30 | 2026-11-30 |
+| [logs/tooling/2026-11-30-push-to-main.md](logs/tooling/2026-11-30-push-to-main.md) | Push 30 Nov work to main | done | 2026-11-30 | 2026-11-30 |
 
 Moved-out files (local only): see [rough/README.md](rough/README.md).
