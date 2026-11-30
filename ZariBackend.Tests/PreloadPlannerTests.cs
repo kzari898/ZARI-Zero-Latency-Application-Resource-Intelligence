@@ -56,10 +56,9 @@ public class PreloadPlannerTests
     [Fact]
     public void Apps_the_model_rules_out_are_not_preloaded()
     {
-        // word = 3% < 5% floor, so only 4 of 5 slots are used.
+        // android studio 7% and word 3% are under the 10% floor, so only 3 of 5 slots are used.
         var plan = PreloadPlanner.Plan(Labels, Probs, null, null, Array.Empty<string>(), Slots(5));
-        Assert.Equal(4, plan.Picks.Count);
-        Assert.DoesNotContain(plan.Picks, p => p.App == "word");
+        Assert.Equal(new[] { "edge", "vs code", "spotify" }, plan.Picks.Select(p => p.App));
     }
 
     [Fact]

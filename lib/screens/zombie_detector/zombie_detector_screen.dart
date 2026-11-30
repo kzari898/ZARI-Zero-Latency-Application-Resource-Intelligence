@@ -76,7 +76,7 @@ class ZombieDetectorScreen extends ConsumerWidget {
       sections: [
         // ── What counts as a zombie ──────────────────────
         Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
           decoration: BoxDecoration(
             color: isDark ? GlassConstants.neonCyan.withValues(alpha: 0.12) : GlassConstants.cyanFill,
             borderRadius: GlassConstants.smallRadius,
@@ -211,7 +211,7 @@ class _ZombieCardState extends State<_ZombieCard> {
       child: _gone ? const SizedBox(width: double.infinity) : GlassCard(
       borderColor: isDark ? GlassConstants.borderDanger.withValues(alpha: 0.5) : GlassConstants.borderDanger,
       backgroundColor: isDark ? const Color(0xFF241214) : GlassConstants.redFill,
-      padding: const EdgeInsets.all(20),
+      padding: kCardPadding,
       child: Row(
         children: [
           // Bug icon

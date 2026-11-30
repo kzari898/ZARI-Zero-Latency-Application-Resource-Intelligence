@@ -11,7 +11,7 @@
 //    3. Pinned apps take the first slots.
 //    4. The remaining slots are filled with the model's ranking until
 //       the user's "Max pre-loaded applications" count is reached.
-//       A candidate below NoiseFloor (5% after renormalising) is
+//       A candidate below NoiseFloor (10% after renormalising) is
 //       treated as "the model rules it out" and skipped.
 //    5. When the verifier (the neural network) disagrees with the
 //       forest and there are 2+ slots, the verifier's pick takes the
@@ -39,7 +39,10 @@ namespace ZariBackend
 
     public static class PreloadPlanner
     {
-        public const double NoiseFloor = 0.05;
+        // 10%: in a replay on 249 unseen snapshots (2026-11-29) picks scored 5-10%
+        // were never the app opened (0 of 70); raising 5% -> 10% kept the hit rate
+        // and preloaded ~15% fewer apps.
+        public const double NoiseFloor = 0.10;
 
         /// <summary>Probabilities over apps that are not open, renormalised to sum to 1, best first.</summary>
         public static List<(string App, double P)> RankClosedApps(
@@ -115,6 +118,53 @@ namespace ZariBackend
     }
 
     /// <summary>
+    /// Apps seen open in the last <see cref="Grace"/> still count as open. Right after
+    /// you close an app ZARI should not predict it straight back, and a tick that fails
+    /// to see a window (empty app list at boot or on a locked screen) should not make
+    /// open apps look closed.
+    /// </summary>
+    public sealed class RecentlyOpen
+    {
+        public static readonly TimeSpan Grace = TimeSpan.FromMinutes(10);
+        private readonly Dictionary<string, DateTime> _seen = new(StringComparer.Ordinal);
+
+        /// <summary>Records the apps open now and returns them plus every app seen open within the grace period.</summary>
+        public List<string> Update(IEnumerable<string> openNow, DateTime now)
+        {
+            foreach (var app in openNow.Select(AppName.Normalize))
+                if (app.Length > 0) _seen[app] = now;
+            foreach (var stale in _seen.Where(kv => now - kv.Value > Grace).Select(kv => kv.Key).ToList())
+                _seen.Remove(stale);
+            return _seen.Keys.ToList();
+        }
+    }
+
+    /// <summary>
+    /// When a "ready" toast may show: at most one every 30 minutes, but an app at or
+    /// above the high-confidence bar (85% by default) skips that wait.
+    /// Per app, 30 minutes must also pass since its last toast or since it was last seen
+    /// open (i.e. since you closed it), so a steady 90% guess or a just-closed app is not
+    /// announced again straight away.
+    /// </summary>
+    public static class NotifyPolicy
+    {
+        public static readonly TimeSpan Gap = TimeSpan.FromMinutes(30);
+
+        /// <summary>True when [app]'s own 30 minutes (since its last toast or last seen open) are up.</summary>
+        public static bool Due(string app, DateTime now, IReadOnlyDictionary<string, DateTime> lastPerApp) =>
+            !lastPerApp.TryGetValue(app, out var t) || now - t >= Gap;
+
+        public static bool ShouldNotify(IEnumerable<(string App, double P)> freshlyWarmed, double highConfidence,
+                                        DateTime now, DateTime? lastToast, IReadOnlyDictionary<string, DateTime> lastPerApp)
+        {
+            var due = freshlyWarmed.Where(f => Due(f.App, now, lastPerApp)).ToList();
+            if (due.Count == 0) return false;
+            if (lastToast is null || now - lastToast.Value >= Gap) return true;
+            return due.Any(f => f.P >= highConfidence);
+        }
+    }
+
+    /// <summary>
     /// User settings shared with the Flutter app through
     /// Documents\ZARI_Data\zari_settings.json (Flutter writes it whenever a
     /// setting changes; the engine re-reads it when the file changes).
@@ -138,6 +188,7 @@ namespace ZariBackend
         /// <summary>Preloading stops at or above this CPU temperature (°C).</summary>
         [JsonPropertyName("temp_threshold_c")]          public double TempThresholdC { get; set; } = 75.0;   // = ResourceSafetyGuard default
         [JsonPropertyName("battery_threshold_pct")]     public double BatteryThresholdPct { get; set; } = 20.0;
+        [JsonPropertyName("ram_threshold_pct")]         public double RamThresholdPct { get; set; } = 80.0;  // = ResourceSafetyGuard default; at or over it predictions stop
 
         // ── Green Mode (null = not published, use the engine's own setting) ──
         [JsonPropertyName("green_mode")]                public bool? GreenMode { get; set; }
@@ -180,7 +231,10 @@ namespace ZariBackend
         {
             int day = t.DayOfWeek == DayOfWeek.Sunday ? 7 : (int)t.DayOfWeek;
             int m = t.Hour * 60 + t.Minute;
-            return Enabled && day == Day && m >= StartMinute && m < EndMinute;
+            if (!Enabled) return false;
+            if (StartMinute <= EndMinute) return day == Day && m >= StartMinute && m < EndMinute;
+            // Overnight (22:00-07:00): from the start on its day to the end on the next day.
+            return (day == Day && m >= StartMinute) || (day == Day % 7 + 1 && m < EndMinute);
         }
     }
 

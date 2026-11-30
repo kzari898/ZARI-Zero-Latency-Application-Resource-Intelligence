@@ -35,7 +35,9 @@ namespace ZariBackend
 
         // Last warm result per app (shown on the dashboard / logs)
         private readonly ConcurrentDictionary<string, WarmResult> _warmed = new(StringComparer.Ordinal);
+        // Per app: last toast or last time seen open (UTC); its next toast waits 30 min from this.
         private readonly ConcurrentDictionary<string, DateTime> _notified = new(StringComparer.Ordinal);
+        private DateTime? _lastToast;   // any "ready" toast, for the 30-minute gap
 
         // Gaming state tracking
         private readonly GamingSessionState _gamingState = new();
@@ -43,6 +45,9 @@ namespace ZariBackend
         private readonly HeavyAppPrelauncher _prelauncher = new();
 
         public AppLocator Locator => _locator;
+
+        /// <summary>Engine log (zariengine.log); every shown toast is recorded there.</summary>
+        public Action<string>? Log { get; set; }
 
         // Gaming-mode switches (Settings, spec FR7.2).
         public bool GamingSnoozeNotifications { get; set; } = true;
@@ -65,10 +70,7 @@ namespace ZariBackend
         }
 
         /// <summary>Call every tick: tracks / closes unused pre-launched IDEs.</summary>
-        public void MaintainPrelaunches()
-        {
-            foreach (var line in _prelauncher.Maintain(DateTime.Now)) Console.WriteLine(line);
-        }
+        public List<string> MaintainPrelaunches() => _prelauncher.Maintain(DateTime.Now);
         public IReadOnlyDictionary<string, WarmResult> WarmedApps => _warmed;
         public bool IsPrelaunchedByZari(string app) => _prelauncher.IsPrelaunched(app);
 
@@ -211,20 +213,28 @@ namespace ZariBackend
             return results;
         }
 
+        /// <summary>Called every tick with the open apps: an app's 30-minute toast wait restarts while it is open.</summary>
+        public void NoteOpen(IEnumerable<string> openNow)
+        {
+            var now = DateTime.UtcNow;
+            foreach (var app in openNow.Select(AppName.Normalize))
+                if (app.Length > 0) _notified[app] = now;
+        }
+
         /// <summary>
-        /// One toast for the whole plan, when at least one app was freshly warmed at
-        /// >= the user's confidence and was not announced in the last 30 minutes.
-        /// The toast lists every ready app (freshly warmed or already warm).
+        /// One toast for the whole plan, following <see cref="NotifyPolicy"/>.
+        /// The toast lists every ready app (freshly warmed or already warm) whose own 30 minutes are up;
+        /// that per-app wait is what stops a steadily warm app from being announced again and again.
         /// </summary>
         private void NotifyReady(PreloadPlan plan, List<WarmResult> results, double notifyConfidence,
                                  bool notificationsOn, string model, string? verifier)
         {
             if (!notificationsOn || _gamingState.NotificationsSnoozed) return;
             var now = DateTime.UtcNow;
-            bool trigger = plan.Picks.Any(p => p.Probability >= notifyConfidence &&
-                results.Any(r => r.App == AppName.Normalize(p.App) && r.Warmed) &&
-                (!_notified.TryGetValue(AppName.Normalize(p.App), out var t) || now - t > TimeSpan.FromMinutes(30)));
-            if (!trigger) return;
+            // Warm now (fresh or kept warm): an app must not wait for its next re-warm once its 30 min are up.
+            var warm = plan.Picks.Where(p => results.Any(r => r.App == AppName.Normalize(p.App) && (r.Warmed || r.Skipped == "already warm")))
+                                 .Select(p => (AppName.Normalize(p.App), p.Probability));
+            if (!NotifyPolicy.ShouldNotify(warm, notifyConfidence, now, _lastToast, _notified)) return;
 
             var ready = new List<ToastApp>();
             var offers = new List<(string, string)>();
@@ -233,12 +243,15 @@ namespace ZariBackend
                 string app = AppName.Normalize(p.App);
                 var r = results.FirstOrDefault(x => x.App == app);
                 if (r?.Exe == null || !(r.Warmed || r.Skipped == "already warm")) continue;
+                if (!NotifyPolicy.Due(app, now, _notified)) continue;
                 double mb = (_warmed.TryGetValue(app, out var w) ? w.Bytes : r.Bytes) / 1048576.0;
                 ready.Add(new ToastApp(app, p.Probability, mb));
                 offers.Add((app, r.Exe));
                 _notified[app] = now;
             }
             if (ready.Count == 0) return;
+            _lastToast = now;
+            Log?.Invoke($"[{DateTime.Now:HH:mm:ss}] [Notify] toast: {string.Join(", ", ready.Select(r => $"{r.App} {r.Probability:P0}"))}");
             Task.Run(() =>
             {
                 try

@@ -79,7 +79,7 @@ class _MetricTileState extends State<MetricTile>
             duration: Motion.of(context, Motion.panel),
             // Only a tappable tile lifts; a static one just answers with its border.
             transform: Matrix4.translationValues(0, widget.onTap != null ? -_lift.value * 2 : 0, 0),
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
             decoration: BoxDecoration(
               color: widget.isHighlighted
                   ? Color.alphaBlend(accent.withValues(alpha: 0.07), isDark ? GlassConstants.darkCard : Colors.white)

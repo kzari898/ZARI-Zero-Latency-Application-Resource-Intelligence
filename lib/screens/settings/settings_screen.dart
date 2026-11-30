@@ -21,9 +21,26 @@ import '../../services/profile_backup_service.dart';
 import '../../services/sqlite_service.dart';
 import '../../services/system_monitor.dart';
 import '../../services/theme_service.dart';
+import '../../services/zari_data_dir.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/page_layout.dart';
 import '../../core/motion/motion.dart';
+
+/// Plain-language reason a "Train now" run failed, from its exit code and full output.
+String trainFailReason(int exitCode, String output) {
+  // 9009 = cmd "not recognized"; the Microsoft Store stub prints "Python was not found".
+  if (exitCode == 9009 || output.contains('Python was not found') || output.contains('is not recognized')) {
+    return 'Python 3 is not installed on this PC (training needs it).';
+  }
+  final missing = RegExp(r"No module named '([\w.]+)'").firstMatch(output);
+  if (missing != null) {
+    return "Python package '${missing.group(1)}' is missing. Run: pip install numpy pandas scikit-learn tensorflow.";
+  }
+  final lines = output.split('\n').map((l) => l.trim());
+  final err = lines.firstWhere((l) => l.startsWith('[ERROR]'),
+      orElse: () => lines.lastWhere((l) => l.startsWith('[WARNING]'), orElse: () => ''));
+  return err.isNotEmpty ? '${err.replaceFirst(RegExp(r'^\[\w+\]\s*'), '')} (exit $exitCode).' : 'exit $exitCode.';
+}
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -92,8 +109,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     });
 
     try {
-      // Find auto_retrain_service.py relative to project root
+      // Installed copy first (<install>\app\code.exe -> <install>\scripts), whatever the working folder;
+      // then the repo layouts relative to the working folder.
       final candidates = [
+        '${File(Platform.resolvedExecutable).parent.parent.path}\\scripts\\auto_retrain_service.py',
         'scripts\\auto_retrain_service.py',
         '..\\..\\..\\scripts\\auto_retrain_service.py',
         '..\\scripts\\auto_retrain_service.py',
@@ -113,24 +132,38 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         return;
       }
 
-      final args = [scriptPath, if (prefs.modelSource == 'personal') '--no-multiuser'];
+      // Installed copy (<install>\scripts\..): the engine loads models from <install>\engine\models.
+      final engineModels = Directory('${File(scriptPath).parent.parent.path}\\engine\\models');
+      final args = [
+        scriptPath,
+        if (prefs.modelSource == 'personal') '--no-multiuser',
+        if (await engineModels.exists()) ...['--model-dir', engineModels.path],
+      ];
       final proc  = await Process.start('python', args, runInShell: true);
-      setState(() => _trainStatus = 'Training in progress...');
+      if (mounted) setState(() => _trainStatus = 'Training in progress...');
 
-      proc.stdout.transform(const SystemEncoding().decoder).listen((line) {
+      // Keep everything (stderr holds Python's own errors) for the log; show stdout live.
+      final output = StringBuffer();
+      final outDone = proc.stdout.transform(const SystemEncoding().decoder).transform(const LineSplitter()).listen((line) {
+        output.writeln(line);
         final t = line.trim();
         if (t.isNotEmpty && mounted) {
           setState(() => _trainStatus = t.length > 90 ? '${t.substring(0, 90)}…' : t);
         }
-      });
+      }).asFuture<void>();
+      final errDone = proc.stderr.transform(const SystemEncoding().decoder).listen(output.write).asFuture<void>();
 
       final exitCode = await proc.exitCode;
+      await Future.wait([outDone, errDone]);
+      final logFile = await zariDataFile('training_log.txt');
+      await logFile.parent.create(recursive: true);
+      await logFile.writeAsString('${DateTime.now()}  python ${args.join(' ')}\nexit $exitCode\n\n$output');
       if (mounted) {
         setState(() {
           _isTraining  = false;
           _trainStatus = exitCode == 0
               ? 'Training complete! Model updated.'
-              : 'Training failed (exit $exitCode). Check diagnostics log.';
+              : 'Training failed: ${trainFailReason(exitCode, output.toString())} Full log: ${logFile.path}';
         });
         await ref.read(appPrefsProvider.notifier).refreshModelInfo();
       }
@@ -313,11 +346,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             title: 'Settings',
             subtitle: 'Prediction engine, Green Mode, privacy and integrations. Changes save as you make them.',
           ),
-          const SizedBox(height: 26),
+          const SizedBox(height: 24),
 
           // ── 1. AI Model Intelligence (Header Card) ─────────
           _ModelInfoCard(modelInfo: modelInfo, slots: prefs.maxPreloadApps),
-          const SizedBox(height: 16),
+          const SizedBox(height: kSectionGap),
 
           // ── 1b. AI Model Training Controls ─────────────────
           _SectionWrapper(
@@ -567,7 +600,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               _SliderRow(
                 icon: Icons.tune_rounded,
                 label: 'Notification Confidence',
-                subtitle: 'Notify me when a preloaded app is at least this likely to be opened next',
+                subtitle: 'Apps at least this likely skip the 30-minute wait between notifications',
                 value: prefs.minConfidence,
                 min: 0.50,
                 max: 0.95,
@@ -594,7 +627,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 icon: Icons.bolt_rounded,
                 label: 'Pre-launch Heavy Apps',
                 subtitle: 'Start Android Studio and other Java IDEs in the background (minimised) when 85%+ likely, '
-                    'so they open in under a second. Uses RAM; closed again if unused for 30 min.',
+                    'so they open in under a second. Uses RAM; quietly closed if you do not open it within 10 min.',
                 accentColor: GlassConstants.neonGreen,
                 value: prefs.prelaunchHeavyApps,
                 onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(prelaunchHeavyApps: v),
@@ -635,8 +668,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               _SettingRow(
                 icon: Icons.notifications_active_rounded,
                 label: 'Inference Notifications',
-                subtitle: 'Windows toast when apps are pre-warmed (background engine too). Tap opens the app; '
-                    'with 2+ apps it offers "Open all" or one app by name.',
+                subtitle: 'Windows toast when apps are pre-warmed, at most one every 30 minutes (apps above the '
+                    'confidence bar notify at once). An app you closed waits 30 min before it is announced again. '
+                    'Tap opens the app; with 2+ apps it offers "Open all".',
                 value: prefs.predictionNotifications,
                 onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(predictionNotifications: v),
               ),

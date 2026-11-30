@@ -1,19 +1,22 @@
 // ============================================================
 //  widgets/auth_split_layout.dart
 //  The signed-out screens' shared frame (welcome, sign in, sign up,
-//  forgot password): an inset dark brand panel on the left with the
-//  screen's tagline and a preview of ZARI at work, the form on the
-//  right. The panel drops away on narrow windows.
+//  forgot password): an inset dark brand card with the screen's
+//  tagline and a preview of ZARI at work, beside the form. Sign in
+//  puts the card on the right, sign up on the left; moving between
+//  screens slides the card across and turns it over.
+//  The card drops away on narrow windows.
 // ============================================================
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../core/constants/glass_constants.dart';
 import '../core/motion/motion.dart';
 
-class AuthSplitLayout extends StatelessWidget {
+class AuthSplitLayout extends StatefulWidget {
   /// Panel tagline and its supporting line.
   final String headline;
   final String body;
@@ -24,17 +27,56 @@ class AuthSplitLayout extends StatelessWidget {
   /// The form column (max 400 wide).
   final Widget child;
 
+  /// Brand card on the right of the form (sign in) instead of the left.
+  final bool panelOnRight;
+
   const AuthSplitLayout({
     super.key,
     required this.headline,
     required this.body,
     required this.child,
     this.topAction,
+    this.panelOnRight = false,
   });
+
+  /// The card the previous auth screen showed: side and face. A new screen
+  /// whose card sits on the other side flips over from there.
+  static ({bool onRight, String headline, String body})? _last;
+
+  @visibleForTesting
+  static void resetFlip() => _last = null;
+
+  @override
+  State<AuthSplitLayout> createState() => _AuthSplitLayoutState();
+}
+
+class _AuthSplitLayoutState extends State<AuthSplitLayout> with SingleTickerProviderStateMixin {
+  late final AnimationController _flip = AnimationController(vsync: this, duration: const Duration(milliseconds: 760), value: 1);
+  ({bool onRight, String headline, String body})? _from;
+  bool _decided = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_decided) return;
+    _decided = true;
+    final last = AuthSplitLayout._last;
+    if (last != null && last.onRight != widget.panelOnRight && !Motion.reduced(context)) {
+      _from = last;
+      _flip.forward(from: 0).whenComplete(() { if (mounted) setState(() => _from = null); });
+    }
+  }
+
+  @override
+  void dispose() {
+    _flip.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    AuthSplitLayout._last = (onRight: widget.panelOnRight, headline: widget.headline, body: widget.body);
     return Scaffold(
       body: SafeArea(
         child: LayoutBuilder(builder: (context, box) {
@@ -46,7 +88,7 @@ class AuthSplitLayout extends StatelessWidget {
                 child: Row(children: [
                   if (!wide) const AuthLogo(),
                   const Spacer(),
-                  if (topAction != null) topAction!,
+                  if (widget.topAction != null) widget.topAction!,
                 ]),
               ),
               Expanded(
@@ -55,7 +97,7 @@ class AuthSplitLayout extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 32),
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 400),
-                      child: Entrance(id: 'auth-form', child: child),
+                      child: Entrance(id: 'auth-form', child: widget.child),
                     ),
                   ),
                 ),
@@ -74,9 +116,36 @@ class AuthSplitLayout extends StatelessWidget {
             ],
           );
           if (!wide) return form;
-          return Row(children: [
-            Expanded(flex: 5, child: _BrandPanel(headline: headline, body: body)),
-            Expanded(flex: 6, child: form),
+          final w = box.maxWidth, panelW = w * 5 / 11, formW = w - panelW;
+          final right = widget.panelOnRight;
+          // The card starts where the previous screen had it, travels to its
+          // own side and turns over on the way: old face, then this screen's.
+          final card = AnimatedBuilder(
+            animation: _flip,
+            builder: (_, __) {
+              final from = _from;
+              final face = _BrandPanel(headline: widget.headline, body: widget.body);
+              if (from == null) return face;
+              final t = Motion.travel.transform(_flip.value);
+              final front = t < 0.5;
+              return KeyedSubtree(
+                key: const ValueKey('auth-card-flip'),
+                child: Transform.translate(
+                  offset: Offset((right ? -formW : formW) * (1 - t), 0),
+                  child: Transform(
+                    alignment: Alignment.center,
+                    transform: Matrix4.identity()
+                      ..setEntry(3, 2, 0.0011)
+                      ..rotateY((front ? t : t - 1) * math.pi * (right ? 1 : -1)),
+                    child: front ? _BrandPanel(headline: from.headline, body: from.body) : face,
+                  ),
+                ),
+              );
+            },
+          );
+          return Stack(children: [
+            Positioned(top: 0, bottom: 0, left: right ? 0 : panelW, width: formW, child: form),
+            Positioned(top: 0, bottom: 0, left: right ? formW : 0, width: panelW, child: card),
           ]);
         }),
       ),

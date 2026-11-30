@@ -25,8 +25,18 @@ String sentenceCase(String t) {
   return out.isEmpty ? out : out[0].toUpperCase() + out.substring(1);
 }
 
-/// Space between sections on a page.
+// ── Spacing tokens: every page takes its gaps and paddings from here ──
+/// Space between sections on a page, and between cards stacked in a column.
 const double kSectionGap = 20;
+
+/// Inside a card that sits on the page: text in every card starts on the same line.
+const EdgeInsets kCardPadding = EdgeInsets.all(24);
+
+/// Inside a tile nested in a card.
+const EdgeInsets kTilePadding = EdgeInsets.all(16);
+
+/// Height of header actions and toolbar controls (buttons, pills, search, dropdowns).
+const double kControlHeight = 40;
 
 // ── Header ────────────────────────────────────────────────────
 class PageHeader extends StatelessWidget {
@@ -76,11 +86,12 @@ class PageHeader extends StatelessWidget {
     );
     if (actions.isEmpty) return heading;
 
+    // One height for every action, so pills and buttons line up on the same row.
     final actionBar = Wrap(
       spacing: 10,
       runSpacing: 10,
       crossAxisAlignment: WrapCrossAlignment.center,
-      children: actions,
+      children: [for (final a in actions) SizedBox(height: kControlHeight, child: a)],
     );
     return LayoutBuilder(builder: (context, c) {
       if (c.maxWidth < 820) {
@@ -160,12 +171,17 @@ class SplitRow extends StatelessWidget {
   final double breakpoint;
   final double gap;
 
+  /// Side by side, every column takes the tallest one's height, so card bottoms line up.
+  /// Children must not use LayoutBuilder (it can't report an intrinsic height).
+  final bool equalHeight;
+
   const SplitRow({
     super.key,
     required this.children,
     this.flex,
     this.breakpoint = 960,
     this.gap = kSectionGap,
+    this.equalHeight = false,
   }) : assert(flex == null || flex.length == children.length);
 
   @override
@@ -182,8 +198,8 @@ class SplitRow extends StatelessWidget {
           ],
         );
       }
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      final row = Row(
+        crossAxisAlignment: equalHeight ? CrossAxisAlignment.stretch : CrossAxisAlignment.start,
         children: [
           for (var i = 0; i < children.length; i++) ...[
             if (i > 0) SizedBox(width: gap),
@@ -191,8 +207,27 @@ class SplitRow extends StatelessWidget {
           ],
         ],
       );
+      return equalHeight ? IntrinsicHeight(child: row) : row;
     });
   }
+}
+
+// ── Stacked cards ─────────────────────────────────────────────
+/// Cards in one column with the page's section gap between them.
+class Stacked extends StatelessWidget {
+  final List<Widget> children;
+  const Stacked({super.key, required this.children});
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) const SizedBox(height: kSectionGap),
+            children[i],
+          ],
+        ],
+      );
 }
 
 // ── Auto grid ─────────────────────────────────────────────────

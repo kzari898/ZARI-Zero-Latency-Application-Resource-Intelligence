@@ -80,8 +80,9 @@ class ChatbotNotifier extends Notifier<ChatbotState> {
       messages: [
         ChatMessage(
           text: 'Hello. I\'m **ZARI Intelligence**.\n\n'
-              'I can explain predictions, monitor system status, manage prediction schedules, and help you understand how ZARI learns.\n\n'
-              'Ask me anything about your system or ZARI predictions.',
+              'Ask what you will open next, what is preloaded, how accurate ZARI is, how your PC is doing, or tell me to '
+              'open an app, turn on green mode or pause predictions.\n\n'
+              'English, Roman Urdu, اردو and हिंदी all work. Type *help* to see everything.',
           isUser: false,
         ),
       ],
@@ -166,11 +167,6 @@ class ChatbotNotifier extends Notifier<ChatbotState> {
           await ref.read(scheduleProvider.notifier).deleteSchedule(id);
           _addAssistantFollowUp('📅 **Schedule removed successfully.**');
         }
-        break;
-
-      case ActionType.clearRam:
-      case ActionType.manualCloudSync:
-        _addAssistantFollowUp('✅ Action executed successfully.');
         break;
     }
   }

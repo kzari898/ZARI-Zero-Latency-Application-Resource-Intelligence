@@ -7,6 +7,7 @@
 import 'package:flutter/material.dart';
 import '../core/constants/glass_constants.dart';
 import '../core/motion/motion.dart';
+import 'page_layout.dart' show kCardPadding;
 
 class GlassCard extends StatefulWidget {
   final Widget                child;
@@ -97,7 +98,7 @@ class _GlassCardState extends State<GlassCard>
               duration: Motion.of(context, Motion.hoverIn),
               width: widget.width,
               height: widget.height,
-              padding: widget.padding ?? const EdgeInsets.all(20),
+              padding: widget.padding ?? kCardPadding,
               transform: Matrix4.translationValues(0, -lift * 2, 0),
               decoration: BoxDecoration(
                 color: widget.backgroundColor ?? defaultBg,

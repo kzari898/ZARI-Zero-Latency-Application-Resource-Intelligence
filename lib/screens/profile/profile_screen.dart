@@ -1,13 +1,18 @@
 // ============================================================
-//  screens/profile/profile_screen.dart  – v4
-//  Complete Profile: User identity, ZARI Preferences,
-//  Interactive Green Mode, Prediction Summary, System Info & Auth.
+//  screens/profile/profile_screen.dart  – v5 (identity page)
+//  Cover banner with the avatar over its edge, the working day on a
+//  24 h strip, ZARI's three helpers as toggle tiles, the numbers
+//  beside an accuracy ring, and account / build spec sheets.
 // ============================================================
 
 import 'dart:io';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/constants/glass_constants.dart';
@@ -19,6 +24,7 @@ import '../../services/green_mode_service.dart';
 import '../../services/profile_service.dart';
 import '../../services/sqlite_service.dart';
 import '../../widgets/avatar_picker_dialog.dart';
+import '../../widgets/glass_card.dart';
 import '../../widgets/page_layout.dart';
 import '../../core/motion/motion.dart';
 
@@ -117,927 +123,674 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
+
   @override
   Widget build(BuildContext context) {
     final svc     = ref.watch(firebaseServiceProvider);
     final user    = svc.currentUser;
-    final theme   = Theme.of(context);
-    final isDark  = theme.brightness == Brightness.dark;
     final profile = ref.watch(profileServiceProvider);
 
     final p       = profile.value ?? const UserProfile();
     final uid     = user?.uid ?? 'local_user';
     final email   = user?.email ?? 'Not signed in';
     final joined  = user?.metadata.creationTime;
-    final joinStr = joined != null ? DateFormat('MMMM d, y').format(joined) : 'August 2026';
+    final joinStr = joined != null ? DateFormat('MMMM d, y').format(joined) : '—';
 
     final displayName = p.displayNameWithNickname.isNotEmpty
         ? p.displayNameWithNickname
         : (user?.displayName ?? 'ZARI User');
     final initial = p.name.isNotEmpty ? p.name[0].toUpperCase() : 'Z';
+    final g = pageGutter(context);
+
+    Future<void> signOut() async {
+      await svc.signOut();
+      ref.read(profileServiceProvider.notifier).reset();
+      ref.invalidate(profileServiceProvider);
+      if (context.mounted) context.go(AppRoutes.welcome);
+    }
+
+    final left = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (_editing)
+        _EditCard(
+          fullName: _fullNameCtrl, nickname: _nicknameCtrl, age: _ageCtrl, bio: _bioCtrl,
+          workStart: _workStart, workEnd: _workEnd,
+          onPickTime: (isStart) => _pickTime(context, isStart),
+          onCancel: () => setState(() => _editing = false),
+          onSave: _save,
+        )
+      else
+        _DayCard(profile: p, onEdit: () => _startEdit(p)),
+      const SizedBox(height: kSectionGap),
+      _AssistTiles(profile: p),
+    ]);
+
+    final right = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      ref.watch(_profileSummaryProvider(uid)).when(
+        loading: () => const SizedBox(height: 200, child: Center(child: CircularProgressIndicator())),
+        error: (_, __) => const SizedBox.shrink(),
+        data: (s) => _NumbersCard(summary: s),
+      ),
+      const SizedBox(height: kSectionGap),
+      _GreenRow(isGreen: ref.watch(greenModeProvider)),
+    ]);
+
+    // Two spec sheets side by side, same height, under the two columns.
+    final specs = SplitRow(breakpoint: 760, equalHeight: true, children: [
+      _SpecSheet(title: 'Account', icon: Icons.verified_user_outlined, rows: [
+        ('Created', joinStr, false),
+        ('Email verified', user?.emailVerified == true ? 'Yes' : 'No', false),
+        ('Sign-in', user?.providerData.isNotEmpty == true ? user!.providerData.first.providerId : 'password', true),
+        ('User ID', user?.uid ?? '—', true),
+      ], copyLast: user != null),
+      const _SpecSheet(title: 'This build', icon: Icons.developer_board_outlined, rows: [
+        ('Platform', 'Windows desktop, x64', false),
+        ('Release', 'v1.0.0 (thesis build)', false),
+        ('Models', 'Random forest + neural net (TFLite)', false),
+        ('Storage', 'SQLite on device, Firebase sync', false),
+        ('Features', '12-value context vector', false),
+        ('Inference', 'On device, no cloud calls', false),
+      ]),
+    ]);
 
     return Entrance(
       id: 'profile',
-      child: CustomScrollView(
-        slivers: [
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(pageGutter(context), 10, pageGutter(context), pageGutter(context) + 8),
-            sliver: SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // ── Header Bar ──────────────────────────────
-                  PageHeader(
-                    eyebrow: 'Account',
-                    title: 'Profile',
-                    subtitle: 'Who you are to ZARI: the details it uses to personalise predictions.',
-                    actions: [
-                      if (!_editing)
-                        OutlinedButton.icon(
-                          onPressed: () => _startEdit(p),
-                          icon: const Icon(Icons.edit_rounded, size: 16),
-                          label: const Text('Edit profile'),
-                        ),
-                      FilledButton.icon(
-                        onPressed: () async {
-                          await svc.signOut();
-                          ref.read(profileServiceProvider.notifier).reset();
-                          ref.invalidate(profileServiceProvider);
-                          if (context.mounted) context.go(AppRoutes.welcome);
-                        },
-                        icon: const Icon(Icons.logout_rounded, size: 16),
-                        label: const Text('Sign out'),
-                        style: FilledButton.styleFrom(backgroundColor: GlassConstants.neonRed),
-                      ),
-                    ],
+      child: CustomScrollView(slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(g, 10, g, g + 8),
+          sliver: SliverToBoxAdapter(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _Cover(
+                name: displayName,
+                email: email,
+                initial: initial,
+                photoPath: p.photoPath,
+                onPhoto: () => _pickPhoto(p.photoPath),
+                chips: [
+                  if (p.age != null) (Icons.cake_outlined, '${p.age} years'),
+                  (Icons.event_outlined, 'Joined $joinStr'),
+                  (user != null ? Icons.cloud_done_outlined : Icons.cloud_off_outlined, user != null ? 'Synced account' : 'Local mode'),
+                  (Icons.work_outline_rounded, '${p.workStartTime}–${p.workEndTime}'),
+                ],
+                actions: [
+                  if (!_editing)
+                    OutlinedButton.icon(
+                      onPressed: () => _startEdit(p),
+                      icon: const Icon(Icons.edit_outlined, size: 16),
+                      label: const Text('Edit profile'),
+                    ),
+                  TextButton.icon(
+                    onPressed: signOut,
+                    icon: const Icon(Icons.logout_rounded, size: 16),
+                    label: const Text('Sign out'),
+                    style: TextButton.styleFrom(foregroundColor: GlassConstants.neonRed),
                   ),
-                  const SizedBox(height: 28),
-
-                  // ── User Identity Card ──────────────────────
-                  Container(
-                    padding: const EdgeInsets.all(28),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: isDark
-                            ? [const Color(0xFF171717), const Color(0xFF0D0D0D)]
-                            : [GlassConstants.violetFill, Colors.white],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: GlassConstants.largeRadius,
-                      border: Border.all(
-                        color: (isDark ? const Color(0xFF222222) : GlassConstants.borderPrimary).withValues(alpha: 0.3),
-                      ),
-                      boxShadow: GlassConstants.accentShadow,
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Avatar with direct camera/file picker trigger
-                        GestureDetector(
-                          onTap: () => _pickPhoto(p.photoPath),
-                          child: Stack(
-                            alignment: Alignment.bottomRight,
-                            children: [
-                              p.photoPath != null && p.photoPath!.isNotEmpty && File(p.photoPath!).existsSync()
-                                  ? CircleAvatar(
-                                      radius: 50,
-                                      backgroundImage: FileImage(File(p.photoPath!)),
-                                    )
-                                  : CircleAvatar(
-                                      radius: 50,
-                                      backgroundColor: GlassConstants.neonViolet,
-                                      child: Text(
-                                        initial,
-                                        style: const TextStyle(
-                                          fontSize: 40,
-                                          fontWeight: FontWeight.w800,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    ),
-                              Container(
-                                padding: const EdgeInsets.all(6),
-                                decoration: BoxDecoration(
-                                  color: GlassConstants.neonViolet,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
-                                    width: 2,
-                                  ),
-                                ),
-                                child: const Icon(
-                                  Icons.camera_alt_rounded,
-                                  size: 13,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 24),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                displayName,
-                                style: theme.textTheme.headlineMedium?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Row(
-                                children: [
-                                  const Icon(Icons.email_outlined, size: 14, color: GlassConstants.neonViolet),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    email,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: GlassConstants.neonViolet,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 16),
-                              Wrap(
-                                spacing: 10,
-                                runSpacing: 8,
-                                children: [
-                                  _InfoChip(
-                                    Icons.cake_rounded,
-                                    p.age != null ? '${p.age} years' : 'Age not set',
-                                    GlassConstants.neonCyan,
-                                  ),
-                                  _InfoChip(
-                                    Icons.calendar_today_rounded,
-                                    'Joined $joinStr',
-                                    GlassConstants.neonGreen,
-                                  ),
-                                  _InfoChip(
-                                    Icons.cloud_done_rounded,
-                                    user != null ? 'Firebase Auth' : 'Local Mode',
-                                    GlassConstants.neonViolet,
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // ── Edit Profile View ───────────────────────
-                  if (_editing) ...[
-                    _SectionCard(
-                      title: 'EDIT PROFILE DETAILS',
-                      icon: Icons.edit_rounded,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _fullNameCtrl,
-                                  textCapitalization: TextCapitalization.words,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Full Legal Name',
-                                    prefixIcon: Icon(Icons.person_rounded),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: TextField(
-                                  controller: _nicknameCtrl,
-                                  textCapitalization: TextCapitalization.words,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Preferred Call Name (Nickname)',
-                                    prefixIcon: Icon(Icons.badge_rounded),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _ageCtrl,
-                                  keyboardType: TextInputType.number,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Age',
-                                    prefixIcon: Icon(Icons.cake_rounded),
-                                    suffixText: 'years',
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                                  decoration: BoxDecoration(
-                                    color: (isDark ? const Color(0xFF171717) : GlassConstants.inputBackground),
-                                    borderRadius: GlassConstants.smallRadius,
-                                    border: Border.all(color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(Icons.access_time_rounded, size: 16, color: GlassConstants.neonCyan),
-                                      const SizedBox(width: 8),
-                                      const Text('Working Hours:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                                      const Spacer(),
-                                      TextButton(
-                                        onPressed: () => _pickTime(context, true),
-                                        child: Text(_workStart),
-                                      ),
-                                      const Text('–'),
-                                      TextButton(
-                                        onPressed: () => _pickTime(context, false),
-                                        child: Text(_workEnd),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          TextField(
-                            controller: _bioCtrl,
-                            maxLines: 3,
-                            decoration: const InputDecoration(
-                              labelText: 'Bio & Notes',
-                              prefixIcon: Icon(Icons.notes_rounded),
-                              alignLabelWithHint: true,
-                            ),
-                          ),
-                          const SizedBox(height: 20),
-                          Row(
-                            children: [
-                              TextButton(
-                                onPressed: () => setState(() => _editing = false),
-                                child: const Text('Cancel'),
-                              ),
-                              const Spacer(),
-                              ElevatedButton.icon(
-                                onPressed: _save,
-                                icon: const Icon(Icons.save_rounded, size: 16),
-                                label: const Text('Save changes'),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: GlassConstants.neonViolet,
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ] else ...[
-                    // ── Bio Section (if present) ──────────────
-                    if (p.bio.isNotEmpty) ...[
-                      _SectionCard(
-                        title: 'ABOUT / BIO',
-                        icon: Icons.notes_rounded,
-                        child: Text(p.bio, style: theme.textTheme.bodyLarge),
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-
-                    // Preferences beside statistics, account beside system info, when wide enough.
-                    SplitRow(
-                      breakpoint: 1080,
-                      gap: 16,
-                      children: [
-                        _ZariPreferencesCard(profile: p),
-                        ref.watch(_profileSummaryProvider(uid)).when(
-                          loading: () => const Center(child: CircularProgressIndicator()),
-                          error: (_, __) => const SizedBox.shrink(),
-                          data: (summary) => _ZariStatsModule(
-                            summary: summary,
-                            isGreen: ref.watch(greenModeProvider),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-
-                    SplitRow(
-                      breakpoint: 1080,
-                      gap: 16,
-                      children: [
-                    _SectionCard(
-                      title: 'ACCOUNT & SECURITY',
-                      icon: Icons.shield_rounded,
-                      child: Column(
-                        children: [
-                          _DetailRow('Account Created', joinStr),
-                          const Divider(height: 20),
-                          _DetailRow('Firebase UID', user?.uid ?? '—', mono: true),
-                          const Divider(height: 20),
-                          _DetailRow('Email Verified', user?.emailVerified == true ? 'Yes ✓' : 'No'),
-                          const Divider(height: 20),
-                          _DetailRow(
-                            'Sign-in Provider',
-                            user?.providerData.isNotEmpty == true ? user!.providerData.first.providerId : 'Password',
-                            mono: true,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const _SystemInfoCard(),
-                      ],
-                    ),
-                  ],
                 ],
               ),
-            ),
+              if (!_editing && p.bio.isNotEmpty) ...[
+                const SizedBox(height: kSectionGap),
+                _Quote(text: p.bio),
+              ],
+              const SizedBox(height: kSectionGap),
+              SplitRow(breakpoint: 1080, flex: const [3, 2], children: [left, right]),
+              const SizedBox(height: kSectionGap),
+              specs,
+            ]),
           ),
-        ],
-      ),
+        ),
+      ]),
     );
   }
 }
 
-// ── ZARI Preferences Personalization Card ─────────────────────
-class _ZariPreferencesCard extends ConsumerWidget {
+// ── Cover banner + identity ───────────────────────────────────
+class _Cover extends StatelessWidget {
+  final String name, email, initial;
+  final String? photoPath;
+  final VoidCallback onPhoto;
+  final List<(IconData, String)> chips;
+  final List<Widget> actions;
+  const _Cover({
+    required this.name, required this.email, required this.initial, required this.photoPath,
+    required this.onPhoto, required this.chips, required this.actions,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme  = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    const bannerH = 150.0, avatarR = 54.0;
+    final hasPhoto = photoPath != null && photoPath!.isNotEmpty && File(photoPath!).existsSync();
+
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: isDark ? GlassConstants.darkCard : GlassConstants.cardBackground,
+        borderRadius: GlassConstants.largeRadius,
+        border: Border.all(color: isDark ? GlassConstants.darkBorder : GlassConstants.borderWeak),
+        boxShadow: GlassConstants.cardShadow,
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // Banner: accent wash and contour lines, the account's backdrop.
+        SizedBox(
+          height: bannerH,
+          child: Stack(children: [
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft, end: Alignment.bottomRight,
+                    colors: [scheme.primary.withValues(alpha: isDark ? 0.40 : 0.28), GlassConstants.neonCyan.withValues(alpha: isDark ? 0.22 : 0.14)],
+                  ),
+                ),
+              ),
+            ),
+            Positioned.fill(child: RepaintBoundary(child: CustomPaint(painter: _Contours(scheme.onSurface.withValues(alpha: isDark ? 0.10 : 0.08))))),
+            Positioned(
+              left: 24, top: 22,
+              child: Text('PROFILE', style: GoogleFonts.dmMono(fontSize: 11, letterSpacing: 2.4, color: scheme.onSurface.withValues(alpha: 0.65))),
+            ),
+            Positioned(right: 24, top: 16, child: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: actions)),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Transform.translate(
+              offset: const Offset(0, -avatarR * 0.8),
+              child: Tooltip(
+                message: 'Change photo',
+                child: InkWell(
+                  onTap: onPhoto,
+                  customBorder: const CircleBorder(),
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(color: isDark ? GlassConstants.darkCard : GlassConstants.cardBackground, shape: BoxShape.circle),
+                    child: Stack(alignment: Alignment.bottomRight, children: [
+                      CircleAvatar(
+                        radius: avatarR,
+                        backgroundColor: scheme.primary,
+                        backgroundImage: hasPhoto ? FileImage(File(photoPath!)) : null,
+                        child: hasPhoto ? null : Text(initial, style: TextStyle(fontSize: 42, fontWeight: FontWeight.w700, color: scheme.onPrimary)),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: scheme.onSurface,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: isDark ? GlassConstants.darkCard : GlassConstants.cardBackground, width: 3),
+                        ),
+                        child: Icon(Icons.photo_camera_outlined, size: 14, color: scheme.surface),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 22),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 18),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.headlineLarge?.copyWith(fontSize: 32, letterSpacing: -0.8)),
+                  const SizedBox(height: 2),
+                  Text(email, style: GoogleFonts.dmMono(fontSize: 13, color: scheme.onSurfaceVariant)),
+                  const SizedBox(height: 14),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final (icon, text) in chips)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          borderRadius: GlassConstants.pillRadius,
+                          border: Border.all(color: scheme.onSurface.withValues(alpha: 0.12)),
+                        ),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(icon, size: 14, color: scheme.onSurfaceVariant),
+                          const SizedBox(width: 6),
+                          Text(text, style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurface)),
+                        ]),
+                      ),
+                  ]),
+                ]),
+              ),
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Topographic-style wavy lines across the banner.
+class _Contours extends CustomPainter {
+  final Color color;
+  _Contours(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 1.2;
+    for (var k = 0; k < 9; k++) {
+      final path = Path();
+      final base = size.height * (k / 8) - 10;
+      for (var x = 0.0; x <= size.width; x += 8) {
+        final y = base + math.sin(x / 90 + k * 0.7) * 14 + math.cos(x / 41 + k) * 5;
+        x == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
+      }
+      canvas.drawPath(path, p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Contours o) => o.color != color;
+}
+
+class _Quote extends StatelessWidget {
+  final String text;
+  const _Quote({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(24, 18, 24, 18),
+      decoration: BoxDecoration(
+        border: Border(left: BorderSide(color: theme.colorScheme.primary, width: 3)),
+      ),
+      child: Text(text, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w400, height: 1.5, fontStyle: FontStyle.italic)),
+    );
+  }
+}
+
+// ── Your day: a 24 h strip with the working window ────────────
+class _DayCard extends StatelessWidget {
   final UserProfile profile;
-  const _ZariPreferencesCard({required this.profile});
+  final VoidCallback onEdit;
+  const _DayCard({required this.profile, required this.onEdit});
+
+  static double _h(String hhmm) {
+    final parts = hhmm.split(':');
+    return (int.tryParse(parts[0]) ?? 0) + (parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) / 60 : 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final start = _h(profile.workStartTime), end = _h(profile.workEndTime);
+    final now = DateTime.now();
+    final nowH = now.hour + now.minute / 60;
+    final hours = (end >= start ? end - start : 24 - start + end);
+    final atWork = end >= start ? (nowH >= start && nowH < end) : (nowH >= start || nowH < end);
+
+    return GlassCard(
+      padding: kCardPadding,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text('Your day', style: theme.textTheme.titleMedium),
+          const Spacer(),
+          TextButton(onPressed: onEdit, child: const Text('Change hours')),
+        ]),
+        const SizedBox(height: 4),
+        Text(
+          atWork
+              ? 'You are inside your working hours. ZARI tracks context most closely now.'
+              : 'Outside working hours. ZARI still predicts, with your evening habits.',
+          style: theme.textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 22),
+        LayoutBuilder(builder: (context, c) {
+          final w = c.maxWidth;
+          double x(double h) => w * (h / 24);
+          Widget band(double from, double to) => Positioned(
+                left: x(from), width: math.max(2, x(to) - x(from)), top: 18, height: 26,
+                child: DecoratedBox(decoration: BoxDecoration(
+                  color: scheme.primary.withValues(alpha: 0.85),
+                  borderRadius: BorderRadius.circular(8),
+                )),
+              );
+          return SizedBox(
+            height: 70,
+            child: Stack(clipBehavior: Clip.none, children: [
+              Positioned(left: 0, right: 0, top: 18, height: 26, child: DecoratedBox(decoration: BoxDecoration(
+                color: scheme.onSurface.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(8),
+              ))),
+              if (end >= start) band(start, end) else ...[band(start, 24), band(0, end)],
+              Positioned(
+                left: x(nowH) - 1, top: 10, width: 2, height: 42,
+                child: Container(color: scheme.onSurface),
+              ),
+              Positioned(
+                left: (x(nowH) - 24).clamp(0.0, w - 48), top: -6, width: 48,
+                child: Text('now', textAlign: TextAlign.center, style: GoogleFonts.dmMono(fontSize: 10, color: scheme.onSurface)),
+              ),
+              for (final h in const [0, 6, 12, 18, 24])
+                Positioned(
+                  left: (x(h.toDouble()) - 14).clamp(0.0, w - 28), width: 28, top: 52,
+                  child: Text(h.toString().padLeft(2, '0'), textAlign: TextAlign.center,
+                      style: GoogleFonts.dmMono(fontSize: 10, color: scheme.onSurfaceVariant)),
+                ),
+            ]),
+          );
+        }),
+        const SizedBox(height: 12),
+        Row(children: [
+          _Figure(value: profile.workStartTime, label: 'starts'),
+          const SizedBox(width: 28),
+          _Figure(value: profile.workEndTime, label: 'ends'),
+          const SizedBox(width: 28),
+          _Figure(value: '${hours.toStringAsFixed(hours % 1 == 0 ? 0 : 1)} h', label: 'a day'),
+        ]),
+      ]),
+    );
+  }
+}
+
+class _Figure extends StatelessWidget {
+  final String value, label;
+  const _Figure({required this.value, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(value, style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
+      Text(label, style: theme.textTheme.bodySmall),
+    ]);
+  }
+}
+
+// ── Edit form ─────────────────────────────────────────────────
+class _EditCard extends StatelessWidget {
+  final TextEditingController fullName, nickname, age, bio;
+  final String workStart, workEnd;
+  final ValueChanged<bool> onPickTime;
+  final VoidCallback onCancel;
+  final Future<void> Function() onSave;
+  const _EditCard({
+    required this.fullName, required this.nickname, required this.age, required this.bio,
+    required this.workStart, required this.workEnd, required this.onPickTime,
+    required this.onCancel, required this.onSave,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget pair(Widget a, Widget b) => LayoutBuilder(builder: (context, c) => c.maxWidth < 520
+        ? Column(children: [a, const SizedBox(height: 14), b])
+        : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: a), const SizedBox(width: 14), Expanded(child: b)]));
+
+    return GlassCard(
+      borderColor: theme.colorScheme.primary.withValues(alpha: 0.5),
+      padding: const EdgeInsets.all(24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Edit your details', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 4),
+        Text('ZARI greets you by your nickname and learns hardest inside your working hours.', style: theme.textTheme.bodyMedium),
+        const SizedBox(height: 20),
+        pair(
+          TextField(controller: fullName, textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Full name', prefixIcon: Icon(Icons.person_outline_rounded))),
+          TextField(controller: nickname, textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Nickname', prefixIcon: Icon(Icons.badge_outlined))),
+        ),
+        const SizedBox(height: 14),
+        pair(
+          TextField(controller: age, keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Age', prefixIcon: Icon(Icons.cake_outlined), suffixText: 'years')),
+          InputDecorator(
+            decoration: const InputDecoration(labelText: 'Working hours', prefixIcon: Icon(Icons.schedule_rounded)),
+            child: Row(children: [
+              TextButton(onPressed: () => onPickTime(true), child: Text(workStart)),
+              const Text('to'),
+              TextButton(onPressed: () => onPickTime(false), child: Text(workEnd)),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 14),
+        TextField(controller: bio, maxLines: 3,
+            decoration: const InputDecoration(labelText: 'About you', prefixIcon: Icon(Icons.notes_rounded), alignLabelWithHint: true)),
+        const SizedBox(height: 20),
+        Row(children: [
+          TextButton(onPressed: onCancel, child: const Text('Cancel')),
+          const Spacer(),
+          FilledButton.icon(onPressed: onSave, icon: const Icon(Icons.check_rounded, size: 18), label: const Text('Save changes')),
+        ]),
+      ]),
+    );
+  }
+}
+
+// ── What ZARI does for you: three big toggles ─────────────────
+class _AssistTiles extends ConsumerWidget {
+  final UserProfile profile;
+  const _AssistTiles({required this.profile});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
-        borderRadius: GlassConstants.defaultRadius,
-        border: Border.all(
-          color: (isDark ? const Color(0xFF222222) : GlassConstants.borderWeak),
-          width: 1.5,
-        ),
-        boxShadow: GlassConstants.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: GlassConstants.neonViolet.withValues(alpha: 0.12),
-                  borderRadius: GlassConstants.smallRadius,
-                ),
-                child: const Icon(Icons.tune_rounded, size: 16, color: GlassConstants.neonViolet),
-              ),
-              const SizedBox(width: 10),
-              Text('ZARI preferences',
-                style: theme.textTheme.labelMedium?.copyWith(letterSpacing: 1.2),
-              ),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: () => context.go(AppRoutes.settings),
-                icon: const Icon(Icons.settings_outlined, size: 14),
-                label: const Text('ALL SETTINGS →', style: TextStyle(fontSize: 11)),
-              ),
-            ],
-          ),
-          const Divider(height: 20),
-
-          // Working hours row
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: GlassConstants.neonCyan.withValues(alpha: 0.10),
-                  borderRadius: GlassConstants.smallRadius,
-                ),
-                child: const Icon(Icons.schedule_rounded, size: 16, color: GlassConstants.neonCyan),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Preferred Working Hours', style: theme.textTheme.bodyLarge),
-                    Text('High-intensity prediction & context tracking window', style: theme.textTheme.bodyMedium),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: GlassConstants.neonCyan.withValues(alpha: 0.12),
-                  borderRadius: GlassConstants.pillRadius,
-                  border: Border.all(color: GlassConstants.neonCyan.withValues(alpha: 0.3)),
-                ),
-                child: Text(
-                  '${profile.workStartTime} — ${profile.workEndTime}',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: GlassConstants.neonCyan,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const Divider(height: 20),
-
-          // Prediction Assistance Switch
-          _PrefSwitchRow(
-            icon: Icons.psychology_rounded,
-            title: 'Prediction Assistance',
-            subtitle: 'Real-time next-app anticipation and smart suggestions',
-            value: profile.predictionAssistance,
-            color: GlassConstants.neonViolet,
-            onChanged: (val) => ref.read(profileServiceProvider.notifier).save(predictionAssistance: val),
-          ),
-          const Divider(height: 20),
-
-          // Application Pre-loading Switch
-          _PrefSwitchRow(
-            icon: Icons.rocket_launch_rounded,
-            title: 'Application Pre-loading',
-            subtitle: 'Warm-up predicted application memory in background',
-            value: profile.appPreloading,
-            color: GlassConstants.neonGreen,
-            onChanged: (val) => ref.read(profileServiceProvider.notifier).save(appPreloading: val),
-          ),
-          const Divider(height: 20),
-
-          // Context Awareness Switch
-          _PrefSwitchRow(
-            icon: Icons.sensors_rounded,
-            title: 'Context Awareness',
-            subtitle: 'Evaluate RAM, battery, thermal, and network features',
-            value: profile.contextAwareness,
-            color: GlassConstants.neonAmber,
-            onChanged: (val) => ref.read(profileServiceProvider.notifier).save(contextAwareness: val),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PrefSwitchRow extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final bool value;
-  final Color color;
-  final ValueChanged<bool> onChanged;
-
-  const _PrefSwitchRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.value,
-    required this.color,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Row(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.10),
-            borderRadius: GlassConstants.smallRadius,
-          ),
-          child: Icon(icon, size: 16, color: color),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: theme.textTheme.bodyLarge),
-              Text(subtitle, style: theme.textTheme.bodyMedium),
-            ],
-          ),
-        ),
-        Switch(
-          value: value,
-          onChanged: onChanged,
-          activeThumbColor: color,
-          activeTrackColor: color.withValues(alpha: 0.25),
-        ),
-      ],
-    );
-  }
-}
-
-// ── ZARI Statistics & Prediction Summary Module ───────────────
-class _ZariStatsModule extends StatelessWidget {
-  final PredictionSummary summary;
-  final bool isGreen;
-
-  const _ZariStatsModule({
-    required this.summary,
-    required this.isGreen,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
-        borderRadius: GlassConstants.defaultRadius,
-        border: Border.all(
-          color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
-          width: 1.5,
-        ),
-        boxShadow: GlassConstants.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: GlassConstants.neonCyan.withValues(alpha: 0.12),
-                  borderRadius: GlassConstants.smallRadius,
-                ),
-                child: const Icon(Icons.analytics_rounded, size: 16, color: GlassConstants.neonCyan),
-              ),
-              const SizedBox(width: 10),
-              Text('ZARI telemetry & prediction summary',
-                style: theme.textTheme.labelMedium?.copyWith(letterSpacing: 1.2),
-              ),
-            ],
-          ),
-          const Divider(height: 20),
-
-          // ── Interactive Green Mode Module Card ─────────────
-          InkWell(
-            onTap: () => context.go(AppRoutes.greenMode),
-            borderRadius: GlassConstants.defaultRadius,
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: isGreen
-                    ? (isDark ? const Color(0xFF0E211C) : GlassConstants.greenFill)
-                    : (isDark ? const Color(0xFF151515) : GlassConstants.cardBackground),
-                borderRadius: GlassConstants.defaultRadius,
-                border: Border.all(
-                  color: isGreen ? GlassConstants.borderSuccess : (isDark ? const Color(0xFF222222) : GlassConstants.borderMedium),
-                  width: 1.5,
-                ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: isGreen
-                          ? GlassConstants.neonGreen.withValues(alpha: 0.15)
-                          : (isDark ? GlassConstants.neonCyan.withValues(alpha: 0.15) : GlassConstants.cyanFill),
-                      borderRadius: GlassConstants.smallRadius,
-                    ),
-                    child: Icon(
-                      isGreen ? Icons.eco_rounded : Icons.eco_outlined,
-                      size: 20,
-                      color: isGreen ? GlassConstants.neonGreen : GlassConstants.neonCyan,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Text(
-                              '🌿 Green Mode',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: (isGreen ? GlassConstants.neonGreen : const Color(0xFF9C9C9C)).withValues(alpha: 0.15),
-                                borderRadius: GlassConstants.pillRadius,
-                              ),
-                              child: Text(
-                                isGreen ? 'ACTIVE (15s Poll)' : 'OFF (3s Poll)',
-                                style: TextStyle(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w700,
-                                  color: isGreen ? GlassConstants.neonGreen : const Color(0xFF9C9C9C),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          isGreen
-                              ? 'Energy saving enabled. Polling at 15s interval.'
-                              : 'Full performance mode active. Polling every 3s.',
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ],
-                    ),
-                  ),
-                  ElevatedButton.icon(
-                    onPressed: () => context.go(AppRoutes.greenMode),
-                    icon: const Icon(Icons.arrow_forward_rounded, size: 12),
-                    label: const Text('MANAGE'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: isGreen ? GlassConstants.neonGreen : GlassConstants.neonCyan,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // ── Metrics Grid ──────────────────────────────────
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              _StatTile(
-                icon: Icons.psychology_rounded,
-                label: 'Predictions Made',
-                value: '${summary.totalInferences}',
-                color: GlassConstants.neonViolet,
-                onTap: () => context.go(AppRoutes.inference),
-              ),
-              _StatTile(
-                icon: Icons.check_circle_outline_rounded,
-                label: 'Successful',
-                value: '${summary.successfulInferences}',
-                color: GlassConstants.neonGreen,
-                onTap: () => context.go(AppRoutes.inference),
-              ),
-              _StatTile(
-                icon: Icons.verified_rounded,
-                label: 'Model Accuracy',
-                value: summary.accuracyFormatted,
-                color: GlassConstants.neonCyan,
-                onTap: () => context.go(AppRoutes.inference),
-              ),
-              _StatTile(
-                icon: Icons.rocket_launch_rounded,
-                label: 'Apps Pre-loaded',
-                value: '${summary.preloadsCount}',
-                color: GlassConstants.neonAmber,
-                onTap: () => context.go(AppRoutes.inference),
-              ),
-              _StatTile(
-                icon: Icons.receipt_long_rounded,
-                label: 'Logs Recorded',
-                value: '${summary.totalLogs}',
-                color: GlassConstants.neonViolet,
-                onTap: () => context.go(AppRoutes.logs),
-              ),
-              _StatTile(
-                icon: Icons.schedule_rounded,
-                label: 'Active Schedules',
-                value: '${summary.totalSchedules}',
-                color: GlassConstants.neonCyan,
-                onTap: () => context.go(AppRoutes.scheduler),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatTile extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-  final Color color;
-  final VoidCallback? onTap;
-
-  const _StatTile({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.color,
-    this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: GlassConstants.smallRadius,
-      child: Container(
-        width: 140,
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.06),
-          borderRadius: GlassConstants.smallRadius,
-          border: Border.all(color: color.withValues(alpha: 0.2)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    final svc = ref.read(profileServiceProvider.notifier);
+    final tiles = [
+      (Icons.psychology_outlined, 'Predictions', 'Guess the next app and suggest it.', profile.predictionAssistance, GlassConstants.neonViolet,
+          (bool v) => svc.save(predictionAssistance: v)),
+      (Icons.rocket_launch_outlined, 'Preloading', 'Warm the guessed app in memory.', profile.appPreloading, GlassConstants.neonGreen,
+          (bool v) => svc.save(appPreloading: v)),
+      (Icons.sensors_rounded, 'Context', 'Read RAM, battery, heat and network.', profile.contextAwareness, GlassConstants.neonAmber,
+          (bool v) => svc.save(contextAwareness: v)),
+    ];
+    // In a card like its neighbours, so its title starts on the same line as theirs.
+    return GlassCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Text('What ZARI does for you', style: theme.textTheme.titleMedium),
+          const Spacer(),
+          TextButton(onPressed: () => context.go(AppRoutes.settings), child: const Text('All settings')),
+        ]),
+        const SizedBox(height: 12),
+        AutoGrid(
+          minTileWidth: 170,
           children: [
-            Icon(icon, size: 18, color: color),
-            const SizedBox(height: 8),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: color,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 9,
-                color: color.withValues(alpha: 0.8),
-              ),
-            ),
+            for (final (icon, title, body, on, color, onChanged) in tiles)
+              _ToggleTile(icon: icon, title: title, body: body, on: on, color: color, onChanged: onChanged),
           ],
         ),
-      ),
+      ]),
     );
   }
 }
 
-class _InfoChip extends StatelessWidget {
+class _ToggleTile extends StatelessWidget {
   final IconData icon;
-  final String label;
+  final String title, body;
+  final bool on;
   final Color color;
-  const _InfoChip(this.icon, this.label, this.color);
+  final ValueChanged<bool> onChanged;
+  const _ToggleTile({required this.icon, required this.title, required this.body, required this.on, required this.color, required this.onChanged});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: GlassConstants.pillRadius,
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: color),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 10,
-              color: color,
-              fontWeight: FontWeight.w700,
-            ),
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    return Semantics(
+      toggled: on,
+      label: title,
+      child: InkWell(
+        onTap: () => onChanged(!on),
+        borderRadius: GlassConstants.defaultRadius,
+        child: AnimatedContainer(
+          duration: Motion.of(context, Motion.panel),
+          padding: kTilePadding,
+          decoration: BoxDecoration(
+            color: on ? color.withValues(alpha: isDark ? 0.14 : 0.08) : (isDark ? GlassConstants.darkCard : GlassConstants.cardBackground),
+            borderRadius: GlassConstants.defaultRadius,
+            border: Border.all(color: on ? color.withValues(alpha: 0.45) : (isDark ? GlassConstants.darkBorder : GlassConstants.borderWeak)),
           ),
-        ],
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Container(
+                width: 38, height: 38,
+                decoration: BoxDecoration(color: (on ? color : scheme.onSurfaceVariant).withValues(alpha: 0.14), shape: BoxShape.circle),
+                child: Icon(icon, size: 19, color: on ? color : scheme.onSurfaceVariant),
+              ),
+              const Spacer(),
+              Switch(value: on, onChanged: onChanged, activeThumbColor: color, activeTrackColor: color.withValues(alpha: 0.3)),
+            ]),
+            const SizedBox(height: 14),
+            Text(title, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 2),
+            Text(body, style: theme.textTheme.bodySmall),
+            const SizedBox(height: 10),
+            Text(on ? 'On' : 'Off', style: GoogleFonts.dmMono(fontSize: 11, letterSpacing: 1.2, color: on ? color : scheme.onSurfaceVariant)),
+          ]),
+        ),
       ),
     );
   }
 }
 
-class _SectionCard extends StatelessWidget {
+// ── Your numbers ──────────────────────────────────────────────
+class _NumbersCard extends StatelessWidget {
+  final PredictionSummary summary;
+  const _NumbersCard({required this.summary});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final acc = (summary.accuracy / 100).clamp(0.0, 1.0);
+    final rows = [
+      ('Predictions', '${summary.totalInferences}', AppRoutes.inference),
+      ('Correct', '${summary.successfulInferences}', AppRoutes.inference),
+      ('Apps preloaded', '${summary.preloadsCount}', AppRoutes.inference),
+      ('Log entries', '${summary.totalLogs}', AppRoutes.logs),
+      ('Schedules', '${summary.totalSchedules}', AppRoutes.scheduler),
+    ];
+    return GlassCard(
+      padding: kCardPadding,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Your numbers', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 18),
+        Row(children: [
+          SizedBox.square(
+            dimension: 104,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: acc),
+              duration: Motion.of(context, Motion.chart),
+              curve: Motion.ease,
+              builder: (_, v, __) => Stack(fit: StackFit.expand, children: [
+                CircularProgressIndicator(
+                  value: v, strokeWidth: 9, strokeCap: StrokeCap.round,
+                  backgroundColor: scheme.onSurface.withValues(alpha: 0.07),
+                  valueColor: AlwaysStoppedAnimation(scheme.primary),
+                ),
+                Center(child: Text(summary.accuracyFormatted, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600))),
+              ]),
+            ),
+          ),
+          const SizedBox(width: 20),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Model accuracy', style: theme.textTheme.titleSmall?.copyWith(color: scheme.onSurface)),
+              const SizedBox(height: 4),
+              Text('Share of predictions you went on to open.', style: theme.textTheme.bodySmall),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: 18),
+        for (final (label, value, route) in rows)
+          InkWell(
+            onTap: () => context.go(route),
+            borderRadius: GlassConstants.smallRadius,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              child: Row(children: [
+                Text(label, style: theme.textTheme.bodyMedium),
+                const Spacer(),
+                AnimatedNumber(value, style: GoogleFonts.dmMono(fontSize: 15, color: scheme.onSurface)),
+                const SizedBox(width: 8),
+                Icon(Icons.chevron_right_rounded, size: 18, color: scheme.onSurfaceVariant),
+              ]),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+class _GreenRow extends StatelessWidget {
+  final bool isGreen;
+  const _GreenRow({required this.isGreen});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = isGreen ? GlassConstants.neonGreen : theme.colorScheme.onSurfaceVariant;
+    return GlassCard(
+      onTap: () => context.go(AppRoutes.greenMode),
+      padding: kCardPadding,
+      child: Row(children: [
+        Icon(isGreen ? Icons.eco_rounded : Icons.eco_outlined, color: c),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(isGreen ? 'Green mode is on' : 'Green mode is off', style: theme.textTheme.titleSmall),
+            Text(isGreen ? 'Checks every 15 s to save power.' : 'Full speed: checks every 3 s.', style: theme.textTheme.bodySmall),
+          ]),
+        ),
+        Icon(Icons.arrow_forward_rounded, size: 18, color: theme.colorScheme.onSurfaceVariant),
+      ]),
+    );
+  }
+}
+
+class _SpecSheet extends StatelessWidget {
   final String title;
   final IconData icon;
-  final Widget child;
-
-  const _SectionCard({required this.title, required this.icon, required this.child});
+  final List<(String, String, bool)> rows; // label, value, monospace
+  final bool copyLast;
+  const _SpecSheet({required this.title, required this.icon, required this.rows, this.copyLast = false});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
-        borderRadius: GlassConstants.defaultRadius,
-        border: Border.all(
-          color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
-          width: 1.5,
-        ),
-        boxShadow: GlassConstants.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 14, color: GlassConstants.neonViolet),
-              const SizedBox(width: 8),
-              Text(sentenceCase(title), style: theme.textTheme.titleMedium),
-            ],
-          ),
-          const Divider(height: 20),
-          child,
-        ],
-      ),
-    );
-  }
-}
-
-class _DetailRow extends StatelessWidget {
-  final String label, value;
-  final bool mono;
-  const _DetailRow(this.label, this.value, {this.mono = false});
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Row(
-      children: [
-        Expanded(child: Text(label, style: Theme.of(context).textTheme.bodyMedium)),
-        Flexible(
-          child: Text(
-            value,
-            textAlign: TextAlign.right,
-            style: TextStyle(
-              fontFamily: mono ? 'JetBrainsMono' : null,
-              fontSize: mono ? 11 : 14,
-              fontWeight: FontWeight.w600,
-              color: isDark ? const Color(0xFFF2F2F2) : GlassConstants.textPrimary,
+    final scheme = theme.colorScheme;
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(icon, size: 16, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Text(title, style: theme.textTheme.titleSmall),
+        ]),
+        const SizedBox(height: 8),
+        for (var i = 0; i < rows.length; i++)
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 9),
+            decoration: BoxDecoration(
+              border: i == 0 ? null : Border(top: BorderSide(color: scheme.onSurface.withValues(alpha: 0.07))),
             ),
+            child: Row(children: [
+              SizedBox(width: 110, child: Text(rows[i].$1, style: theme.textTheme.bodySmall)),
+              Expanded(
+                child: Text(rows[i].$2, textAlign: TextAlign.right, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: rows[i].$3
+                        ? GoogleFonts.dmMono(fontSize: 12, color: scheme.onSurface)
+                        : theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurface)),
+              ),
+              if (copyLast && i == rows.length - 1)
+                IconButton(
+                  tooltip: 'Copy',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.copy_rounded, size: 15),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: rows[i].$2));
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied'), duration: Duration(seconds: 1)));
+                  },
+                ),
+            ]),
           ),
-        ),
-      ],
-    );
-  }
-}
-
-// ── System Info Card ──────────────────────────────────────────
-class _SystemInfoCard extends StatelessWidget {
-  const _SystemInfoCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
-        borderRadius: GlassConstants.defaultRadius,
-        border: Border.all(
-          color: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
-          width: 1.5,
-        ),
-        boxShadow: GlassConstants.cardShadow,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.computer_rounded, size: 14, color: GlassConstants.neonGreen),
-              const SizedBox(width: 8),
-              Text('System architecture', style: theme.textTheme.labelMedium),
-            ],
-          ),
-          const Divider(height: 20),
-          _DetailRow('Platform', 'Windows Desktop (Win32 / x64)'),
-          const Divider(height: 16),
-          _DetailRow('Application Release', 'v1.0.0 (Thesis Release Build)'),
-          const Divider(height: 16),
-          _DetailRow('Machine Learning Model', 'Random Forest + Neural Network (TFLite)'),
-          const Divider(height: 16),
-          _DetailRow('Storage Engine', 'SQLite (Local Encrypted) + Firebase Sync'),
-          const Divider(height: 16),
-          _DetailRow('Context Vector Features', '12-dimensional telemetry vector'),
-          const Divider(height: 16),
-          _DetailRow('Execution Mode', 'Zero-cloud, on-device native inference'),
-        ],
-      ),
+      ]),
     );
   }
 }

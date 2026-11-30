@@ -99,7 +99,7 @@ class _ChatbotScreenState extends ConsumerState<ChatbotScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: kSectionGap),
 
             // ── Main Chat Area ──────────────────────────────────
             Expanded(
@@ -130,7 +130,7 @@ class _ChatbotScreenState extends ConsumerState<ChatbotScreen> {
                     // Starter questions until the first message: each matches an intent the assistant handles.
                     if (chatState.messages.length <= 1 && !chatState.isTyping)
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
+                        padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
                         child: Wrap(
                           spacing: 8,
                           runSpacing: 8,
@@ -144,6 +144,8 @@ class _ChatbotScreenState extends ConsumerState<ChatbotScreen> {
                               'What is green mode?',
                             ])
                               ActionChip(
+                                // No tap-target margin, so the chips line up with the messages and the input.
+                                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                 avatar: const Icon(Icons.auto_awesome_rounded, size: 14),
                                 label: Text(q),
                                 onPressed: () => _send(q),
@@ -516,7 +518,7 @@ class _PredictionExplanationCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final appName = data['appName'] as String? ?? 'App';
-    final confidence = (data['confidence'] as num?)?.toDouble() ?? 85.0;
+    final confidence = (data['confidence'] as num?)?.toDouble() ?? 0;
     final time = data['time'] as String? ?? '';
     final day = data['day'] as String? ?? '';
 
@@ -541,22 +543,6 @@ class _PredictionExplanationCard extends StatelessWidget {
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1.2,
                   color: GlassConstants.neonViolet,
-                ),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: GlassConstants.neonGreen.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  'Context Match: HIGH',
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w700,
-                    color: GlassConstants.neonGreen,
-                  ),
                 ),
               ),
             ],
@@ -619,10 +605,10 @@ class _SystemStatusCard extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              _MetricChip(label: 'CPU Temp', value: data['cpuTemp'] ?? '47°C', isDark: isDark),
-              _MetricChip(label: 'RAM Load', value: data['ramUsage'] ?? '62%', isDark: isDark),
-              _MetricChip(label: 'Battery', value: data['battery'] ?? '73%', isDark: isDark),
-              _MetricChip(label: 'Charging', value: data['charging'] ?? 'Yes', isDark: isDark),
+              _MetricChip(label: 'CPU Temp', value: data['cpuTemp'] ?? '--', isDark: isDark),
+              _MetricChip(label: 'RAM Load', value: data['ramUsage'] ?? '--', isDark: isDark),
+              _MetricChip(label: 'Battery', value: data['battery'] ?? '--', isDark: isDark),
+              _MetricChip(label: 'Charging', value: data['charging'] ?? '--', isDark: isDark),
               _MetricChip(label: 'Green Mode', value: data['greenMode'] ?? 'OFF', isDark: isDark),
               _MetricChip(label: 'Safety Guard', value: data['safetyGuard'] ?? 'NORMAL', isDark: isDark),
             ],
@@ -1158,7 +1144,7 @@ class _InputBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
       decoration: BoxDecoration(
         border: Border(
           top: BorderSide(

@@ -11,6 +11,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'app_prefs_service.dart';
 import 'firebase_service.dart';
 import 'sqlite_service.dart';
 
@@ -91,7 +92,7 @@ class CloudSyncNotifier extends Notifier<CloudSyncState> {
       final isOnline = results.any((r) => r != ConnectivityResult.none);
       _updateOnlineState(isOnline);
       if (isOnline) {
-        syncPendingData();
+        _autoSync();
       }
     }).catchError((e) {
       debugPrint('[CloudSyncManager] Connectivity init error: $e');
@@ -105,7 +106,7 @@ class CloudSyncNotifier extends Notifier<CloudSyncState> {
       if (isOnline && _wasOffline) {
         debugPrint('[CloudSyncManager] Network restored! Initiating auto-recovery sync...');
         _wasOffline = false;
-        syncPendingData();
+        _autoSync();
       } else if (!isOnline) {
         _wasOffline = true;
       }
@@ -162,6 +163,16 @@ class CloudSyncNotifier extends Notifier<CloudSyncState> {
     _notificationDismissTimer = Timer(const Duration(seconds: 5), () {
       state = state.copyWith(showSyncNotification: false);
     });
+  }
+
+  /// Automatic syncs follow Settings → Auto Cloud Sync; the manual "sync now" always runs.
+  Future<void> _autoSync() async {
+    try {
+      if (!(await ref.read(appPrefsProvider.future)).autoCloudSync) return;
+    } catch (e) {
+      debugPrint('[CloudSyncManager] Could not read Auto Cloud Sync, syncing anyway: $e');
+    }
+    await syncPendingData();
   }
 
   /// Trigger full background recovery sync to Firebase Firestore

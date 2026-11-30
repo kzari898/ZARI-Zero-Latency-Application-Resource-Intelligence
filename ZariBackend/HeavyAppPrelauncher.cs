@@ -15,8 +15,12 @@
 //      user's notification confidence;
 //    - only with >= 6 GB free RAM and the safety guard clear;
 //    - at most one pre-launch per app per 30 minutes;
-//    - if the user has not brought it to the front within 30 minutes it is
-//      closed gracefully (WM_CLOSE); once the user uses it, it is theirs.
+//    - its windows stay out of sight until the user brings it up; if they have
+//      not within 10 minutes, it is ended while still minimised. No WM_CLOSE: an
+//      "exit?" prompt would pop up over the user's work, and an app the user never
+//      touched holds no work of theirs. Once the user uses it, it is theirs.
+//    - tracked by process, not by window: IDEs swap windows (splash → welcome →
+//      project frame), and a lost window handle used to drop the app unclosed.
 //  Out of sight from the first window: a WinEvent hook (WindowGuard) hides the
 //  splash screen and minimises every other window the app shows the moment it
 //  appears, instead of waiting ~7 s for the main frame and minimising it then.
@@ -33,19 +37,26 @@ namespace ZariBackend
         public const double MinProbability = 0.85;
         public const long MinFreeRamBytes = 6L * 1024 * 1024 * 1024;
         public static readonly TimeSpan Cooldown = TimeSpan.FromMinutes(30);
-        public static readonly TimeSpan UnusedTimeout = TimeSpan.FromMinutes(30);
-        /// <summary>How long new windows of a pre-launched app are kept out of sight (covers project loading).</summary>
-        public static readonly TimeSpan GuardFor = TimeSpan.FromMinutes(3);
+        public static readonly TimeSpan UnusedTimeout = TimeSpan.FromMinutes(10);
 
         private sealed class Launched
         {
             public required string App { get; init; }
             public required int Pid { get; init; }
-            public IntPtr Window { get; set; }
+            public required string Exe { get; init; }
             public DateTime At { get; init; }
             public bool UsedByUser { get; set; }
             public WindowGuard? Guard { get; set; }
         }
+
+        public enum Step { Keep, Gone, Used, End }
+
+        /// <summary>Pure decision (unit-tested): what to do with one pre-launched app on this tick.</summary>
+        public static Step Next(bool alive, bool usedByUser, DateTime launchedAt, DateTime now) =>
+            !alive ? Step.Gone
+            : usedByUser ? Step.Used
+            : now - launchedAt > UnusedTimeout ? Step.End
+            : Step.Keep;
 
         private readonly ConcurrentDictionary<string, Launched> _launched = new(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<string, DateTime> _lastAttempt = new(StringComparer.Ordinal);
@@ -117,33 +128,58 @@ namespace ZariBackend
 
             ShowWindow(main, SW_SHOWMINNOACTIVE);           // no-op when the guard already minimised it
             if (userWindow != IntPtr.Zero) SetForegroundWindow(userWindow);
-            _launched[pick.App] = new Launched { App = pick.App, Pid = p.Id, Window = main, At = DateTime.Now, Guard = guard };
+            _launched[pick.App] = new Launched { App = pick.App, Pid = p.Id, Exe = exe!, At = DateTime.Now, Guard = guard };
             p.Dispose();
             return $"[Prelaunch] {pick.App}: running minimised after {sw.Elapsed.TotalSeconds:F1} s (kept out of sight from the start) – opens in < 1 s";
         }
 
-        /// <summary>Call every tick: marks pre-launched apps the user brought up; closes unused ones after 30 min.</summary>
+        /// <summary>Call every tick: marks pre-launched apps the user brought up; ends unused ones after 10 min.</summary>
         public List<string> Maintain(DateTime now)
         {
             var log = new List<string>();
-            IntPtr fg = GetForegroundWindow();
+            GetWindowThreadProcessId(GetForegroundWindow(), out uint fgPid);
             foreach (var (app, l) in _launched)
             {
-                bool alive = IsWindow(l.Window);
-                if (!alive) { l.Guard?.Dispose(); _launched.TryRemove(app, out _); continue; }
-                if (l.Guard != null && now - l.At > GuardFor) { l.Guard.Dispose(); l.Guard = null; }
-                // While guarded, the app un-minimising itself is undone by the guard; only the user's own action counts.
-                if (l.Guard != null ? l.Guard.UserTookOver : fg == l.Window || !IsIconic(l.Window)) l.UsedByUser = true;
-                if (l.UsedByUser) { l.Guard?.Dispose(); _launched.TryRemove(app, out _); log.Add($"[Prelaunch] {app}: opened by the user"); continue; }
-                if (now - l.At > UnusedTimeout)
+                using Process? p = OurProcess(l);
+                // The guard stays on until the user takes over, so the app itself un-minimising is undone
+                // and only the user's own action counts.
+                if (p != null && (l.Guard != null ? l.Guard.UserTookOver
+                                                  : fgPid == (uint)l.Pid || LaunchBenchmark.VisibleWindows(l.Exe).Any(h => !IsIconic(h))))
+                    l.UsedByUser = true;
+
+                switch (Next(p != null, l.UsedByUser, l.At, now))
                 {
-                    l.Guard?.Dispose();
-                    PostMessage(l.Window, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
-                    _launched.TryRemove(app, out _);
-                    log.Add($"[Prelaunch] {app}: not used within {UnusedTimeout.TotalMinutes:F0} min – closed");
+                    case Step.Gone:
+                        Forget(app, l);
+                        break;
+                    case Step.Used:
+                        Forget(app, l);
+                        log.Add($"[Prelaunch] {app}: opened by the user");
+                        break;
+                    case Step.End:
+                        try { p!.Kill(entireProcessTree: true); } catch { /* exited meanwhile */ }
+                        Forget(app, l);
+                        log.Add($"[Prelaunch] {app}: not used within {UnusedTimeout.TotalMinutes:F0} min – ended quietly (still minimised)");
+                        break;
                 }
             }
             return log;
+        }
+
+        private void Forget(string app, Launched l) { l.Guard?.Dispose(); _launched.TryRemove(app, out _); }
+
+        /// <summary>The process ZARI started, or null once it has exited (a reused PID with another exe is not ours).</summary>
+        private static Process? OurProcess(Launched l)
+        {
+            try
+            {
+                var p = Process.GetProcessById(l.Pid);
+                if (!p.HasExited && string.Equals(p.ProcessName, Path.GetFileNameWithoutExtension(l.Exe), StringComparison.OrdinalIgnoreCase))
+                    return p;
+                p.Dispose();
+            }
+            catch { /* no such process */ }
+            return null;
         }
 
         /// <summary>The IDE's main frame (titled, not the splash screen), or zero.</summary>
@@ -278,13 +314,12 @@ namespace ZariBackend
         }
 
         private const int SW_SHOWMINNOACTIVE = 7;
-        private const uint WM_CLOSE = 0x0010;
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
         [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr h);
-        [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
         [DllImport("user32.dll")] private static extern int GetWindowTextLength(IntPtr h);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int max);
     }

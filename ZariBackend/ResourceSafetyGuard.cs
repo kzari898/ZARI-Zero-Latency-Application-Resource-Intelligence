@@ -1,8 +1,9 @@
 // ============================================================
 //  ResourceSafetyGuard.cs  –  Module 6
 //  Blocks preloading when the PC is low on battery (< 20%), hot
-//  (CPU >= 90 °C), or under high CPU/RAM load. RAM is the real
-//  system-wide figure (GlobalMemoryStatusEx).
+//  (CPU >= 75 °C), or under high CPU/RAM load. RAM is the real
+//  system-wide figure (GlobalMemoryStatusEx); at or over the RAM
+//  limit (80% by default) predictions stop too (Program.cs).
 // ============================================================
 
 using System.Diagnostics;
@@ -29,7 +30,6 @@ namespace ZariBackend
     {
         // Thresholds
         private const double MaxCpuPercent = 85.0;
-        private const double MaxRamPercent = 90.0;
 
         private PerformanceCounter? _cpuCounter;
         private SystemResources?    _lastSnapshot;
@@ -61,6 +61,22 @@ namespace ZariBackend
         public const double DefaultMaxCpuTemperatureC = 75.0;
         public double MinBatteryPercent { get; set; } = DefaultMinBatteryPercent;
         public double MaxCpuTemperatureC { get; set; } = DefaultMaxCpuTemperatureC;
+
+        // RAM limit (user setting, Safety screen): at or over it ZARI stops predicting, not only preloading.
+        public const double DefaultMaxRamPercent = 80.0;
+        public double MaxRamPercent { get; set; } = DefaultMaxRamPercent;
+
+        /// <summary>Why predictions must pause for memory ("RAM 84% ≥ 80%"), or null. Uses a reading under 5 s old.</summary>
+        public string? RamOverLimit()
+        {
+            if (_lastSnapshot is null || (DateTime.Now - _lastSnapshot.SampledAt).TotalSeconds > 5) GetSystemResources();
+            double used = _lastSnapshot!.MemoryUsagePercent;
+            return RamRule(used, MaxRamPercent);
+        }
+
+        /// <summary>Pure rule (unit-tested): over the limit when used ≥ limit; 0 = no reading.</summary>
+        public static string? RamRule(double usedPercent, double limitPercent) =>
+            usedPercent > 0 && usedPercent >= limitPercent ? $"RAM {usedPercent:F0}% ≥ {limitPercent:F0}%" : null;
 
         /// <summary>Latest CPU temperature reported by the collector (null = no sensor).</summary>
         public double? CpuTemperatureC => _cpuTempC;
@@ -140,8 +156,7 @@ namespace ZariBackend
                 battery is double b && b < MinBatteryPercent ? $"battery {b:F0}% < {MinBatteryPercent:F0}%"
               : _cpuTempC is double t && t >= MaxCpuTemperatureC ? $"CPU {t:F0} °C ≥ {MaxCpuTemperatureC:F0} °C"
               : _lastSnapshot!.CpuUsagePercent >= MaxCpuPercent ? $"CPU load {_lastSnapshot.CpuUsagePercent:F0}%"
-              : _lastSnapshot!.MemoryUsagePercent >= MaxRamPercent ? $"RAM {_lastSnapshot.MemoryUsagePercent:F0}% used"
-              : null;
+              : RamRule(_lastSnapshot!.MemoryUsagePercent, MaxRamPercent);
             return LastBlockReason == null;
         }
 

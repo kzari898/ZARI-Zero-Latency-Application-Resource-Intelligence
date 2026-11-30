@@ -144,6 +144,10 @@ abstract final class AppTheme {
         style: TextButton.styleFrom(
           foregroundColor: p.primary,
           textStyle: body(13, FontWeight.w600, p.primary),
+          // Compact: a link in a card header must not make the row taller than its title.
+          minimumSize: const Size(0, 32),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           shape: RoundedRectangleBorder(borderRadius: radius),
         ),
       ),

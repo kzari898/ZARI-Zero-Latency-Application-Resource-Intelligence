@@ -192,6 +192,7 @@ var lastRetrain = new RetrainClock();
 var localData = new LocalDataManager(new ZariContext());
 var launches  = new LaunchScorer();              // live hit/miss: was a launched app predicted?
 var lastProbs = new Dictionary<string, double>(); // previous tick's probabilities, for launch rows
+var recentOpen = new RecentlyOpen();             // open now or in the last 10 min: never predicted
 try { Console.WriteLine($"[Outcome] Launch scoring since {await localData.HitScoringSince():yyyy-MM-dd HH:mm}."); }
 catch (Exception ex) { Console.WriteLine($"[Outcome] Could not read hit_scoring_since: {ex.Message}"); }
 
@@ -208,6 +209,7 @@ var dashboard = new DashboardManager(new ZariContext(), safety, engine, greenMod
 //  Log file
 // ─────────────────────────────────────────────────────────────
 string logPath = Path.Combine(AppContext.BaseDirectory, "zariengine.log");
+action.Log = LogLine;
 string heartbeatPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ZARI_Data", ".heartbeat");
 LogLine($"--- SESSION STARTED: {DateTime.Now:yyyy-MM-dd HH:mm:ss} ---");
 
@@ -399,6 +401,7 @@ _ = Task.Run(async () =>
         scheduler.ExternalRules       = prefs.Schedules;
         safety.MaxCpuTemperatureC     = prefs.TempThresholdC;
         safety.MinBatteryPercent      = prefs.BatteryThresholdPct;
+        safety.MaxRamPercent          = prefs.RamThresholdPct;
         context.TriggerBootEnabled    = prefs.TriggerBoot;
         context.TriggerUnlockEnabled  = prefs.TriggerUnlock;
         context.TriggerAudioEnabled   = prefs.TriggerAudio;
@@ -436,7 +439,8 @@ _ = Task.Run(async () =>
         var raw = (rawCache ?? PredictionEngine.DefaultRaw(ctx)) with { Timestamp = now, ForegroundAppCount = Math.Max(1, ctx.RunningApps.Count) };
         safety.ReportCpuTemperature(raw.CpuTemperatureC);
 
-        try { action.MaintainPrelaunches(); } catch (Exception ex) { LogLine($"[Prelaunch] {ex.Message}"); }
+        try { foreach (var l in action.MaintainPrelaunches()) { Console.WriteLine(l); LogLine($"[{now:HH:mm:ss}] {l}"); } }
+        catch (Exception ex) { LogLine($"[Prelaunch] {ex.Message}"); }
 
         // Gaming mode (FR7.3/7.4): detect a game and apply the booster switches.
         try { var g = action.CheckAndApplyGamingOptimization(); engineStatus.Game = g.IsGameRunning ? g.ActiveGameName : null; }
@@ -482,6 +486,15 @@ _ = Task.Run(async () =>
             if (tick % 10 == 1) LogLine($"[{now:HH:mm:ss}] BLOCKED by schedule.");
             continue;
         }
+        // RAM at or over its limit (Safety screen): stop predicting, not only preloading.
+        if (safety.RamOverLimit() is string ramWhy)
+        {
+            engineStatus.Blocked = $"predictions paused: {ramWhy}";
+            engineStatus.SafetyReason = ramWhy;
+            launches.Reset();
+            if (tick % 10 == 1) LogLine($"[{now:HH:mm:ss}] PAUSED: {ramWhy}.");
+            continue;
+        }
         bool safe = safety.IsSafeToExecute();
         engineStatus.SafetyReason = safety.LastBlockReason;
 
@@ -494,7 +507,10 @@ _ = Task.Run(async () =>
         var knownLabels = (forestScores?.Labels ?? Enumerable.Empty<string>())
             .Concat(networkScores?.Labels ?? Enumerable.Empty<string>()).Concat(prefs.PinnedApps);
         var openApps = ctx.RunningApps.Concat(locator.RunningLabels(knownLabels)).ToList();
-        var openSet = new HashSet<string>(openApps.Select(AppName.Normalize));
+        var excluded = recentOpen.Update(openApps, now);   // open apps + apps closed under 10 min ago
+        // Toast for an app waits 30 min after the user closes it; an IDE ZARI keeps pre-launched is not the user's.
+        action.NoteOpen(openApps.Where(a => !action.IsPrelaunchedByZari(AppName.Normalize(a))));
+        var openSet = new HashSet<string>(excluded);
         var notInstalled = installed.Unavailable;   // uninstalled / never found on this PC
 
         // ── Live hit rate: an app ZARI can predict was just launched – was it ready? ──
@@ -532,8 +548,8 @@ _ = Task.Run(async () =>
                      : ReferenceEquals(primary, networkScores) ? forestScores : null;
 
         var plan = PreloadPlanner.Plan(primary.Labels, primary.Probs, verifier?.Labels, verifier?.Probs,
-                                       openApps, prefs, notInstalled);
-        var prediction = engine.ToResult(primary, plan, openApps);
+                                       excluded, prefs, notInstalled);
+        var prediction = engine.ToResult(primary, plan, excluded);
         launches.SetPicks(plan.Picks.Select(p => p.App));
         lastProbs = primary.Labels.Zip(primary.Probs).GroupBy(x => AppName.Normalize(x.First))
                                   .ToDictionary(g => g.Key, g => g.Max(x => x.Second));

@@ -127,7 +127,7 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
             SizedBox(
               // Full row on narrow pages, so the filter chips stay together on the next line.
               width: c.maxWidth < 980 ? c.maxWidth : 380,
-              height: 42,
+              height: kControlHeight,
               child: TextField(
                 onChanged: (val) => setState(() => _searchQuery = val),
                 style: const TextStyle(fontSize: 13),
@@ -311,7 +311,9 @@ class _FilterChipTab extends StatelessWidget {
       borderRadius: GlassConstants.pillRadius,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        height: kControlHeight,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         decoration: BoxDecoration(
           color: isSelected
               ? GlassConstants.neonCyan.withValues(alpha: 0.15)

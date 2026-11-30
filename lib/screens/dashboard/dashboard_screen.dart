@@ -313,7 +313,7 @@ class _RamGaugeCard extends StatelessWidget {
       builder: (context, c, _) {
     final gaugeColor = c ?? target;
     return Container(
-      padding: const EdgeInsets.all(22),
+      padding: kCardPadding,
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF0D0D0D) : Colors.white,
         borderRadius: GlassConstants.largeRadius,
@@ -647,7 +647,7 @@ class _UpNextHero extends ConsumerWidget {
       padding: EdgeInsets.zero,
       borderRadius: GlassConstants.largeRadius,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
+        padding: kCardPadding,
         decoration: BoxDecoration(
           borderRadius: GlassConstants.largeRadius,
           gradient: RadialGradient(
@@ -835,7 +835,7 @@ class _WarmAppsCard extends ConsumerWidget {
     final preloads = st != null && st.isLive ? st.preloads : const <EnginePreload>[];
 
     return GlassCard(
-      padding: const EdgeInsets.all(22),
+      padding: kCardPadding,
       borderRadius: GlassConstants.largeRadius,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -899,9 +899,12 @@ class _ActivityFeed extends ConsumerWidget {
 
     // ── Safety state ─────────────────────────────────────────
     if (monitor.safetyState.isBlocked) {
-      final reason = monitor.safetyState.reason == SafetyReason.temperature
-          ? 'Temp ${monitor.safetyState.currentTemp?.toStringAsFixed(1)}°C – safety blocked'
-          : 'Battery ${monitor.safetyState.currentBattery?.toStringAsFixed(0)}% – safety blocked';
+      final s = monitor.safetyState;
+      final reason = switch (s.reason) {
+        SafetyReason.temperature => 'Temp ${s.currentTemp?.toStringAsFixed(1)}°C – safety blocked',
+        SafetyReason.ram => 'RAM ${s.currentRam?.toStringAsFixed(0)}% – predictions paused',
+        _ => 'Battery ${s.currentBattery?.toStringAsFixed(0)}% – safety blocked',
+      };
       items.add(_AI(Icons.shield_rounded, reason, 'now', GlassConstants.neonRed, id: 'safety-block'));
     } else {
       items.add(_AI(Icons.shield_rounded, 'Safety check passed – all systems nominal', 'live', GlassConstants.neonGreen, id: 'safety-ok'));

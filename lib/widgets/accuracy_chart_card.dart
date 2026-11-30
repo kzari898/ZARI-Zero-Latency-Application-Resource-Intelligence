@@ -51,7 +51,7 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
     }
 
     final evaluatedTotal = correctCount + incorrectCount;
-    final accuracy = evaluatedTotal > 0 ? (correctCount / evaluatedTotal) : 1.0;
+    final accuracy = evaluatedTotal > 0 ? correctCount / evaluatedTotal : null;   // null: nothing scored yet
     final avgConf = records.map((r) => r.confidence).reduce((a, b) => a + b) / records.length;
 
     // Generate spots for Green Line (cumulative correct) and Red Line (cumulative incorrect)
@@ -131,7 +131,7 @@ class _AccuracyChartCardState extends State<AccuracyChartCard> {
             children: [
               _StatBubble(
                 'ACCURACY',
-                '${(accuracy * 100).toStringAsFixed(0)}%',
+                accuracy == null ? '--' : '${(accuracy * 100).toStringAsFixed(0)}%',
                 GlassConstants.neonGreen,
               ),
               const SizedBox(width: 12),

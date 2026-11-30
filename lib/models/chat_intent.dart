@@ -21,8 +21,20 @@ enum ChatIntentType {
   schedulerRemove,
   settingsExplanation,
   zariHelp,
+  nextApp,
+  preloadStatus,
+  preloadRule,
+  notifications,
+  zombies,
+  openApp,
+  greeting,
+  thanks,
+  help,
   generalQuestion,
 }
+
+/// Language the user wrote in; replies follow it.
+enum ChatLang { english, roman, urdu }
 
 /// Parsed result from user input
 class ParsedIntent {
@@ -37,6 +49,7 @@ class ParsedIntent {
   final TimeOfDay? endTime;
   final String? scheduleId;
   final String? settingKey;
+  final ChatLang lang;
 
   const ParsedIntent({
     required this.type,
@@ -50,6 +63,7 @@ class ParsedIntent {
     this.endTime,
     this.scheduleId,
     this.settingKey,
+    this.lang = ChatLang.english,
   });
 }
 
@@ -59,8 +73,6 @@ enum ActionType {
   disableGreenMode,
   addSchedule,
   removeSchedule,
-  clearRam,
-  manualCloudSync,
 }
 
 /// Interactive confirmation payload shown in chat

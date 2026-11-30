@@ -29,7 +29,7 @@ final systemMonitorProvider =
 );
 
 // ── Safety state ──────────────────────────────────────────────
-enum SafetyReason { temperature, battery, none }
+enum SafetyReason { temperature, battery, ram, none }
 
 class SafetyState {
   final bool isBlocked;
@@ -39,6 +39,8 @@ class SafetyState {
   final bool? isPluggedIn;
   final double tempThreshold;
   final double batteryThreshold;
+  final double? currentRam;      // % of physical memory in use
+  final double ramThreshold;     // at or over it predictions stop
 
   const SafetyState({
     this.isBlocked = false,
@@ -48,6 +50,8 @@ class SafetyState {
     this.isPluggedIn,
     this.tempThreshold = SafetySettings.defaultTempC,
     this.batteryThreshold = 20.0,
+    this.currentRam,
+    this.ramThreshold = SafetySettings.defaultRamPct,
   });
 
   String get message {
@@ -58,10 +62,23 @@ class SafetyState {
       case SafetyReason.battery:
         return 'SAFETY PROTOCOL: Battery at '
             '${currentBattery?.toStringAsFixed(0)}% (below ${batteryThreshold.toStringAsFixed(0)}%). Pre-loading Blocked.';
+      case SafetyReason.ram:
+        return 'SAFETY PROTOCOL: RAM at ${currentRam?.toStringAsFixed(0)}% '
+            '(limit ${ramThreshold.toStringAsFixed(0)}%). Predictions paused.';
       case SafetyReason.none:
         return '';
     }
   }
+}
+
+/// Same rules and order as the engine (ResourceSafetyGuard): hot (>=), low battery (<), RAM (>=).
+/// A missing reading never blocks.
+SafetyReason safetyReasonFor({double? temp, double? battery, double? ram,
+    required double maxTemp, required double minBattery, required double maxRam}) {
+  if ((temp ?? 0) >= maxTemp) return SafetyReason.temperature;
+  if ((battery ?? 100) < minBattery) return SafetyReason.battery;
+  if (ram != null && ram > 0 && ram >= maxRam) return SafetyReason.ram;
+  return SafetyReason.none;
 }
 
 // ── Immutable state snapshot ──────────────────────────────────
@@ -174,7 +191,8 @@ class SystemMonitorNotifier extends Notifier<SystemMonitorState> {
 
     try {
       if (!blocked) {
-        await Future.wait([_fetchRamMetrics(), _checkSafety()]);
+        await _fetchRamMetrics();   // first: the RAM rule in _checkSafety needs this reading
+        await _checkSafety();
       } else {
         // Still check safety even when prediction is blocked
         await _checkSafety();
@@ -241,48 +259,30 @@ class SystemMonitorNotifier extends Notifier<SystemMonitorState> {
     // Read dynamic thresholds (default 75 °C; the spec's 40 °C was raised to 75 °C)
     double maxTemp   = SafetySettings.defaultTempC;
     double minBatt   = 20.0;
+    double maxRam    = SafetySettings.defaultRamPct;
     try {
       final settings = ref.read(safetySettingsProvider).value;
       if (settings != null) {
         maxTemp = settings.tempThresholdC;
         minBatt = settings.batteryThresholdPct;
+        maxRam  = settings.ramThresholdPct;
       }
     } catch (_) {}
+    final ram = state.ramMetrics?.usagePercent;
 
-    final overTemp   = (temp    ?? 0)   >= maxTemp;   // same rule as the engine (>=)
-    final lowBattery = (battery ?? 100) < minBatt;
-
-    final SafetyState safety;
-    if (overTemp) {
-      safety = SafetyState(
-        isBlocked: true,
-        reason: SafetyReason.temperature,
-        currentTemp: temp,
-        currentBattery: battery,
-        isPluggedIn: isPluggedIn,
-        tempThreshold: maxTemp,
-        batteryThreshold: minBatt,
-      );
-    } else if (lowBattery) {
-      safety = SafetyState(
-        isBlocked: true,
-        reason: SafetyReason.battery,
-        currentTemp: temp,
-        currentBattery: battery,
-        isPluggedIn: isPluggedIn,
-        tempThreshold: maxTemp,
-        batteryThreshold: minBatt,
-      );
-    } else {
-      safety = SafetyState(
-        currentTemp: temp,
-        currentBattery: battery,
-        isPluggedIn: isPluggedIn,
-        tempThreshold: maxTemp,
-        batteryThreshold: minBatt,
-      );
-    }
-    state = state.copyWith(safetyState: safety);
+    final reason = safetyReasonFor(temp: temp, battery: battery, ram: ram,
+        maxTemp: maxTemp, minBattery: minBatt, maxRam: maxRam);
+    state = state.copyWith(safetyState: SafetyState(
+      isBlocked: reason != SafetyReason.none,
+      reason: reason,
+      currentTemp: temp,
+      currentBattery: battery,
+      isPluggedIn: isPluggedIn,
+      tempThreshold: maxTemp,
+      batteryThreshold: minBatt,
+      currentRam: ram,
+      ramThreshold: maxRam,
+    ));
   }
 
   // ── Process termination (via C++ Win32 Method Channel) ───────

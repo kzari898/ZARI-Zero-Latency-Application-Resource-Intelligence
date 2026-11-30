@@ -18,6 +18,8 @@ import '../schedule_service.dart';
 import '../safety_settings_service.dart';
 import '../app_prefs_service.dart';
 import '../firebase_service.dart';
+import '../action_engine_service.dart';
+import '../engine_status_service.dart';
 
 class ChatbotResponse {
   final String text;
@@ -47,7 +49,7 @@ class ChatbotResponseService {
         return _handlePredictionFeedback(intent);
 
       case ChatIntentType.modelStatus:
-        return _handleModelStatus();
+        return _handleModelStatus(intent.lang);
 
       case ChatIntentType.systemStatus:
         return _handleSystemStatus();
@@ -79,67 +81,94 @@ class ChatbotResponseService {
       case ChatIntentType.zariHelp:
         return _handleZariHelp(intent);
 
+      case ChatIntentType.nextApp:
+        return _handleNextApp(intent.lang);
+      case ChatIntentType.preloadStatus:
+        return _handlePreloadStatus(intent.lang);
+      case ChatIntentType.preloadRule:
+        return _handlePreloadRule(intent.lang);
+      case ChatIntentType.notifications:
+        return _handleNotifications(intent.lang);
+      case ChatIntentType.zombies:
+        return _handleZombies(intent.lang);
+      case ChatIntentType.openApp:
+        return _handleOpenApp(intent);
+      case ChatIntentType.greeting:
+        return ChatbotResponse(text: _t(intent.lang,
+            'Hi! Ask me what you will open next, what is preloaded, how accurate ZARI is, or how your PC is doing.',
+            'Assalam o alaikum! Mujh se poochiye: agla app kaun sa hoga, kya preload hai, ZARI kitna sahi hai, ya PC kaisa chal raha hai.',
+            'السلام علیکم! مجھ سے پوچھیں: اگلی ایپ کون سی ہو گی، کیا پری لوڈ ہے، زاری کتنا درست ہے، یا کمپیوٹر کیسا چل رہا ہے۔'));
+      case ChatIntentType.thanks:
+        return ChatbotResponse(text: _t(intent.lang, 'You are welcome!', 'Koi baat nahi! Aur kuch poochna ho to batayein.',
+            'کوئی بات نہیں! مزید کچھ پوچھنا ہو تو بتائیں۔'));
+      case ChatIntentType.help:
+        return _handleGeneralQuestion(intent, understood: true);
       case ChatIntentType.generalQuestion:
         return _handleGeneralQuestion(intent);
     }
   }
 
+  /// Latest engine status: the copy the app already polls every 3 s, else one file read.
+  Future<EngineStatus?> _engine() async =>
+      _ref.read(engineStatusProvider).value ?? await EngineStatusService.read();
+
+  static String _pct(double? v) => v == null ? '--' : '${v.toStringAsFixed(0)}%';
+
   // ── 1. Prediction Explanation ───────────────────────────────
+  // The engine's live prediction (what the dashboard shows); the Inference screen's
+  // last saved run only when the engine is not running. Unknown values show "--".
   Future<ChatbotResponse> _handlePredictionExplanation(ParsedIntent intent) async {
-    final user = _ref.read(firebaseServiceProvider).currentUser;
-    final uid = user?.uid ?? 'guest';
+    final st = await _engine();
+    final monitor = _ref.read(systemMonitorProvider);
+    final ram = monitor.ramMetrics?.usagePercent;
+    final temp = st?.cpuTempC ?? monitor.safetyState.currentTemp;
+    final battery = st?.batteryPct ?? monitor.safetyState.currentBattery;
 
-    final history = await DatabaseHelper.instance.getInferenceHistory(userId: uid, limit: 1);
-
-    if (history.isEmpty) {
-      return const ChatbotResponse(
-        text: '🔍 **No recent prediction records found.**\n\n'
-            'ZARI is actively monitoring environmental context and will generate an explanation once the first prediction is recorded.',
-      );
+    String appName;
+    double confidence;
+    DateTime at;
+    var extra = '';
+    if (st != null && st.isLive && st.predictedApp != null) {
+      appName = st.predictedApp!;
+      confidence = (st.confidence ?? 0) * 100;
+      at = st.updatedAt;
+      final others = st.top.skip(1).take(2).map((t) => '${t.$1} ${(t.$2 * 100).toStringAsFixed(0)}%').join(', ');
+      extra = '🧠 **Model:** ${st.model ?? st.primaryModel}'
+          '${st.verifierApp == null ? '' : st.verifierAgreed ? ' (second model agrees)' : ' (second model says ${st.verifierApp})'}\n'
+          '${others.isEmpty ? '' : '🔁 **Also likely:** $others\n'}';
+    } else {
+      final uid = _ref.read(firebaseServiceProvider).currentUser?.uid ?? 'guest';
+      final history = await DatabaseHelper.instance.getInferenceHistory(userId: uid, limit: 1);
+      if (history.isEmpty) {
+        return const ChatbotResponse(
+          text: '🔍 **No prediction yet.** The background engine is not running and no prediction has been saved.',
+        );
+      }
+      final latest = history.first;
+      appName = latest['predicted_app'] as String? ?? 'Application';
+      confidence = ((latest['confidence'] as num?)?.toDouble() ?? 0) * 100;
+      at = DateTime.fromMillisecondsSinceEpoch(latest['predicted_at'] as int? ?? 0);
+      extra = '⚠️ The background engine is not running: this is the last saved prediction.\n';
     }
 
-    final latest = history.first;
-    final appName = latest['predicted_app'] as String? ?? 'Application';
-    final confidence = ((latest['confidence'] as num?)?.toDouble() ?? 0.85) * 100.0;
-    final predictedAt = DateTime.fromMillisecondsSinceEpoch(
-      latest['predicted_at'] as int? ?? DateTime.now().millisecondsSinceEpoch,
-    );
-
-    // Retrieve live context metrics considered
-    final monitor = _ref.read(systemMonitorProvider);
-    final ram = monitor.ramMetrics;
-    final temp = monitor.safetyState.currentTemp;
-    final battery = monitor.safetyState.currentBattery;
-
-    final timeStr = DateFormat('HH:mm').format(predictedAt);
-    final dayStr = DateFormat('EEEE').format(predictedAt);
-    final isWeekend = predictedAt.weekday >= 6 ? 'Yes' : 'No';
-
+    final timeStr = DateFormat('HH:mm').format(at);
+    final dayStr = DateFormat('EEEE').format(at);
     final text = '🎯 **Prediction:** $appName\n'
-        '📊 **Confidence:** ${confidence.toStringAsFixed(0)}%\n\n'
-        '**Context considered by the model:**\n'
-        '• Time: $timeStr\n'
-        '• Day: $dayStr\n'
-        '• Weekend: $isWeekend\n'
-        '• WiFi: Connected\n'
-        '• Battery: ${battery != null ? "${battery.toStringAsFixed(0)}%" : "82%"}\n'
-        '• RAM usage: ${ram != null ? "${ram.usagePercent.toStringAsFixed(0)}%" : "38%"}\n'
-        '• Temperature: ${temp != null ? "${temp.toStringAsFixed(0)}°C" : "47°C"}\n\n'
-        'Historical usage indicated that **$appName** is frequently launched under similar system and temporal conditions.';
+        '📊 **Confidence:** ${confidence.toStringAsFixed(0)}%\n'
+        '$extra\n'
+        '**Context the model looked at:**\n'
+        '• Time: $timeStr, $dayStr${at.weekday >= 6 ? ' (weekend)' : ''}\n'
+        '${st?.activeApp == null ? '' : '• App in use: ${st!.activeApp}\n'}'
+        '• Battery: ${_pct(battery)}\n'
+        '• RAM usage: ${_pct(ram)}\n'
+        '• CPU temperature: ${temp == null ? '--' : '${temp.toStringAsFixed(0)}°C'}\n\n'
+        'In your own history, **$appName** was usually the app you opened in a context like this.';
 
     return ChatbotResponse(
       text: text,
       cardData: ChatCardData(
         type: CardType.predictionExplanation,
-        data: {
-          'appName': appName,
-          'confidence': confidence,
-          'time': timeStr,
-          'day': dayStr,
-          'ram': ram?.usagePercent ?? 38.0,
-          'temp': temp ?? 47.0,
-          'battery': battery ?? 82.0,
-        },
+        data: {'appName': appName, 'confidence': confidence, 'time': timeStr, 'day': dayStr},
       ),
     );
   }
@@ -159,7 +188,7 @@ class ChatbotResponseService {
     }
 
     final buffer = StringBuffer();
-    buffer.writeln('📋 **TODAY\'S PREDICTIONS**\n');
+    buffer.writeln('📋 **RECENT PREDICTIONS**\n');
     buffer.writeln('| Time | Application | Confidence | Status |');
     buffer.writeln('| :--- | :--- | :--- | :--- |');
 
@@ -234,46 +263,45 @@ class ChatbotResponseService {
   }
 
   // ── 4. Model Status ─────────────────────────────────────────
-  Future<ChatbotResponse> _handleModelStatus() async {
+  // Two different numbers, named apart: the test score from training (what
+  // Settings shows) and the engine's live 7-day hit rate.
+  Future<ChatbotResponse> _handleModelStatus(ChatLang lang) async {
     final user = _ref.read(firebaseServiceProvider).currentUser;
-    final uid = user?.uid ?? 'guest';
-
-    final snapshotCount = await DatabaseHelper.instance.getSnapshotCount(uid);
-    final summary = await DatabaseHelper.instance.getPredictionSummary(uid);
-
+    final snapshotCount = await DatabaseHelper.instance.getSnapshotCount(user?.uid ?? 'guest');
     final prefs = _ref.read(appPrefsProvider).value;
-    final modelInfo = prefs?.modelInfo;
+    final info = prefs?.modelInfo;
+    final slots = (prefs?.maxPreloadApps ?? 3).clamp(1, 5);
+    final engine = await _engine();
 
-    final modelName = modelInfo?.version ?? 'Random Forest (12-Feature)';
-    final accuracyStr = summary.totalInferences > 0
-        ? '${summary.accuracy.toStringAsFixed(1)}%'
-        : 'Training accuracy is not currently available.';
+    final testAcc = info?.preloadAccuracyLabel(slots) ?? '--';
+    final firstGuess = info?.accuracy != null ? '${(info!.accuracy! * 100).toStringAsFixed(1)}%' : '--';
+    final live = engine?.hitRate != null
+        ? '${(engine!.hitRate! * 100).toStringAsFixed(1)}% (${engine.hits} of ${engine.hits + engine.misses} launches)'
+        : _t(lang, 'not measured yet', 'abhi measure nahi hua', 'ابھی ناپا نہیں گیا');
+    final trained = info?.trainedAt != null ? DateFormat('yyyy-MM-dd HH:mm').format(info!.trainedAt!) : '--';
+    final model = engine?.primaryModel ?? info?.version ?? 'Random Forest';
 
-    final lastTrained = modelInfo?.trainedAt != null
-        ? DateFormat('yyyy-MM-dd HH:mm').format(modelInfo!.trainedAt!)
-        : 'Initial Model';
-
-    final text = '🧠 **ZARI MODEL STATUS**\n\n'
-        '• **Model:** $modelName\n'
-        '• **Model Format:** TFLite (On-Device Inference)\n'
-        '• **Training Records:** $snapshotCount context snapshots\n'
-        '• **Last Trained:** $lastTrained\n'
-        '• **Accuracy:** $accuracyStr\n'
-        '• **Next Training Threshold:** 5,000 records (${5000 - snapshotCount > 0 ? "${5000 - snapshotCount} remaining" : "Ready to retrain"})\n'
-        '• **Total Predictions Made:** ${summary.totalInferences}\n'
-        '• **Successful Preloads:** ${summary.preloadsCount}';
+    final text = '${_t(lang, '🧠 **Model accuracy**', '🧠 **Model ki accuracy**', '🧠 **ماڈل کی درستگی**')}\n\n'
+        '• ${_t(lang, 'Test accuracy with your $slots preloaded apps', 'Test accuracy (aap ke $slots preload apps ke saath)', 'ٹیسٹ درستگی ($slots پری لوڈ ایپس کے ساتھ)')}: **$testAcc**\n'
+        '• ${_t(lang, 'First guess alone', 'Sirf pehla guess', 'صرف پہلا اندازہ')}: **$firstGuess**\n'
+        '• ${_t(lang, 'Live hit rate, last 7 days', 'Live hit rate, pichle 7 din', 'لائیو ہٹ ریٹ، پچھلے 7 دن')}: **$live**\n'
+        '• ${_t(lang, 'Model', 'Model', 'ماڈل')}: $model · ${_t(lang, 'trained', 'train hua', 'ٹرین ہوا')} $trained · $snapshotCount ${_t(lang, 'snapshots', 'snapshots', 'اسنیپ شاٹس')}\n\n'
+        '${_t(lang,
+            'The test accuracy is what Settings shows: how often the app you opened was among your $slots preloaded apps, checked on data the model never saw. The live hit rate counts real launches that were already warm.',
+            'Test accuracy wahi hai jo Settings mein hai: jo app aap ne khola, kitni baar woh aap ke $slots preload apps mein tha (naye data par check kiya). Live hit rate asal launches ginta hai jo pehle se tayyar the.',
+            'ٹیسٹ درستگی وہی ہے جو سیٹنگز میں ہے: جو ایپ آپ نے کھولی، کتنی بار وہ آپ کی $slots پری لوڈ ایپس میں تھی۔ لائیو ہٹ ریٹ اصل لانچز گنتا ہے جو پہلے سے تیار تھے۔')}';
 
     return ChatbotResponse(
       text: text,
       cardData: ChatCardData(
         type: CardType.modelStatus,
         data: {
-          'modelName': modelName,
-          'format': 'TFLite',
+          'modelName': model,
+          'format': 'Random Forest + TFLite',
           'records': snapshotCount,
-          'accuracy': accuracyStr,
-          'lastTrained': lastTrained,
-          'totalPredictions': summary.totalInferences,
+          'accuracy': testAcc,
+          'lastTrained': trained,
+          'totalPredictions': engine == null ? 0 : engine.hits + engine.misses,
         },
       ),
     );
@@ -285,16 +313,17 @@ class ChatbotResponseService {
     final green = _ref.read(greenModeProvider);
     final safetyState = monitor.safetyState;
 
+    final st = await _engine();
     final ram = monitor.ramMetrics;
-    final temp = safetyState.currentTemp;
-    final battery = safetyState.currentBattery;
-    final isCharging = safetyState.isPluggedIn ?? true;
+    final temp = st?.cpuTempC ?? safetyState.currentTemp;
+    final battery = st?.batteryPct ?? safetyState.currentBattery;
+    final isCharging = safetyState.isPluggedIn;
 
-    final tempStr = temp != null ? '${temp.toStringAsFixed(0)}°C' : '47°C';
-    final ramUsedStr = ram != null ? '${ram.usagePercent.toStringAsFixed(0)}%' : '62%';
-    final ramAvailableStr = ram != null ? '${ram.availableGb.toStringAsFixed(1)} GB' : '5.8 GB';
-    final batteryStr = battery != null ? '${battery.toStringAsFixed(0)}%' : '73%';
-    final chargingStr = isCharging ? 'Yes (AC)' : 'No (Battery)';
+    final tempStr = temp != null ? '${temp.toStringAsFixed(0)}°C' : '--';
+    final ramUsedStr = _pct(ram?.usagePercent);
+    final ramAvailableStr = ram != null ? '${ram.availableGb.toStringAsFixed(1)} GB' : '--';
+    final batteryStr = _pct(battery);
+    final chargingStr = isCharging == null ? '--' : isCharging ? 'Yes (AC)' : 'No (Battery)';
 
     final greenStr = green ? 'ON (15s polling)' : 'OFF (3s polling)';
     final safetyStr = safetyState.isBlocked ? 'BLOCKED (${safetyState.message})' : 'NORMAL';
@@ -360,18 +389,19 @@ class ChatbotResponseService {
       );
     }
 
-    final ram = monitor.ramMetrics;
-    if (ram != null && ram.usagePercent > 85.0) {
+    if (safety.reason == SafetyReason.ram) {
       return ChatbotResponse(
-        text: '💾 **Preloading was skipped due to High RAM Load.**\n\n'
-            '• **Current RAM Load:** ${ram.usagePercent.toStringAsFixed(1)}% (Threshold: 85%)\n\n'
-            'ZARI protects system responsiveness by not loading new processes when physical memory is saturated.',
+        text: '💾 **Predictions are paused: RAM is too full.**\n\n'
+            '• **RAM in use:** ${safety.currentRam?.toStringAsFixed(0)}%\n'
+            '• **RAM limit:** ${safety.ramThreshold.toStringAsFixed(0)}% (Safety screen)\n\n'
+            'ZARI stops predicting and preloading so it does not add to the memory pressure. It resumes on its own '
+            'once RAM drops under the limit.',
       );
     }
 
     return const ChatbotResponse(
       text: '✅ **Safety Guard is currently in Normal state.**\n\n'
-          'Preloading is allowed when prediction confidence exceeds the configured 85% threshold.',
+          'Preloading runs normally: ZARI warms your top apps (up to your preload count) that are at least 10% likely.',
     );
   }
 
@@ -540,29 +570,29 @@ class ChatbotResponseService {
   // ── 9. Settings Explanations ────────────────────────────────
   Future<ChatbotResponse> _handleSettingsExplanation(ParsedIntent intent) async {
     final key = intent.settingKey;
-    if (key == 'auto_ram_clear') {
-      return const ChatbotResponse(
-        text: '💾 **Auto RAM Clear Explanation:**\n\n'
-            'When enabled, ZARI monitors system memory load. If RAM usage exceeds 75%, it automatically purges inactive standby cache and trims zombie working sets to maintain silky-smooth responsiveness.',
-      );
-    } else if (key == 'safety_protocol') {
+    if (key == 'safety_protocol') {
       final safety = (_ref.read(safetySettingsProvider)).value ?? const SafetySettings();
       return ChatbotResponse(
         text: '🛡️ **Safety Protocol Settings:**\n\n'
             '• **Max CPU Temperature:** ${safety.tempThresholdC.toStringAsFixed(0)}°C\n'
-            '• **Min Battery Cutoff:** ${safety.batteryThresholdPct.toStringAsFixed(0)}%\n\n'
-            'If your computer reaches these limits, ZARI pauses AI pre-loading to protect hardware integrity.',
+            '• **Min Battery Cutoff:** ${safety.batteryThresholdPct.toStringAsFixed(0)}%\n'
+            '• **Max RAM in use:** ${safety.ramThresholdPct.toStringAsFixed(0)}% (predictions stop at or over it)\n\n'
+            'If your computer reaches the temperature or battery limit, ZARI pauses pre-loading; at the RAM limit it '
+            'also stops predicting.',
       );
     } else if (key == 'auto_cloud_sync') {
-      return const ChatbotResponse(
-        text: '☁️ **Auto Cloud Sync:**\n\n'
-            'Automatically uploads anonymized behavioral logs and context snapshots to Firebase Firestore every 15 minutes. When offline, all records are stored safely in local SQLite.',
+      final on = _ref.read(appPrefsProvider).value?.autoCloudSync ?? true;
+      return ChatbotResponse(
+        text: '☁️ **Auto Cloud Sync is ${on ? 'on' : 'off'}.**\n\n'
+            'Logs and context snapshots are always saved on this PC first (SQLite). With Auto Cloud Sync on, the ones not yet '
+            'uploaded go to your Firebase account when ZARI starts and whenever the internet comes back. '
+            'When you are offline, the offline notice also has a Retry Sync button.',
       );
     }
 
     return const ChatbotResponse(
       text: '⚙️ **ZARI Settings Overview:**\n\n'
-          '• **Prediction Engine**: Controls inference frequency and 85% confidence threshold.\n'
+          '• **Prediction Engine**: Preloads your top apps (up to your count) that are at least 10% likely.\n'
           '• **Safety Guard**: Custom temperature and battery cutoffs.\n'
           '• **Green Mode**: Battery-saving polling adjustments.\n'
           '• **Data Privacy**: Local-first SQLite persistence with optional cloud sync.',
@@ -575,27 +605,147 @@ class ChatbotResponseService {
       text: '🤖 **ZARI Intelligence Architecture**\n\n'
           '**Zero-latency Application Resource Intelligence** is an AI assistant for Windows that predicts what app you will launch next and pre-loads its working set into memory before you click.\n\n'
           '✨ **Core Subsystems:**\n'
-          '• **Inference Hub**: On-device Random Forest + neural network with 12 context features.\n'
+          '• **Inference Hub**: On-device Random Forest + neural network with 14 context features.\n'
           '• **RAM Manager**: Standby RAM flusher and zombie process detector.\n'
-          '• **Green Mode**: Adaptive polling (3s → 15s) for 80% battery compute savings.\n'
+          '• **Green Mode**: Checks every 15 s instead of 3 s and pauses preloading, to save battery.\n'
           '• **Safety Guard**: Thermal and battery hardware protection.\n'
-          '• **Prediction Scheduler**: Quiet hours with 4 animated clock styles.\n'
+          '• **Prediction Scheduler**: Quiet hours when nothing is predicted or preloaded.\n'
           '• **Data Privacy**: Local-first SQLite logging with automatic Firebase sync recovery.',
     );
   }
 
-  Future<ChatbotResponse> _handleGeneralQuestion(ParsedIntent intent) async {
+  Future<ChatbotResponse> _handleGeneralQuestion(ParsedIntent intent, {bool understood = false}) async {
+    final l = intent.lang;
+    final lead = understood
+        ? _t(l, '💬 **Here is what I can do:**', '💬 **Main yeh sab kar sakta hoon:**', '💬 **میں یہ سب کر سکتا ہوں:**')
+        : _t(l, '💬 **I did not catch that.** I can help with:',
+            '💬 **Yeh samajh nahi aaya.** Main in cheezon mein madad kar sakta hoon:',
+            '💬 **یہ سمجھ نہیں آیا۔** میں ان چیزوں میں مدد کر سکتا ہوں:');
+    final items = [
+      ('Which app will I open next?', 'Agla app kaun sa hoga?', 'اگلی ایپ کون سی ہو گی؟'),
+      ('What is preloaded right now?', 'Abhi kya preload hai?', 'ابھی کیا پری لوڈ ہے؟'),
+      ('Why did you predict Edge?', 'Edge kyun predict kiya?', 'ایج کیوں پیش گوئی کی؟'),
+      ('How accurate is ZARI?', 'ZARI kitna sahi hai?', 'زاری کتنا درست ہے؟'),
+      ('How is my PC doing?', 'Mera PC kaisa chal raha hai?', 'میرا کمپیوٹر کیسا چل رہا ہے؟'),
+      ('When do notifications come?', 'Notification kab aati hai?', 'اطلاع کب آتی ہے؟'),
+      ('Open Spotify', 'Spotify kholo', 'اسپاٹیفائی کھولو'),
+      ('Turn on green mode', 'Green mode on karo', 'گرین موڈ آن کرو'),
+      ('Stop predictions from 10 PM to 7 AM', 'Raat 10 pm se 7 am tak prediction band karo', 'رات 10 pm سے 7 am تک پیش گوئی بند کرو'),
+      ('Any zombie apps?', 'Koi app atka hua hai?', 'کوئی ایپ اٹکی ہوئی ہے؟'),
+    ];
     return ChatbotResponse(
-      text: '💬 **I am your ZARI Intelligence Assistant.**\n\n'
-          'You can ask me about:\n'
-          '• *"Why did you predict Edge?"* (Prediction Explanation)\n'
-          '• *"What did you predict today?"* (Prediction History)\n'
-          '• *"How is my computer doing?"* (Live System Status)\n'
-          '• *"Turn on Green Mode"* (Energy Management)\n'
-          '• *"Stop predictions until 5 PM"* (Prediction Scheduler)\n'
-          '• *"How accurate is ZARI?"* (Model Status & Accuracy)',
+      text: '$lead\n\n${items.map((i) => '• *${_t(l, i.$1, i.$2, i.$3)}*').join('\n')}',
     );
   }
+
+  // ── 11. Next app ────────────────────────────────────────────
+  Future<ChatbotResponse> _handleNextApp(ChatLang l) async {
+    final st = await _engine();
+    if (st == null || !st.isLive || st.predictedApp == null) {
+      return ChatbotResponse(text: _t(l,
+          'The background engine is not running, so there is no live prediction right now.',
+          'Background engine abhi nahi chal raha, is liye live prediction nahi hai.',
+          'بیک گراؤنڈ انجن ابھی نہیں چل رہا، اس لیے لائیو پیش گوئی نہیں ہے۔'));
+    }
+    final others = st.top.skip(1).take(2).map((t) => '${t.$1} ${(t.$2 * 100).toStringAsFixed(0)}%').join(', ');
+    final pct = ((st.confidence ?? 0) * 100).toStringAsFixed(0);
+    return ChatbotResponse(text:
+        '🎯 ${_t(l, 'Next app', 'Agla app', 'اگلی ایپ')}: **${st.predictedApp}** ($pct%)'
+        '${others.isEmpty ? '' : '\n${_t(l, 'Also likely', 'Yeh bhi ho sakte hain', 'یہ بھی ممکن ہیں')}: $others'}'
+        '\n\n${_t(l,
+            'Apps you have open, or closed in the last 10 minutes, are never predicted.',
+            'Jo apps khuli hain, ya pichle 10 minute mein band hui hain, woh predict nahi hotin.',
+            'جو ایپس کھلی ہیں یا پچھلے 10 منٹ میں بند ہوئیں، ان کی پیش گوئی نہیں ہوتی۔')}');
+  }
+
+  // ── 12. What is preloaded ───────────────────────────────────
+  Future<ChatbotResponse> _handlePreloadStatus(ChatLang l) async {
+    final st = await _engine();
+    final slots = (_ref.read(appPrefsProvider).value?.maxPreloadApps ?? 3).clamp(1, 5);
+    if (st == null || !st.isLive) {
+      return ChatbotResponse(text: _t(l, 'The background engine is not running, so nothing is preloaded.',
+          'Background engine nahi chal raha, is liye kuch preload nahi hai.', 'بیک گراؤنڈ انجن نہیں چل رہا، اس لیے کچھ پری لوڈ نہیں۔'));
+    }
+    if (st.preloads.isEmpty) {
+      final why = st.blocked ?? _t(l, 'no app is likely enough (10% or more)', 'koi app 10% se zyada likely nahi', 'کوئی ایپ 10% سے زیادہ ممکن نہیں');
+      return ChatbotResponse(text: '${_t(l, 'Nothing is preloaded right now', 'Abhi kuch preload nahi', 'ابھی کچھ پری لوڈ نہیں')}: $why.');
+    }
+    final rows = st.preloads.map((p) {
+      final warm = p.state == 'warm' || p.state == 'warmed';
+      return '• **${p.app}** ${(p.probability * 100).toStringAsFixed(0)}% · '
+          '${warm ? _t(l, 'warm in RAM', 'RAM mein tayyar', 'ریم میں تیار') : p.state}${p.source == 'pinned' ? ' 📌' : ''}';
+    }).join('\n');
+    return ChatbotResponse(text: '⚡ ${_t(l, 'Preloaded', 'Preload', 'پری لوڈ')} (${st.preloads.length}/$slots):\n$rows');
+  }
+
+  // ── 13. The preload rule ────────────────────────────────────
+  Future<ChatbotResponse> _handlePreloadRule(ChatLang l) async {
+    final prefs = _ref.read(appPrefsProvider).value;
+    final slots = (prefs?.maxPreloadApps ?? 3).clamp(1, 5);
+    final heavy = ((prefs?.minConfidence ?? 0.85) * 100).round();
+    return ChatbotResponse(text: _t(l,
+        '📐 **How ZARI picks apps to preload**\n\n'
+            '• Pinned apps first, then the model\'s top apps, up to your count ($slots).\n'
+            '• An app needs at least **10%** likelihood. Below that it was never the app you opened in our tests.\n'
+            '• Apps open now, or closed in the last 10 minutes, are skipped.\n'
+            '• Heavy apps (games, Android Studio) are launched in the background only at **$heavy%** or more.\n'
+            '• Everything pauses on high CPU temperature, low battery, green mode or quiet hours.',
+        '📐 **ZARI preload ke liye apps kaise chunta hai**\n\n'
+            '• Pehle pinned apps, phir model ke top apps, aap ki ginti ($slots) tak.\n'
+            '• App kam az kam **10%** likely honi chahiye.\n'
+            '• Jo apps khuli hain ya 10 minute pehle band hui hain, woh skip.\n'
+            '• Heavy apps (games, Android Studio) sirf **$heavy%** ya zyada par background mein chalti hain.\n'
+            '• CPU garam ho, battery kam ho, green mode ya quiet hours hon to sab ruk jata hai.',
+        '📐 **زاری پری لوڈ کے لیے ایپس کیسے چنتا ہے**\n\n'
+            '• پہلے پن کی ہوئی ایپس، پھر ماڈل کی سب سے ممکن ایپس، آپ کی گنتی ($slots) تک۔\n'
+            '• ایپ کم از کم **10%** ممکن ہونی چاہیے۔\n'
+            '• کھلی ایپس یا 10 منٹ پہلے بند ہونے والی ایپس چھوڑ دی جاتی ہیں۔\n'
+            '• بھاری ایپس صرف **$heavy%** یا زیادہ پر پس منظر میں کھلتی ہیں۔\n'
+            '• سی پی یو گرم ہو، بیٹری کم ہو، گرین موڈ یا خاموش اوقات ہوں تو سب رک جاتا ہے۔'));
+  }
+
+  // ── 14. Notifications ───────────────────────────────────────
+  Future<ChatbotResponse> _handleNotifications(ChatLang l) async {
+    final prefs = _ref.read(appPrefsProvider).value;
+    final on = prefs?.predictionNotifications ?? true;
+    final bar = ((prefs?.minConfidence ?? 0.85) * 100).round();
+    final state = on
+        ? _t(l, 'Notifications are **on**.', 'Notifications **on** hain.', 'اطلاعات **آن** ہیں۔')
+        : _t(l, 'Notifications are **off** (Settings → Inference notifications).',
+            'Notifications **off** hain (Settings → Inference notifications).', 'اطلاعات **بند** ہیں۔');
+    return ChatbotResponse(text: '🔔 $state\n\n${_t(l,
+        'ZARI shows at most one "ready" notification every 30 minutes. An app that is $bar% or more likely skips that wait and is announced at once. An app is not announced again until 30 minutes after its last notification or after you closed it. Games snooze them.',
+        'ZARI har 30 minute mein zyada se zyada ek notification deta hai. Jo app $bar% ya zyada likely ho, woh intezar nahi karti aur foran batayi jati hai. Jo app aap ne band ki, uski notification 30 minute baad hi dobara aati hai. Game ke dauran notifications band rehti hain.',
+        'زاری ہر 30 منٹ میں زیادہ سے زیادہ ایک اطلاع دیتا ہے۔ جو ایپ $bar% یا زیادہ ممکن ہو، وہ انتظار کیے بغیر فوراً بتائی جاتی ہے۔ جو ایپ آپ نے بند کی، اس کی اطلاع 30 منٹ بعد ہی دوبارہ آتی ہے۔')}');
+  }
+
+  // ── 15. Zombie apps ─────────────────────────────────────────
+  Future<ChatbotResponse> _handleZombies(ChatLang l) async {
+    final zombies = _ref.read(systemMonitorProvider).processes.where((p) => p.isZombie).toList();
+    if (zombies.isEmpty) {
+      return ChatbotResponse(text: _t(l, '✅ No zombie or frozen apps right now.', '✅ Abhi koi app atki hui nahi.', '✅ ابھی کوئی ایپ اٹکی ہوئی نہیں۔'));
+    }
+    final list = zombies.take(8).map((p) => '• ${p.displayName} · ${p.memoryMb.toStringAsFixed(0)} MB').join('\n');
+    return ChatbotResponse(text: '🧟 ${_t(l, '${zombies.length} zombie app(s)', '${zombies.length} atki hui app(s)', '${zombies.length} اٹکی ہوئی ایپس')}:\n$list\n\n'
+        '${_t(l, 'Open Zombie processes to end them.', 'Inhein band karne ke liye Zombie processes page kholein.', 'انہیں بند کرنے کے لیے زومبی صفحہ کھولیں۔')}');
+  }
+
+  // ── 16. Open an app ─────────────────────────────────────────
+  Future<ChatbotResponse> _handleOpenApp(ParsedIntent intent) async {
+    final app = intent.appName!;
+    final ok = await _ref.read(actionEngineProvider.notifier).resumePreloadedApp(app);
+    return ChatbotResponse(text: ok
+        ? _t(intent.lang, '🚀 Opening **$app**.', '🚀 **$app** khul raha hai.', '🚀 **$app** کھل رہی ہے۔')
+        : _t(intent.lang, 'I could not open **$app**. Is it installed?', '**$app** nahi khul saka. Kya yeh installed hai?',
+            '**$app** نہیں کھل سکی۔ کیا یہ انسٹال ہے؟'));
+  }
+
+  /// The reply in the user's language.
+  static String _t(ChatLang l, String en, String roman, String urdu) => switch (l) {
+        ChatLang.english => en,
+        ChatLang.roman => roman,
+        ChatLang.urdu => urdu,
+      };
 
   // ── Format Helpers ──────────────────────────────────────────
   String _dayName(int day) {

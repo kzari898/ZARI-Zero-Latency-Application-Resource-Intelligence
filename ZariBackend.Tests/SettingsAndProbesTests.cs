@@ -9,12 +9,13 @@ public class SettingsAndProbesTests
     public void Flutter_settings_carry_safety_schedules_triggers_and_gaming()
     {
         var s = PreloadSettings.Parse("""
-            {"temp_threshold_c": 55, "battery_threshold_pct": 25, "green_mode": true,
+            {"temp_threshold_c": 55, "battery_threshold_pct": 25, "ram_threshold_pct": 70, "green_mode": true,
              "schedules": [{"day": 3, "start_minute": 1260, "end_minute": 1270, "enabled": true}],
              "trigger_unlock": false, "gaming_keep_screen_on": false}
             """);
         Assert.Equal(55, s.TempThresholdC);
         Assert.Equal(25, s.BatteryThresholdPct);
+        Assert.Equal(70, s.RamThresholdPct);
         Assert.True(s.GreenMode);
         Assert.Single(s.Schedules!);
         Assert.False(s.TriggerUnlock);
@@ -29,8 +30,21 @@ public class SettingsAndProbesTests
         var s = PreloadSettings.Parse("{}");
         Assert.Equal(75, s.TempThresholdC);          // spec 40 °C raised to 75 °C
         Assert.Equal(20, s.BatteryThresholdPct);
-        Assert.Null(s.GreenMode);                    // engine keeps its own value
+        Assert.Equal(80, s.RamThresholdPct);         // predictions stop at 80% RAM
+        Assert.Null(s.GreenMode);                   // engine keeps its own value
         Assert.Null(s.Schedules);                    // engine keeps its own table
+    }
+
+    [Theory]
+    [InlineData(2026, 11, 29, 23, 0, true)]    // Sunday 23:00 – inside Sunday 22:00-07:00
+    [InlineData(2026, 11, 30, 6, 59, true)]    // Monday 06:59 – the overnight tail
+    [InlineData(2026, 11, 30, 7, 0, false)]    // end is exclusive
+    [InlineData(2026, 11, 29, 3, 0, false)]    // Sunday 03:00 belongs to Saturday's night, not this rule
+    [InlineData(2026, 11, 30, 23, 0, false)]   // Monday 23:00 – different day
+    public void Overnight_rule_runs_into_the_next_day(int y, int mo, int d, int h, int mi, bool blocked)
+    {
+        var rule = new ScheduleRule { Day = 7, StartMinute = 22 * 60, EndMinute = 7 * 60 };
+        Assert.Equal(blocked, rule.Blocks(new DateTime(y, mo, d, h, mi, 0)));
     }
 
     [Theory]

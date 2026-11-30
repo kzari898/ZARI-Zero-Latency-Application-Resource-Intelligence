@@ -145,7 +145,9 @@ class AppShell extends ConsumerWidget {
           ),
 
           // Safety overlay
-          if (monitor.safetyState.isBlocked)
+          // Not for RAM: it can sit at the limit for long, and the overlay would lock the app
+          // (including the Safety screen where the limit is changed). The Safety screen shows it.
+          if (monitor.safetyState.isBlocked && monitor.safetyState.reason != SafetyReason.ram)
             SafetyProtocolOverlay(message: monitor.safetyState.message),
         ],
       ),

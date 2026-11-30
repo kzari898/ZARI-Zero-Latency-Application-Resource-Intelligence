@@ -178,10 +178,10 @@ class ActionEngineNotifier extends Notifier<ActionEngineState> {
       return false;
     }
 
-    // 3. Guard: Safety guard (temp / battery)
+    // 3. Guard: Safety guard (temp / battery). RAM is handled in 4, after the cleanup.
     final monitor = ref.read(systemMonitorProvider);
     final safety = monitor.safetyState;
-    if (safety.isBlocked) {
+    if (safety.isBlocked && safety.reason != SafetyReason.ram) {
       debugPrint('[ActionEngine] 🛡️ Preload suppressed – ${safety.message}');
       return false;
     }
@@ -196,12 +196,12 @@ class ActionEngineNotifier extends Notifier<ActionEngineState> {
       }
       await ref.read(systemMonitorProvider.notifier).clearStandbyRam();
 
-      final updatedRam = ref.read(systemMonitorProvider).ramMetrics;
-      if (updatedRam != null && updatedRam.usagePercent > 85.0) {
-        debugPrint('[ActionEngine] 🛡️ Preload skipped – Critical RAM load (${updatedRam.usagePercent.toStringAsFixed(1)}% > 85%).');
-        await _notify('ZARI Prediction', 'Predicted: $appName (pre-load skipped – RAM too high).');
-        return false;
-      }
+    }
+    // Still at or over the RAM limit (Safety screen, 80% by default): predictions are paused, no preload, no toast.
+    final ramNow = ref.read(systemMonitorProvider).ramMetrics?.usagePercent;
+    if (ramNow != null && ramNow >= safety.ramThreshold) {
+      debugPrint('[ActionEngine] 🛡️ Paused – RAM ${ramNow.toStringAsFixed(1)}% ≥ ${safety.ramThreshold.toStringAsFixed(0)}%.');
+      return false;
     }
 
     // 5. Guard: Blacklisted apps (strictly 100% blocked)

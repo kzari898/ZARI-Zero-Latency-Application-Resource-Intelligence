@@ -593,10 +593,36 @@ RF_PARAMS = dict(n_estimators=200, max_depth=15, min_samples_leaf=5,
                  max_features='sqrt', class_weight=None, random_state=42)
 BALANCE_TRAINING = False
 
+# Recent days count more: a row this many days older than the newest one counts half.
+# model_comparison/compare_models.py (2026-11-30, retrained daily on real data, next app
+# among 2 preloads): 60.9 % with every day equal, 65.1 % with a 7-day half-life, 62.6 % with 14.
+RECENCY_HALF_LIFE_DAYS = 7.0
 
-def split_train_test(df: pd.DataFrame, test_frac: float = TEST_FRACTION):
+
+def recency_weights(df: pd.DataFrame, half_life_days: float = RECENCY_HALF_LIFE_DAYS) -> np.ndarray:
+    """Per-row training weight 0.5 ** (age / half-life), age counted from the newest row of df.
+    Rows without a timestamp count as the oldest ones; no timestamps at all -> every row weighs 1."""
+    if 'captured_at' not in df.columns or not half_life_days:
+        return np.ones(len(df))
+    ts = pd.to_datetime(df['captured_at'], errors='coerce', format='mixed', utc=True)
+    if ts.notna().sum() == 0:
+        return np.ones(len(df))
+    age_days = (ts.max() - ts.fillna(ts.min())).dt.total_seconds().to_numpy() / 86400
+    return 0.5 ** (age_days / half_life_days)
+
+
+# Held-out test = the newest TEST_DAYS days. The candidate model then learns everything
+# before them, recent habits included; with the newest 20 % (~19 days on 2026-11-30) it was
+# judged on habits it never saw and the install check always kept the older model.
+# Fewer than MIN_TEST_ROWS rows in that window, or more than half the data: newest test_frac.
+TEST_DAYS = 7
+MIN_TEST_ROWS = 100
+
+
+def split_train_test(df: pd.DataFrame, test_frac: float = TEST_FRACTION, test_days: int = TEST_DAYS):
     """
-    Hold out the most recent `test_frac` of rows (by captured_at) as the test set.
+    Hold out the newest `test_days` days (by captured_at) as the test set, or the
+    newest `test_frac` of rows when that window is too small or too large.
 
     Snapshots taken minutes apart are near-identical, so a random split puts
     copies of the same moment in both sets and inflates accuracy. Training on
@@ -614,8 +640,15 @@ def split_train_test(df: pd.DataFrame, test_frac: float = TEST_FRACTION):
         ts = pd.to_datetime(df['captured_at'], errors='coerce', format='mixed', utc=True)
 
     if ts.notna().mean() >= 0.8:
-        order = ts.fillna(ts.min()).sort_values(kind='stable').index
-        cut = int(round(len(order) * (1 - test_frac)))
+        ts = ts.fillna(ts.min())
+        order = ts.sort_values(kind='stable').index
+        n_test = int((ts > ts.max() - pd.Timedelta(days=test_days)).sum()) if test_days else 0
+        if MIN_TEST_ROWS <= n_test <= len(df) // 2:
+            log.info(f"  Test set: the newest {test_days} days ({n_test:,} rows)")
+        else:
+            n_test = len(order) - int(round(len(order) * (1 - test_frac)))
+            log.info(f"  Test set: the newest {test_frac:.0%} of rows ({n_test:,} rows)")
+        cut = len(order) - n_test
         return df.loc[order[:cut]].copy(), df.loc[order[cut:]].copy(), 'chronological'
 
     counts = df['label'].value_counts()
@@ -753,6 +786,67 @@ def centroid_scores(train_X12, train_y, test_X12, classes):
     return a @ b.T
 
 
+def distil_network(clf, X14: np.ndarray, n: int, weights: np.ndarray):
+    """
+    The neural network (the engine's second opinion, and the Flutter TFLite model) learns to
+    copy the forest's probabilities on the 12 base features, with the same recency weights.
+    """
+    log.info("=" * 62)
+    log.info(f"PHASE 10 - KERAS DISTILLATION (12 features for TFLite, {len(X14):,} rows)")
+    log.info("=" * 62)
+    import tensorflow as tf
+    tf.keras.utils.set_random_seed(42)   # same data -> same network (runs were varying 73-82%)
+
+    X12 = X14[:, :12]
+    # Soft labels from the RF over ALL n classes (RF may not have seen every class).
+    y_soft = np.zeros((len(X14), n), np.float32)
+    y_soft[:, clf.classes_] = clf.predict_proba(X14)
+
+    inp = tf.keras.Input(shape=(12,), name='context_input')
+    x   = tf.keras.layers.Dense(128, activation='relu')(inp)
+    x   = tf.keras.layers.Dropout(0.2)(x)
+    x   = tf.keras.layers.Dense(64, activation='relu')(x)
+    x   = tf.keras.layers.Dropout(0.1)(x)
+    x   = tf.keras.layers.Dense(32, activation='relu')(x)
+    out = tf.keras.layers.Dense(n, activation='softmax', name='app_probs')(x)
+    km  = tf.keras.Model(inp, out)
+    km.compile(optimizer=tf.keras.optimizers.Adam(0.001),
+               loss='categorical_crossentropy', metrics=['accuracy'])
+    km.fit(X12, y_soft,
+           sample_weight=np.asarray(weights, dtype=np.float32),
+           epochs=100,
+           batch_size=(32 if len(X12) > 500 else 16),
+           verbose=0,
+           validation_split=(0.1 if len(X12) > 100 else 0.0),
+           callbacks=[
+               tf.keras.callbacks.EarlyStopping(patience=12, restore_best_weights=True),
+               tf.keras.callbacks.ReduceLROnPlateau(patience=5, factor=0.5, min_lr=1e-5),
+           ])
+    return km
+
+
+def refit_on_all(df: pd.DataFrame, idx2label: dict, skip_keras: bool = False):
+    """
+    After the held-out test and the install check: train the shipped models on ALL rows,
+    newest days included (they were the test set until now), with the same recency weights.
+    The reported accuracy stays the held-out one (a slight underestimate of this model).
+    """
+    from sklearn.ensemble import RandomForestClassifier
+    label2idx = {l: i for i, l in idx2label.items()}
+    prev_labels = [idx2label[i] for i in range(len(idx2label))] if 'prev_app' in df.columns else None
+    all_rows = balance(df) if BALANCE_TRAINING else df.reset_index(drop=True)
+    X14 = build_features(all_rows, prev_labels)
+    y   = all_rows['label'].map(label2idx).values
+    w   = recency_weights(all_rows)
+    log.info("=" * 62)
+    log.info(f"PHASE 10b - FINAL FIT ON ALL {len(all_rows):,} ROWS (newest days included)")
+    log.info("=" * 62)
+    clf = RandomForestClassifier(n_jobs=-1, **RF_PARAMS)
+    clf.fit(X14, y, sample_weight=w)
+    km = None if skip_keras else distil_network(clf, X14, len(idx2label), w)
+    return clf, km
+
+
 def train_and_distil(df: pd.DataFrame, skip_keras: bool = False, incumbent: dict = None):
     """
     Split by time FIRST, balance only the training part, then train and score
@@ -785,11 +879,14 @@ def train_and_distil(df: pd.DataFrame, skip_keras: bool = False, incumbent: dict
     y_te  = test_df['label'].map(label2idx).values if len(test_df) else np.zeros(0, int)
     X12tr, X12te = X14tr[:, :12], X14te[:, :12]
 
+    w_tr  = recency_weights(train_bal)
+
     log.info("=" * 62)
-    log.info(f"PHASE 9 - RANDOM FOREST  ({n} classes, {len(train_bal):,} training rows)")
+    log.info(f"PHASE 9 - RANDOM FOREST  ({n} classes, {len(train_bal):,} training rows, "
+             f"recent days weighted, half-life {RECENCY_HALF_LIFE_DAYS:g} d)")
     log.info("=" * 62)
     clf = RandomForestClassifier(n_jobs=-1, **RF_PARAMS)
-    clf.fit(X14tr, y_tr)
+    clf.fit(X14tr, y_tr, sample_weight=w_tr)
 
     metrics = {'split': split_method,
                'target': 'next_app_switch' if prev_labels else 'snapshot_first_app',
@@ -843,35 +940,7 @@ def train_and_distil(df: pd.DataFrame, skip_keras: bool = False, incumbent: dict
     if skip_keras:
         return clf, None, idx2label, n, rf_acc, rf_acc, metrics, X14te
 
-    log.info("=" * 62)
-    log.info("PHASE 10 - KERAS DISTILLATION (12 features for TFLite)")
-    log.info("=" * 62)
-    import tensorflow as tf
-    tf.keras.utils.set_random_seed(42)   # same data -> same network (runs were varying 73-82%)
-
-    # Soft labels from the RF over ALL n classes (RF may not have seen every class).
-    y_soft = np.zeros((len(X14tr), n), np.float32)
-    y_soft[:, clf.classes_] = clf.predict_proba(X14tr)
-
-    inp = tf.keras.Input(shape=(12,), name='context_input')
-    x   = tf.keras.layers.Dense(128, activation='relu')(inp)
-    x   = tf.keras.layers.Dropout(0.2)(x)
-    x   = tf.keras.layers.Dense(64, activation='relu')(x)
-    x   = tf.keras.layers.Dropout(0.1)(x)
-    x   = tf.keras.layers.Dense(32, activation='relu')(x)
-    out = tf.keras.layers.Dense(n, activation='softmax', name='app_probs')(x)
-    km  = tf.keras.Model(inp, out)
-    km.compile(optimizer=tf.keras.optimizers.Adam(0.001),
-               loss='categorical_crossentropy', metrics=['accuracy'])
-    km.fit(X12tr, y_soft,
-           epochs=100,
-           batch_size=(32 if len(X12tr) > 500 else 16),
-           verbose=0,
-           validation_split=(0.1 if len(X12tr) > 100 else 0.0),
-           callbacks=[
-               tf.keras.callbacks.EarlyStopping(patience=12, restore_best_weights=True),
-               tf.keras.callbacks.ReduceLROnPlateau(patience=5, factor=0.5, min_lr=1e-5),
-           ])
+    km = distil_network(clf, X14tr, n, w_tr)
 
     if len(X12te):
         metrics['keras_tflite'] = evaluate_proba(
@@ -1236,6 +1305,10 @@ def main():
             log.info("  RETRAINING COMPLETE - installed model kept (the new one scored lower).")
             sys.exit(0)
 
+        # Scored on the held-out newest rows; now learn those rows too before shipping.
+        clf, km = refit_on_all(df, idx2label, skip_keras=args.skip_keras)
+        metrics['final_fit'] = (f'all {len(df)} rows, recent days weighted '
+                                f'(half-life {RECENCY_HALF_LIFE_DAYS:g} d); accuracy above is from the held-out test')
         ok = export_model(km, clf, df, idx2label, idx2label, n_classes, len(df),
                           accuracy, rf_acc, src, args.dry_run, metrics=metrics,
                           test_X14=test_X14, model_dir=args.model_dir,

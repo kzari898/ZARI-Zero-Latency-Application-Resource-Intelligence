@@ -542,6 +542,8 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
       final batt = double.tryParse(await db.getSetting('safety_battery_threshold') ?? '');
       extra['temp_threshold_c'] = temp ?? SafetySettings.defaultTempC;
       extra['battery_threshold_pct'] = batt ?? 20.0;
+      final ram = double.tryParse(await db.getSetting(SafetySettingsNotifier.keyRam) ?? '');
+      extra['ram_threshold_pct'] = ram ?? SafetySettings.defaultRamPct;
       extra['green_mode'] = (await db.getSetting('green_mode')) == 'true';
       extra['schedules'] = [
         for (final r in await db.getAllSchedules())

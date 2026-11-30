@@ -1,15 +1,17 @@
 // ============================================================
 //  screens/inference/feature_inference_screen.dart
 //  Module 9 – Feature Inference
-//  Runs TFLite inference, shows confidence %, top-K predictions,
-//  and activates Neon Green "PRE-LOAD" state when confidence>85%.
+//  Runs TFLite inference (fallback when the background engine is
+//  not live) and shows the decision board: confidence, ranking,
+//  preloads, live signals and the feature vector.
 // ============================================================
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:percent_indicator/percent_indicator.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import '../../widgets/app_icon.dart';
 import '../../core/guards/connectivity_guard.dart';
@@ -37,7 +39,7 @@ final predictionProvider =
 
 /// Below this (after removing open apps) the model effectively rules an app
 /// out, so it is not preloaded. Same value as PreloadPlanner.NoiseFloor (C#).
-const double preloadNoiseFloor = 0.05;
+const double preloadNoiseFloor = 0.10;
 
 /// Rescales probabilities so they sum to 1, best first.
 List<AppProbability> renormaliseProbabilities(List<AppProbability> ps) {
@@ -435,9 +437,14 @@ class PredictionNotifier extends Notifier<PredictionState> {
   }
 }
 
-// ══════════════════════════════════════════════════════════════
-//  Screen
-// ══════════════════════════════════════════════════════════════
+
+// ══════════════════════════════════════════════════════════════
+//  Screen  (v3: decision board)
+//  The decision on a tick-mark dial with the probability split, how
+//  it was reached as a five-stage pipeline, the ranking as a
+//  leaderboard beside the preload tickets, and the live signals with
+//  the 12-value feature vector drawn as an equaliser.
+// ══════════════════════════════════════════════════════════════
 class FeatureInferenceScreen extends ConsumerStatefulWidget {
   const FeatureInferenceScreen({super.key});
 
@@ -486,11 +493,11 @@ class _FeatureInferenceScreenState
   @override
   Widget build(BuildContext context) {
     final predState = ref.watch(predictionProvider);
-    final theme     = Theme.of(context);
 
     // Live engine prediction (refreshed every 3 s) wins over the in-app fallback.
     final engine = ref.watch(engineStatusProvider).value;
-    final InferencePrediction? prediction = engine != null && engine.isLive && engine.predictedApp != null
+    final live = engine != null && engine.isLive && engine.predictedApp != null;
+    final InferencePrediction? prediction = live
         ? InferencePrediction(
             predictedAppName: engine.predictedApp!,
             confidenceScore: engine.confidence ?? 0,
@@ -502,837 +509,823 @@ class _FeatureInferenceScreenState
 
     final shouldPreload = prediction?.shouldPreload ?? false;
     final liveSnap = _buildSnapshot();
+    final tickets = _tickets(live ? engine : null, ref.watch(actionEngineProvider));
+    final model = live ? (engine.model ?? engine.primaryModel) : 'In-app TFLite';
 
     return ConnectivityGuard(
-      child: Entrance(
-        id: 'inference',
-        child: AnimatedContainer(
-          duration: Motion.of(context, Motion.chart),
-          decoration: BoxDecoration(
-            gradient: shouldPreload
-                ? LinearGradient(
-              colors: [
-                GlassConstants.neonGreen.withValues(alpha: 0.04),
-                Colors.transparent,
-              ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
+      child: PageScaffold(
+        id: 'inference-page',
+        header: PageHeader(
+          eyebrow: 'Intelligence',
+          title: 'Inference',
+          subtitle: prediction == null
+              ? 'What ZARI sees right now, and what it expects you to open next.'
+              : 'Expecting ${_titleCase(prediction.predictedAppName)} next, '
+                '${(prediction.confidenceScore * 100).toStringAsFixed(0)}% sure'
+                '${shouldPreload ? ' · preloading it now' : ''}',
+          actions: [_LivePill(live: live, at: prediction?.predictedAt)],
+        ),
+        sections: [
+          if (prediction != null)
+            _DecisionHero(
+              prediction: prediction,
+              model: model,
+              verifier: live ? engine.verifierApp : null,
+              verifierAgreed: live && engine.verifierAgreed,
             )
-                : null,
+          else if (predState.isRunning)
+            const _StateCard(icon: Icons.memory_rounded, title: 'Running inference',
+                body: 'Feature engineering, then the model, then a softmax ranking.', busy: true)
+          else if (predState.error != null)
+            _StateCard(icon: Icons.error_outline_rounded, title: 'Inference failed', body: predState.error!, danger: true)
+          else
+            const _StateCard(icon: Icons.psychology_outlined, title: 'Waiting for the engine',
+                body: 'Predictions run on their own every 3 seconds once the background engine is up.'),
+          _PipelineStrip(
+            readings: 8,
+            features: 12,
+            model: model,
+            candidates: prediction?.topK.length ?? 0,
+            warmed: tickets.where((t) => t.ready).length,
+            planned: tickets.length,
           ),
-          child: PageScaffold(
-            id: 'inference-page',
-            header: PageHeader(
-              eyebrow: 'Intelligence',
-              title: 'Feature inference',
-              subtitle: prediction == null
-                  ? 'What ZARI sees right now, and what it expects you to open next.'
-                  : 'Expecting ${prediction.predictedAppName} next, '
-                    '${(prediction.confidenceScore * 100).toStringAsFixed(0)}% sure'
-                    '${shouldPreload ? ' · preloading it now' : ''}',
-              badge: shouldPreload ? _PreloadGlowBadge() : null,
-              actions: [
-                Text('Auto · live', style: theme.textTheme.labelMedium?.copyWith(color: GlassConstants.neonGreen)),
-              ],
-            ),
-            sections: [
-              SplitRow(
-                flex: const [2, 3],
-                breakpoint: 1000,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _ContextSnapshotCard(snapshot: liveSnap),
-                      const SizedBox(height: 16),
-                      _FeatureVectorCard(snapshot: liveSnap),
-                    ],
-                  ),
-                  prediction != null
-                      ? _PredictionResultCard(prediction: prediction)
-                      : predState.isRunning
-                      ? const _LoadingCard()
-                      : predState.error != null
-                      ? _ErrorCard(message: predState.error!)
-                      : const _IdlePromptCard(),
-                ],
-              ),
+          SplitRow(
+            breakpoint: 1000,
+            flex: const [3, 2],
+            children: [
+              _Leaderboard(topK: prediction?.topK ?? const []),
+              _TicketRail(tickets: tickets),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Pre-load badge (neon green, animated) ─────────────────────
-class _PreloadGlowBadge extends StatefulWidget {
-  @override
-  State<_PreloadGlowBadge> createState() => _PreloadGlowBadgeState();
-}
-
-// No endless glow (taste rules): it scales in once when preloading starts.
-class _PreloadGlowBadgeState extends State<_PreloadGlowBadge> {
-  @override
-  Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: Motion.reduced(context) ? 1 : 0.8, end: 1),
-      duration: Motion.enter,
-      curve: Curves.easeOutBack,
-      builder: (_, v, child) => Transform.scale(scale: v, child: Opacity(opacity: ((v - 0.8) / 0.2).clamp(0.0, 1.0), child: child)),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: GlassConstants.neonGreen.withValues(alpha: 0.14),
-          borderRadius: GlassConstants.pillRadius,
-          border: Border.all(color: GlassConstants.neonGreen.withValues(alpha: 0.6)),
-        ),
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.bolt_rounded, size: 14,
-                color: GlassConstants.neonGreen),
-            SizedBox(width: 6),
-            Text(
-              'PRE-LOAD ACTIVE',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 2,
-                color: GlassConstants.neonGreen,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ── Context snapshot card ─────────────────────────────────────
-class _ContextSnapshotCard extends StatelessWidget {
-  final RawContextSnapshot snapshot;
-  const _ContextSnapshotCard({required this.snapshot});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final items = [
-      ('HOUR', '${snapshot.capturedAt.hour}:00'),
-      ('DAY', _dayName(snapshot.capturedAt.weekday)),
-      ('WIFI', snapshot.wifiConnected ? 'CONNECTED' : 'OFFLINE'),
-      ('SIGNAL', '${snapshot.wifiSignalDbm ?? "N/A"} dBm'),
-      ('BT DEVICES', snapshot.bluetoothConnectedDevices.toString()),
-      ('BATTERY', '${snapshot.batteryPercent.toStringAsFixed(0)}%'),
-      ('TEMP', '${(snapshot.temperatureCelsius ?? 0).toStringAsFixed(1)} °C'),
-      ('RAM USAGE', '${snapshot.ramUsagePercent.toStringAsFixed(1)}%'),
-    ];
-
-    return GlassCard(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Context snapshot', style: theme.textTheme.labelMedium),
-          const SizedBox(height: 14),
-          ...items.map(
-                (item) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(item.$1, style: theme.textTheme.bodyMedium),
-                  Text(
-                    item.$2,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: GlassConstants.neonCyan,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          SplitRow(
+            breakpoint: 1000,
+            flex: const [2, 3],
+            children: [
+              _SignalGrid(snapshot: liveSnap),
+              _Equaliser(snapshot: liveSnap),
+            ],
           ),
         ],
       ),
     );
   }
 
-  String _dayName(int wd) => const [
-    '', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'
-  ][wd];
+  /// One list for both sources: the engine's plan when it is live, the
+  /// in-app action engine's preloads otherwise.
+  List<_Ticket> _tickets(EngineStatus? engine, ActionEngineState local) {
+    if (engine != null) {
+      return [
+        for (final p in engine.preloads)
+          _Ticket(
+            app: p.app,
+            confidence: p.probability,
+            pinned: p.source == 'pinned',
+            ready: p.state == 'warm' || p.state == 'warmed',
+            status: switch (p.state) {
+              'warm' || 'warmed' => 'Warm in RAM',
+              'planned' => 'Planned',
+              final s => sentenceCase(s),
+            },
+            color: (p.state == 'warm' || p.state == 'warmed') ? GlassConstants.neonGreen : GlassConstants.neonCyan,
+          ),
+      ];
+    }
+    return [
+      for (final i in local.activePreloads.values)
+        _Ticket(
+          app: i.appName,
+          confidence: i.confidence,
+          pinned: i.isPinned,
+          ready: i.status != PreloadStatus.expired,
+          status: switch (i.status) {
+            PreloadStatus.launched => 'Opened instantly',
+            PreloadStatus.expired => 'Unused for 7 min',
+            PreloadStatus.waiting => 'Warm in RAM',
+          },
+          color: switch (i.status) {
+            PreloadStatus.launched => GlassConstants.neonGreen,
+            PreloadStatus.expired => GlassConstants.neonRed,
+            PreloadStatus.waiting => GlassConstants.neonCyan,
+          },
+        ),
+    ];
+  }
 }
 
-// ── Feature vector card (live values) ────────────────────────
-class _FeatureVectorCard extends StatelessWidget {
+class _Ticket {
+  final String app, status;
+  final double confidence;
+  final bool pinned, ready;
+  final Color color;
+  const _Ticket({required this.app, required this.status, required this.confidence, required this.pinned, required this.ready, required this.color});
+}
+
+// ── Header pill ───────────────────────────────────────────────
+class _LivePill extends StatelessWidget {
+  final bool live;
+  final DateTime? at;
+  const _LivePill({required this.live, this.at});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = live ? GlassConstants.neonGreen : GlassConstants.neonAmber;
+    final when = at == null ? '' : ' · ${at!.hour.toString().padLeft(2, '0')}:${at!.minute.toString().padLeft(2, '0')}:${at!.second.toString().padLeft(2, '0')}';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.12),
+        borderRadius: GlassConstants.pillRadius,
+        border: Border.all(color: c.withValues(alpha: 0.35)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(width: 7, height: 7, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+        const SizedBox(width: 8),
+        Text('${live ? 'Engine live' : 'In-app fallback'}$when', style: GoogleFonts.dmMono(fontSize: 12, color: c)),
+      ]),
+    );
+  }
+}
+
+// ── Decision hero ─────────────────────────────────────────────
+class _DecisionHero extends StatelessWidget {
+  final InferencePrediction prediction;
+  final String model;
+  final String? verifier;
+  final bool verifierAgreed;
+  const _DecisionHero({required this.prediction, required this.model, this.verifier, this.verifierAgreed = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme  = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final p      = prediction;
+    final accent = p.shouldPreload ? GlassConstants.neonGreen : scheme.primary;
+
+    final dial = SizedBox.square(
+      dimension: 210,
+      child: _ConfidenceDial(value: p.confidenceScore.clamp(0.0, 1.0), color: accent, app: p.predictedAppName),
+    );
+
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('NEXT APP', style: GoogleFonts.dmMono(fontSize: 11, letterSpacing: 2.4, color: scheme.onSurfaceVariant)),
+        const SizedBox(height: 6),
+        ClipRect(
+          child: AnimatedSwitcher(
+            duration: Motion.of(context, Motion.enter),
+            switchInCurve: Motion.enterCurve,
+            transitionBuilder: (c, a) => FadeTransition(
+              opacity: a,
+              child: SlideTransition(position: Tween(begin: const Offset(0, 0.6), end: Offset.zero).animate(a), child: c),
+            ),
+            layoutBuilder: (cur, prev) => Stack(alignment: Alignment.centerLeft, children: [...prev, if (cur != null) cur]),
+            child: Text(
+              _titleCase(p.predictedAppName),
+              key: ValueKey(p.predictedAppName),
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.displayMedium?.copyWith(fontSize: 48, height: 1.05, letterSpacing: -1.6),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          _Tag(
+            icon: p.shouldPreload ? Icons.bolt_rounded : Icons.visibility_outlined,
+            text: p.shouldPreload ? 'Preloading now' : 'Watching, not preloading',
+            color: p.shouldPreload ? GlassConstants.neonGreen : scheme.onSurfaceVariant,
+          ),
+          _Tag(icon: Icons.account_tree_outlined, text: model, color: scheme.onSurfaceVariant),
+          if (verifier != null)
+            _Tag(
+              icon: verifierAgreed ? Icons.handshake_outlined : Icons.call_split_rounded,
+              text: verifierAgreed ? 'Verifier agrees' : 'Verifier says ${_titleCase(verifier!)}',
+              color: verifierAgreed ? GlassConstants.neonGreen : GlassConstants.neonAmber,
+            ),
+        ]),
+        const SizedBox(height: 26),
+        Text('Probability split', style: theme.textTheme.labelMedium),
+        const SizedBox(height: 10),
+        _SplitBar(topK: p.topK),
+      ],
+    );
+
+    return Container(
+      padding: kCardPadding,
+      decoration: BoxDecoration(
+        borderRadius: GlassConstants.largeRadius,
+        border: Border.all(color: accent.withValues(alpha: 0.30)),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft, end: Alignment.bottomRight,
+          colors: [accent.withValues(alpha: isDark ? 0.16 : 0.10), isDark ? GlassConstants.darkCard : GlassConstants.cardBackground],
+          stops: const [0, 0.7],
+        ),
+        boxShadow: GlassConstants.accentShadow,
+      ),
+      child: LayoutBuilder(builder: (context, c) => c.maxWidth < 720
+          ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Center(child: dial), const SizedBox(height: 24), words])
+          : Row(children: [dial, const SizedBox(width: 40), Expanded(child: words)])),
+    );
+  }
+}
+
+class _Tag extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final Color color;
+  const _Tag({required this.icon, required this.text, required this.color});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.10),
+          borderRadius: GlassConstants.pillRadius,
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 6),
+          Text(text, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: color)),
+        ]),
+      );
+}
+
+/// 48 ticks on a 260° sweep; ticks up to the confidence light up.
+class _ConfidenceDial extends StatelessWidget {
+  final double value;
+  final Color color;
+  final String app;
+  const _ConfidenceDial({required this.value, required this.color, required this.app});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: value),
+      duration: Motion.of(context, Motion.chart),
+      curve: Motion.ease,
+      builder: (_, v, __) => CustomPaint(
+        painter: _DialPainter(v, color, theme.colorScheme.onSurface.withValues(alpha: 0.10)),
+        child: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            AppIcon(app, size: 44),
+            const SizedBox(height: 8),
+            Text('${(v * 100).round()}%',
+                style: theme.textTheme.headlineLarge?.copyWith(fontWeight: FontWeight.w600, fontFeatures: const [FontFeature.tabularFigures()])),
+            Text('confidence', style: theme.textTheme.labelSmall),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _DialPainter extends CustomPainter {
+  final double value;
+  final Color color, track;
+  _DialPainter(this.value, this.color, this.track);
+
+  static const _ticks = 48;
+  static const _start = math.pi * (90 + 50) / 180; // gap centred at the bottom
+  static const _sweep = math.pi * 260 / 180;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final r = size.shortestSide / 2;
+    final on = (value * _ticks).round();
+    for (var i = 0; i <= _ticks; i++) {
+      final a = _start + _sweep * i / _ticks;
+      final major = i % 6 == 0;
+      final outer = r - 2, inner = r - (major ? 18 : 12);
+      final dir = Offset(math.cos(a), math.sin(a));
+      canvas.drawLine(c + dir * inner, c + dir * outer, Paint()
+        ..color = i <= on && value > 0 ? color : track
+        ..strokeWidth = major ? 3 : 2
+        ..strokeCap = StrokeCap.round);
+    }
+    // A thin inner arc for the exact value.
+    final rect = Rect.fromCircle(center: c, radius: r - 28);
+    final p = Paint()..style = PaintingStyle.stroke..strokeWidth = 3..strokeCap = StrokeCap.round;
+    canvas.drawArc(rect, _start, _sweep, false, p..color = track);
+    if (value > 0) canvas.drawArc(rect, _start, _sweep * value, false, p..color = color.withValues(alpha: 0.6));
+  }
+
+  @override
+  bool shouldRepaint(_DialPainter o) => o.value != value || o.color != color || o.track != track;
+}
+
+/// One bar split by every candidate's share, with an icon legend.
+class _SplitBar extends StatelessWidget {
+  final List<AppProbability> topK;
+  const _SplitBar({required this.topK});
+
+  static const _palette = [
+    GlassConstants.neonViolet, GlassConstants.neonCyan, GlassConstants.neonAmber,
+    GlassConstants.neonPink, GlassConstants.neonGreen,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final items = topK.take(5).toList();
+    final shown = items.fold<double>(0, (a, p) => a + p.probability);
+    final rest = (1 - shown).clamp(0.0, 1.0);
+    if (items.isEmpty) return Text('No ranking yet.', style: Theme.of(context).textTheme.bodyMedium);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      ClipRRect(
+        borderRadius: GlassConstants.pillRadius,
+        child: SizedBox(
+          height: 14,
+          child: Row(children: [
+            for (var i = 0; i < items.length; i++)
+              _Seg(flex: items[i].probability, color: _palette[i % _palette.length], gap: i > 0),
+            if (rest > 0.005) _Seg(flex: rest, color: scheme.onSurface.withValues(alpha: 0.10), gap: true),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 12),
+      Wrap(spacing: 16, runSpacing: 8, children: [
+        for (var i = 0; i < items.length; i++)
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: _palette[i % _palette.length], borderRadius: BorderRadius.circular(2))),
+            const SizedBox(width: 6),
+            AppIcon(items[i].appName, size: 16),
+            const SizedBox(width: 6),
+            Text('${_titleCase(items[i].appName)} ', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurface)),
+            Text('${(items[i].probability * 100).toStringAsFixed(0)}%', style: GoogleFonts.dmMono(fontSize: 11, color: scheme.onSurfaceVariant)),
+          ]),
+      ]),
+    ]);
+  }
+}
+
+class _Seg extends StatelessWidget {
+  final double flex;
+  final Color color;
+  final bool gap;
+  const _Seg({required this.flex, required this.color, required this.gap});
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+        flex: math.max(1, (flex * 1000).round()),
+        child: TweenAnimationBuilder<Color?>(
+          tween: ColorTween(end: color),
+          duration: Motion.of(context, Motion.live),
+          builder: (_, c, __) => Container(margin: EdgeInsets.only(left: gap ? 2 : 0), color: c),
+        ),
+      );
+}
+
+// ── How it was decided ────────────────────────────────────────
+class _PipelineStrip extends StatelessWidget {
+  final int readings, features, candidates, warmed, planned;
+  final String model;
+  const _PipelineStrip({
+    required this.readings, required this.features, required this.model,
+    required this.candidates, required this.warmed, required this.planned,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final stages = [
+      (Icons.sensors_rounded, 'Sense', '$readings readings', 'time, network, power, heat, RAM'),
+      (Icons.functions_rounded, 'Encode', '$features numbers', 'each scaled to 0..1'),
+      (Icons.account_tree_rounded, 'Model', model, 'scores every known app'),
+      (Icons.leaderboard_rounded, 'Rank', '$candidates candidates', 'open apps removed'),
+      (Icons.bolt_rounded, 'Preload', planned == 0 ? 'nothing yet' : '$warmed of $planned warm', 'within your preload count'),
+    ];
+    return GlassCard(
+      padding: kCardPadding,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('How this guess was made', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 18),
+        LayoutBuilder(builder: (context, c) {
+          final wide = c.maxWidth >= 860;
+          final nodes = [
+            for (var i = 0; i < stages.length; i++)
+              _StageNode(index: i, icon: stages[i].$1, name: stages[i].$2, value: stages[i].$3, hint: stages[i].$4),
+          ];
+          if (!wide) {
+            return Column(children: [
+              for (var i = 0; i < nodes.length; i++) ...[if (i > 0) const SizedBox(height: 10), nodes[i]],
+            ]);
+          }
+          return IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (var i = 0; i < nodes.length; i++) ...[
+                if (i > 0)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Icon(Icons.arrow_forward_rounded, size: 16, color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.6)),
+                  ),
+                Expanded(child: nodes[i]),
+              ],
+            ]),
+          );
+        }),
+      ]),
+    );
+  }
+}
+
+class _StageNode extends StatelessWidget {
+  final int index;
+  final IconData icon;
+  final String name, value, hint;
+  const _StageNode({required this.index, required this.icon, required this.name, required this.value, required this.hint});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: scheme.onSurface.withValues(alpha: 0.035),
+        borderRadius: GlassConstants.smallRadius,
+        border: Border.all(color: scheme.onSurface.withValues(alpha: 0.07)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(icon, size: 16, color: scheme.primary),
+          const SizedBox(width: 8),
+          Text(name, style: theme.textTheme.labelLarge),
+          const Spacer(),
+          Text('0${index + 1}', style: GoogleFonts.dmMono(fontSize: 10, color: scheme.onSurfaceVariant)),
+        ]),
+        const SizedBox(height: 10),
+        Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleSmall?.copyWith(color: scheme.onSurface, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 2),
+        Text(hint, style: theme.textTheme.bodySmall),
+      ]),
+    );
+  }
+}
+
+// ── Ranking leaderboard ───────────────────────────────────────
+class _Leaderboard extends StatelessWidget {
+  final List<AppProbability> topK;
+  const _Leaderboard({required this.topK});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final best = topK.isEmpty ? 1.0 : topK.first.probability.clamp(0.01, 1.0);
+    return GlassCard(
+      padding: const EdgeInsets.all(24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text('Ranking', style: theme.textTheme.titleMedium),
+          const Spacer(),
+          Text('share of the guess', style: theme.textTheme.bodySmall),
+        ]),
+        const SizedBox(height: 14),
+        if (topK.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Center(child: Text('No candidates yet.', style: theme.textTheme.bodyMedium)),
+          ),
+        for (var i = 0; i < topK.length; i++)
+          Container(
+            margin: const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: i == 0 ? scheme.primary.withValues(alpha: 0.08) : null,
+              borderRadius: GlassConstants.smallRadius,
+            ),
+            child: Row(children: [
+              SizedBox(
+                width: 34,
+                child: Text('${i + 1}'.padLeft(2, '0'),
+                    style: GoogleFonts.dmMono(fontSize: i == 0 ? 18 : 14,
+                        color: i == 0 ? scheme.primary : scheme.onSurfaceVariant)),
+              ),
+              AppIcon(topK[i].appName, size: i == 0 ? 32 : 26),
+              const SizedBox(width: 12),
+              SizedBox(
+                width: 150,
+                child: Text(_titleCase(topK[i].appName), maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: (i == 0 ? theme.textTheme.titleSmall : theme.textTheme.bodyMedium)?.copyWith(color: scheme.onSurface)),
+              ),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: GlassConstants.pillRadius,
+                  // Bars glide to each new ranking (keyed by app, so a bar follows its app).
+                  child: TweenAnimationBuilder<double>(
+                    key: ValueKey(topK[i].appName),
+                    tween: Tween(begin: 0, end: topK[i].probability / best),
+                    duration: Motion.of(context, Motion.chart),
+                    curve: Motion.ease,
+                    builder: (_, v, __) => LinearProgressIndicator(
+                      value: v.clamp(0.0, 1.0),
+                      minHeight: i == 0 ? 8 : 5,
+                      backgroundColor: scheme.onSurface.withValues(alpha: 0.06),
+                      valueColor: AlwaysStoppedAnimation(i == 0 ? scheme.primary : scheme.onSurfaceVariant.withValues(alpha: 0.55)),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              SizedBox(
+                width: 54,
+                child: AnimatedNumber(
+                  '${(topK[i].probability * 100).toStringAsFixed(1)}%',
+                  duration: Motion.chart,
+                  style: GoogleFonts.dmMono(fontSize: 12, color: i == 0 ? scheme.primary : scheme.onSurfaceVariant),
+                ),
+              ),
+            ]),
+          ),
+      ]),
+    );
+  }
+}
+
+// ── Preload tickets ───────────────────────────────────────────
+class _TicketRail extends ConsumerWidget {
+  final List<_Ticket> tickets;
+  const _TicketRail({required this.tickets});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final max = (ref.watch(appPrefsProvider).value?.maxPreloadApps ?? 3).clamp(1, 5);
+    return GlassCard(
+      padding: const EdgeInsets.all(24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text('In memory', style: theme.textTheme.titleMedium),
+          const Spacer(),
+          Text('${tickets.length} of $max slots', style: GoogleFonts.dmMono(fontSize: 12, color: scheme.onSurfaceVariant)),
+        ]),
+        const SizedBox(height: 14),
+        // Empty slots stay visible, so the preload count reads at a glance.
+        for (var i = 0; i < math.max(max, tickets.length); i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: i < tickets.length ? _TicketCard(t: tickets[i]) : const _EmptySlot(),
+          ),
+      ]),
+    );
+  }
+}
+
+class _TicketCard extends ConsumerWidget {
+  final _Ticket t;
+  const _TicketCard({required this.t});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: scheme.onSurface.withValues(alpha: 0.035),
+        borderRadius: GlassConstants.smallRadius,
+        border: Border.all(color: t.color.withValues(alpha: 0.30)),
+      ),
+      child: IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(width: 4, color: t.color),
+          const SizedBox(width: 12),
+          Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: AppIcon(t.app, size: 30)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                Row(children: [
+                  Flexible(child: Text(_titleCase(t.app), maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(color: scheme.onSurface))),
+                  if (t.pinned) ...[
+                    const SizedBox(width: 6),
+                    Icon(Icons.push_pin_rounded, size: 13, color: scheme.primary),
+                  ],
+                ]),
+                const SizedBox(height: 2),
+                Text('${t.status} · ${(t.confidence * 100).toStringAsFixed(0)}%',
+                    style: theme.textTheme.bodySmall?.copyWith(color: t.color)),
+              ]),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Open ${_titleCase(t.app)}',
+            icon: const Icon(Icons.north_east_rounded, size: 18),
+            onPressed: () async {
+              final ok = await ref.read(actionEngineProvider.notifier).resumePreloadedApp(t.app);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  content: Text(ok ? 'Opening ${_titleCase(t.app)}' : 'Could not open ${_titleCase(t.app)}. Is it installed?'),
+                  duration: const Duration(seconds: 2),
+                ));
+              }
+            },
+          ),
+          const SizedBox(width: 4),
+        ]),
+      ),
+    );
+  }
+}
+
+class _EmptySlot extends StatelessWidget {
+  const _EmptySlot();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return CustomPaint(
+      painter: _DashedBorder(scheme.onSurface.withValues(alpha: 0.18)),
+      child: SizedBox(
+        height: 54,
+        child: Center(child: Text('Free slot', style: Theme.of(context).textTheme.bodySmall)),
+      ),
+    );
+  }
+}
+
+class _DashedBorder extends CustomPainter {
+  final Color color;
+  _DashedBorder(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()..addRRect(RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(12)));
+    final p = Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 1.2;
+    for (final m in path.computeMetrics()) {
+      for (var d = 0.0; d < m.length; d += 9) {
+        canvas.drawPath(m.extractPath(d, math.min(d + 5, m.length)), p);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedBorder o) => o.color != color;
+}
+
+// ── Live signals ──────────────────────────────────────────────
+class _SignalGrid extends StatelessWidget {
   final RawContextSnapshot snapshot;
-  const _FeatureVectorCard({required this.snapshot});
+  const _SignalGrid({required this.snapshot});
+
+  static const _days = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = snapshot;
+    final items = [
+      (Icons.schedule_rounded, 'Hour', '${s.capturedAt.hour.toString().padLeft(2, '0')}:00'),
+      (Icons.calendar_today_rounded, 'Day', _days[s.capturedAt.weekday]),
+      (Icons.wifi_rounded, 'Wi-Fi', s.wifiConnected ? 'Connected' : 'Offline'),
+      (Icons.network_cell_rounded, 'Signal', '${s.wifiSignalDbm ?? '—'} dBm'),
+      (Icons.bluetooth_rounded, 'Bluetooth', '${s.bluetoothConnectedDevices} devices'),
+      (Icons.battery_std_rounded, 'Battery', '${s.batteryPercent.toStringAsFixed(0)}%'),
+      (Icons.thermostat_rounded, 'CPU', '${(s.temperatureCelsius ?? 0).toStringAsFixed(1)} °C'),
+      (Icons.memory_rounded, 'RAM', '${s.ramUsagePercent.toStringAsFixed(0)}% used'),
+    ];
+    return GlassCard(
+      padding: const EdgeInsets.all(24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('What ZARI sees', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 14),
+        AutoGrid(
+          minTileWidth: 150,
+          gap: 10,
+          children: [
+            for (final (icon, label, value) in items)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.035),
+                  borderRadius: GlassConstants.smallRadius,
+                ),
+                child: Row(children: [
+                  Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(label, style: theme.textTheme.bodySmall),
+                      Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.dmMono(fontSize: 13, color: theme.colorScheme.onSurface)),
+                    ]),
+                  ),
+                ]),
+              ),
+          ],
+        ),
+      ]),
+    );
+  }
+}
+
+// ── Feature vector equaliser ──────────────────────────────────
+class _Equaliser extends StatelessWidget {
+  final RawContextSnapshot snapshot;
+  const _Equaliser({required this.snapshot});
 
   static const _labels = [
-    'Hour Norm', 'Day Norm', 'Is Weekend', 'WiFi',
-    'Signal', 'BT Enabled', 'BT Devices', 'Battery',
-    'Charging', 'Temp', 'RAM Usage', 'App Count',
+    ('HR', 'Hour of day'), ('DAY', 'Day of week'), ('WKD', 'Weekend'), ('WIFI', 'Wi-Fi on'),
+    ('SIG', 'Signal strength'), ('BT', 'Bluetooth on'), ('BTD', 'Bluetooth devices'), ('BAT', 'Battery'),
+    ('CHG', 'Charging'), ('TMP', 'Temperature'), ('RAM', 'RAM usage'), ('APP', 'Open apps'),
   ];
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final vec = FeatureEngineeringEngine().engineer(snapshot);
-    final values = vec.features;
-
+    final scheme = theme.colorScheme;
+    final values = FeatureEngineeringEngine().engineer(snapshot).features;
     return GlassCard(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('FEATURE VECTOR [12] · LIVE', style: theme.textTheme.labelSmall),
-          const SizedBox(height: 14),
-          ...List.generate(_labels.length, (i) {
-            final v = values[i];
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 90,
-                    child: Text(_labels[i],
-                      style: TextStyle(fontSize: 10, color: isDark ? const Color(0xFF9C9C9C) : GlassConstants.textMuted),
-                    ),
-                  ),
-                  Expanded(
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween(begin: 0, end: v.clamp(0.0, 1.0)),
-                      duration: Motion.of(context, Motion.chart),
-                      curve: Motion.ease,
-                      builder: (_, anim, __) => ClipRRect(
-                        borderRadius: GlassConstants.pillRadius,
-                        child: LinearProgressIndicator(
-                          value: anim,
-                          minHeight: 4,
-                          backgroundColor: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
-                          valueColor: const AlwaysStoppedAnimation<Color>(GlassConstants.neonViolet),
-                        ),
+      padding: const EdgeInsets.all(24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text('Feature vector', style: theme.textTheme.titleMedium),
+          const SizedBox(width: 10),
+          Text('12 values, 0 to 1', style: theme.textTheme.bodySmall),
+        ]),
+        const SizedBox(height: 18),
+        SizedBox(
+          height: 190,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (var i = 0; i < _labels.length; i++)
+              Expanded(
+                child: Tooltip(
+                  message: '${_labels[i].$2}: ${values[i].toStringAsFixed(2)}',
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Column(children: [
+                      Text(values[i].toStringAsFixed(2), style: GoogleFonts.dmMono(fontSize: 10, color: scheme.onSurfaceVariant)),
+                      const SizedBox(height: 6),
+                      Expanded(
+                        child: LayoutBuilder(builder: (context, c) => TweenAnimationBuilder<double>(
+                          tween: Tween(begin: 0, end: values[i].clamp(0.0, 1.0)),
+                          duration: Motion.of(context, Motion.chart),
+                          curve: Motion.ease,
+                          builder: (_, v, __) => Stack(alignment: Alignment.bottomCenter, children: [
+                            Container(decoration: BoxDecoration(
+                              color: scheme.onSurface.withValues(alpha: 0.05),
+                              borderRadius: BorderRadius.circular(6),
+                            )),
+                            Container(
+                              height: math.max(3, c.maxHeight * v),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(6),
+                                gradient: LinearGradient(
+                                  begin: Alignment.bottomCenter, end: Alignment.topCenter,
+                                  colors: [scheme.primary.withValues(alpha: 0.55), scheme.primary],
+                                ),
+                              ),
+                            ),
+                          ]),
+                        )),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(v.toStringAsFixed(2),
-                    style: const TextStyle(fontSize: 10, color: GlassConstants.neonViolet)),
-                ],
-              ),
-            );
-          }),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Preloaded apps deck (shows up to maxPreloadApps + pinned apps) ─────
-class _PreloadedDeck extends ConsumerWidget {
-  final Map<String, PreloadedAppItem> preloads;
-  final int maxPreload;
-
-  const _PreloadedDeck({
-    required this.preloads,
-    required this.maxPreload,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (preloads.isEmpty) return const SizedBox.shrink();
-
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return GlassCard(
-      padding: const EdgeInsets.all(20),
-      borderColor: GlassConstants.borderSuccess,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.bolt_rounded, size: 16, color: GlassConstants.neonGreen),
-                  const SizedBox(width: 8),
-                  Text(
-                    maxPreload == 1
-                        ? 'ACTIVE PRELOAD IN MEMORY (MAX 1)'
-                        : 'ACTIVE PRELOADS IN MEMORY (MAX $maxPreload)',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 2,
-                      color: GlassConstants.neonGreen,
-                    ),
-                  ),
-                ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                decoration: BoxDecoration(
-                  color: GlassConstants.neonGreen.withValues(alpha: 0.15),
-                  borderRadius: GlassConstants.pillRadius,
-                  border: Border.all(color: GlassConstants.neonGreen.withValues(alpha: 0.3)),
-                ),
-                child: Text(
-                  '${preloads.length} / $maxPreload WARMED',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: GlassConstants.neonGreen,
+                      const SizedBox(height: 8),
+                      Text(_labels[i].$1, style: GoogleFonts.dmMono(fontSize: 10, color: scheme.onSurfaceVariant)),
+                    ]),
                   ),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          ...preloads.values.map((item) {
-            Color statusColor;
-            String statusText;
-            IconData statusIcon;
-
-            switch (item.status) {
-              case PreloadStatus.launched:
-                statusColor = GlassConstants.neonGreen;
-                statusText = '✓ LAUNCHED (0.0s LATENCY)';
-                statusIcon = Icons.check_circle_outline_rounded;
-                break;
-              case PreloadStatus.expired:
-                statusColor = GlassConstants.neonRed;
-                statusText = '✗ UNOPENED IN 7m';
-                statusIcon = Icons.cancel_outlined;
-                break;
-              case PreloadStatus.waiting:
-                statusColor = GlassConstants.neonCyan;
-                statusText = '⏳ IN RAM • 7m EVALUATION';
-                statusIcon = Icons.timelapse_rounded;
-                break;
-            }
-
-            return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF131828) : Colors.white.withValues(alpha: 0.7),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: statusColor.withValues(alpha: 0.35),
-                  width: 1.2,
-                ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(statusIcon, size: 16, color: statusColor),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Text(
-                              item.appName.toUpperCase(),
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.white : GlassConstants.textPrimary,
-                              ),
-                            ),
-                            if (item.isPinned) ...[
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: GlassConstants.neonViolet.withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(color: GlassConstants.neonViolet.withValues(alpha: 0.5)),
-                                ),
-                                child: const Text(
-                                  'PINNED',
-                                  style: TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.bold,
-                                    color: GlassConstants.neonViolet,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Text(
-                              statusText,
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w600,
-                                color: statusColor,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '• ${(item.confidence * 100).toStringAsFixed(0)}% Conf',
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: isDark ? const Color(0xFF9C9C9C) : Colors.black54,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      backgroundColor: statusColor.withValues(alpha: 0.15),
-                      foregroundColor: statusColor,
-                      elevation: 0,
-                      side: BorderSide(color: statusColor.withValues(alpha: 0.5)),
-                    ),
-                    onPressed: () async {
-                      try {
-                        final ok = await ref.read(actionEngineProvider.notifier).resumePreloadedApp(item.appName);
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                ok
-                                    ? 'Launching ${item.appName} with zero latency...'
-                                    : 'Could not launch ${item.appName}. Please verify it is installed.',
-                              ),
-                              duration: const Duration(seconds: 2),
-                            ),
-                          );
-                        }
-                      } catch (e) {
-                        debugPrint('Failed to launch ${item.appName}: $e');
-                      }
-                    },
-                    icon: const Icon(Icons.rocket_launch_rounded, size: 14),
-                    label: const Text(
-                      'LAUNCH',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Prediction result card ─────────────────────────────────────
-class _PredictionResultCard extends ConsumerStatefulWidget {
-  final InferencePrediction prediction;
-  const _PredictionResultCard({required this.prediction});
-
-  @override
-  ConsumerState<_PredictionResultCard> createState() => _PredictionResultCardState();
-}
-
-class _PredictionResultCardState extends ConsumerState<_PredictionResultCard>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  late final Animation<double>   _scale;
-  late final Animation<double>   _fade;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 600),
-    )..forward();
-    _scale = Tween<double>(begin: 0.92, end: 1.0).animate(
-      CurvedAnimation(parent: _ctrl, curve: Curves.easeOutBack),
-    );
-    _fade = CurvedAnimation(parent: _ctrl, curve: Curves.easeOut);
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme       = Theme.of(context);
-    final isDark      = theme.brightness == Brightness.dark;
-    final p           = widget.prediction;
-    final preload     = p.shouldPreload;
-    final accent      = preload ? GlassConstants.neonGreen
-        : GlassConstants.neonCyan;
-    final bgColor     = preload
-        ? (isDark ? const Color(0xFF0E211C) : GlassConstants.greenFill)
-        : (isDark ? const Color(0xFF0D0D0D) : GlassConstants.cyanFill);
-    final borderColor = preload ? GlassConstants.borderSuccess
-        : GlassConstants.borderPrimary;
-
-    final actionState = ref.watch(actionEngineProvider);
-    final prefs = ref.watch(appPrefsProvider).value;
-    final maxPreload = (prefs?.maxPreloadApps ?? 3).clamp(1, 5);
-
-    return FadeTransition(
-      opacity: _fade,
-      child: ScaleTransition(
-        scale: _scale,
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              // ── Active Preloaded Deck ───────────────────────
-              if (actionState.activePreloads.isNotEmpty) ...[
-                _PreloadedDeck(
-                  preloads: actionState.activePreloads,
-                  maxPreload: maxPreload,
-                ),
-                const SizedBox(height: 16),
-              ],
-
-              // ── Main prediction card ────────────────────────
-              GlassCard(
-                backgroundColor: bgColor,
-                borderColor: borderColor,
-                shadows: preload ? GlassConstants.dangerShadow : null,
-                padding: const EdgeInsets.all(28),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text('Primary prediction result',
-                            style: theme.textTheme.labelMedium),
-                        if (preload)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: isDark ? const Color(0xFF0E211C) : GlassConstants.greenFill,
-                              borderRadius: GlassConstants.pillRadius,
-                              border: Border.all(
-                                  color: GlassConstants.borderSuccess),
-                            ),
-                            child: const Text(
-                              'PRE-LOAD ACTIVE',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 2,
-                                color: GlassConstants.neonGreen,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-
-                    // App name
-                    ClipRect(
-                      child: AnimatedSwitcher(
-                      duration: Motion.of(context, Motion.enter),
-                      switchInCurve: Motion.enterCurve,
-                      transitionBuilder: (c, a) => FadeTransition(
-                        opacity: a,
-                        child: SlideTransition(
-                          position: Tween(begin: const Offset(0, 0.5), end: Offset.zero).animate(a),
-                          child: c,
-                        ),
-                      ),
-                      layoutBuilder: (cur, prev) =>
-                          Stack(alignment: Alignment.centerLeft, children: [...prev, if (cur != null) cur]),
-                      child: Row(
-                        key: ValueKey(p.predictedAppName),
-                        children: [
-                          AppIcon(p.predictedAppName, size: 56),
-                          const SizedBox(width: 18),
-                          Flexible(
-                            child: Text(
-                              _titleCase(p.predictedAppName),
-                              maxLines: 1, overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.displayMedium?.copyWith(fontSize: 44, color: accent),
-                            ),
-                          ),
-                        ],
-                      ),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-
-                    // Circular confidence
-                    Center(
-                      child: CircularPercentIndicator(
-                        radius: 80,
-                        lineWidth: 10,
-                        percent: p.confidenceScore.clamp(0.0, 1.0),
-                        center: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            AnimatedNumber(
-                              p.confidenceLabel,
-                              duration: Motion.chart,
-                              style: TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w700,
-                                color: accent,
-                              ),
-                            ),
-                            Text('confidence', style: theme.textTheme.labelSmall),
-                          ],
-                        ),
-                        progressColor: accent,
-                        backgroundColor: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
-                        circularStrokeCap: CircularStrokeCap.round,
-                        animation: !Motion.reduced(context),
-                        animateFromLastPercent: true,
-                        animationDuration: Motion.chart.inMilliseconds,
-                        curve: Motion.ease,
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-
-                    // Threshold line
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ClipRRect(
-                            borderRadius: GlassConstants.pillRadius,
-                            child: Stack(
-                              children: [
-                                LinearProgressIndicator(
-                                  value: p.confidenceScore,
-                                  minHeight: 8,
-                                  backgroundColor: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
-                                  valueColor: AlwaysStoppedAnimation<Color>(accent),
-                                ),
-                                // 85% threshold marker
-                                Positioned(
-                                  left: null,
-                                  right: null,
-                                  child: FractionallySizedBox(
-                                    widthFactor: 0.85,
-                                    child: Align(
-                                      alignment: Alignment.centerRight,
-                                      child: Container(
-                                        width: 2,
-                                        height: 8,
-                                        color: GlassConstants.neonAmber,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    const Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        '85% preload threshold',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: GlassConstants.neonAmber,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 16),
-
-              // ── Top-K ranking ───────────────────────────────
-              GlassCard(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Top predictions', style: theme.textTheme.labelMedium),
-                    const SizedBox(height: 14),
-                    ...p.topK.asMap().entries.map((e) {
-                      final idx  = e.key;
-                      final item = e.value;
-                      final barColor = idx == 0 ? accent : GlassConstants.neonViolet;
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 5),
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: 24,
-                              child: Text(
-                                '#${idx + 1}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: idx == 0 ? accent : const Color(0xFF9C9C9C),
-                                ),
-                              ),
-                            ),
-                            AppIcon(item.appName, size: 24),
-                            const SizedBox(width: 10),
-                            SizedBox(
-                              width: 140,
-                              child: Text(
-                                _titleCase(item.appName),
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: idx == 0 ? accent : (isDark ? const Color(0xFFF2F2F2) : GlassConstants.textPrimary),
-                                ),
-                              ),
-                            ),
-                            Expanded(
-                              child: ClipRRect(
-                                borderRadius: GlassConstants.pillRadius,
-                                // Bars glide to each new ranking (keyed by app, so a bar follows its app).
-                                child: TweenAnimationBuilder<double>(
-                                  key: ValueKey(item.appName),
-                                  tween: Tween(begin: 0, end: item.probability),
-                                  duration: Motion.of(context, Motion.chart),
-                                  curve: Motion.ease,
-                                  builder: (_, v, __) => LinearProgressIndicator(
-                                    value: v,
-                                    minHeight: 4,
-                                    backgroundColor: isDark ? const Color(0xFF222222) : GlassConstants.borderWeak,
-                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                      barColor.withValues(alpha: 0.7),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            AnimatedNumber(
-                              '${(item.probability * 100).toStringAsFixed(1)}%',
-                              duration: Motion.chart,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: barColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }),
-                  ],
-                ),
-              ),
-            ],
-          ),
+          ]),
         ),
-      ),
+      ]),
     );
   }
 }
 
-// ── Loading card ──────────────────────────────────────────────
-class _LoadingCard extends StatelessWidget {
-  const _LoadingCard();
+// ── Loading / error / idle ────────────────────────────────────
+class _StateCard extends StatelessWidget {
+  final IconData icon;
+  final String title, body;
+  final bool busy, danger;
+  const _StateCard({required this.icon, required this.title, required this.body, this.busy = false, this.danger = false});
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return GlassCard(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const CircularProgressIndicator(
-            color: GlassConstants.neonCyan,
-            strokeWidth: 2,
-          ),
-          const SizedBox(height: 24),
-          Text(
-            'RUNNING INFERENCE...',
-            style: Theme.of(context).textTheme.labelLarge,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Feature engineering → TFLite → Softmax',
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Idle prompt ───────────────────────────────────────────────
-class _IdlePromptCard extends StatelessWidget {
-  const _IdlePromptCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return GlassCard(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 44),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const EmptyMark(Icons.psychology_outlined),
-          const SizedBox(height: 22),
-          Text('Ready for inference', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          Text(
-            'Waiting for the background engine.\nPredictions run automatically every 3 seconds.',
-            style: Theme.of(context).textTheme.bodyMedium,
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Error card ────────────────────────────────────────────────
-class _ErrorCard extends StatelessWidget {
-  final String message;
-  const _ErrorCard({required this.message});
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return GlassCard(
-      borderColor: GlassConstants.borderDanger,
-      backgroundColor: isDark ? const Color(0xFF241214) : GlassConstants.redFill,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(Icons.error_outline_rounded,
-              size: 48, color: GlassConstants.neonRed),
-          const SizedBox(height: 16),
-          Text(
-            'INFERENCE ERROR',
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              color: GlassConstants.neonRed,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            message,
-            style: Theme.of(context).textTheme.bodyMedium,
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
+      borderColor: danger ? GlassConstants.borderDanger : null,
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+      child: Row(children: [
+        busy
+            ? const SizedBox.square(dimension: 44, child: CircularProgressIndicator(strokeWidth: 2.5))
+            : EmptyMark(icon),
+        const SizedBox(width: 22),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: theme.textTheme.titleLarge?.copyWith(color: danger ? GlassConstants.neonRed : null)),
+            const SizedBox(height: 6),
+            Text(body, style: theme.textTheme.bodyMedium),
+          ]),
+        ),
+      ]),
     );
   }
 }

@@ -43,7 +43,8 @@ class _RamManagerScreenState extends ConsumerState<RamManagerScreen> {
   }
 
   List<ProcessInfo> _filteredProcesses(List<ProcessInfo> all) {
-    var list = _showZombiesOnly ? all.where((p) => p.isZombie).toList() : all;
+    // Always a copy: sorting the provider's own list would mutate state (and throws on the empty const default).
+    var list = _showZombiesOnly ? all.where((p) => p.isZombie).toList() : [...all];
 
     if (_filter.isNotEmpty) {
       list = list.where(

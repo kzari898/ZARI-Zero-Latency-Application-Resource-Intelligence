@@ -170,6 +170,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AuthSplitLayout(
+      panelOnRight: true,
       headline: 'Pick up where you left off.',
       body: 'Sign in and ZARI goes back to work: learning your routine and '
           'loading the next app into memory before you reach for it.',

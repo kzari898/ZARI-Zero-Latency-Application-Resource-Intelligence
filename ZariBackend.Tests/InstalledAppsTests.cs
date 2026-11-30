@@ -139,6 +139,15 @@ public class HeavyAppPrelauncherTests
     }
 
     [Fact]
+    public void Unused_prelaunch_is_ended_after_10_min_used_one_is_kept()
+    {
+        Assert.Equal(HeavyAppPrelauncher.Step.Keep, HeavyAppPrelauncher.Next(true, false, Now.AddMinutes(-9), Now));
+        Assert.Equal(HeavyAppPrelauncher.Step.End,  HeavyAppPrelauncher.Next(true, false, Now.AddMinutes(-11), Now));
+        Assert.Equal(HeavyAppPrelauncher.Step.Used, HeavyAppPrelauncher.Next(true, true, Now.AddMinutes(-11), Now));
+        Assert.Equal(HeavyAppPrelauncher.Step.Gone, HeavyAppPrelauncher.Next(false, false, Now.AddMinutes(-11), Now));
+    }
+
+    [Fact]
     public void Jvm_ide_layout_is_detected()
     {
         string root = Path.Combine(Path.GetTempPath(), $"zari_ide_{Guid.NewGuid():N}");

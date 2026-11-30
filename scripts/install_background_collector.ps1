@@ -89,7 +89,8 @@ if (Test-Path $WatchdogSrc) {
 #    A) AtLogOn — starts when user logs in
 #    B) Repetition — every 3 minutes, indefinitely (auto-restarts if killed)
 $Action  = New-ScheduledTaskAction -Execute $ExePath -WorkingDirectory $WorkDir
-$Trigger = New-ScheduledTaskTrigger -AtLogOn
+# -User: a logon trigger for "any user" needs admin (Access is denied otherwise)
+$Trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
 # Set 3-minute repetition indefinitely
 $Trigger.Repetition = (New-ScheduledTaskTrigger -Once -At "00:00" `
     -RepetitionInterval (New-TimeSpan -Minutes 3)).Repetition

@@ -63,21 +63,25 @@ class PredictionSchedule extends Equatable {
       );
 
   // ── Helpers ─────────────────────────────────────────────────
-  /// Returns true if [now] falls inside this range (including overnight intervals).
+  /// Returns true if [now] falls inside this range. An overnight range
+  /// (22:00 to 06:00) runs from its start on [dayOfWeek] to its end the next day,
+  /// the same rule the engine uses (ScheduleRule.Blocks).
   bool isActiveNow(DateTime now) {
     if (!isEnabled) return false;
-    if (now.weekday != dayOfWeek) return false;
-    final nowMinutes   = now.hour * 60 + now.minute;
-    final startMinutes = startTime.hour * 60 + startTime.minute;
-    final endMinutes   = endTime.hour * 60 + endTime.minute;
-
-    if (startMinutes <= endMinutes) {
-      return nowMinutes >= startMinutes && nowMinutes < endMinutes;
-    } else {
-      // Crosses midnight (e.g. 22:00 to 06:00)
-      return nowMinutes >= startMinutes || nowMinutes < endMinutes;
+    final nowMinutes = now.hour * 60 + now.minute;
+    if (!crossesMidnight) {
+      return now.weekday == dayOfWeek && nowMinutes >= startMinutes && nowMinutes < endMinutes;
     }
+    return (now.weekday == dayOfWeek && nowMinutes >= startMinutes) ||
+        (now.weekday == dayOfWeek % 7 + 1 && nowMinutes < endMinutes);
   }
+
+  int get startMinutes => startTime.hour * 60 + startTime.minute;
+  int get endMinutes => endTime.hour * 60 + endTime.minute;
+  bool get crossesMidnight => startMinutes > endMinutes;
+
+  /// Length of the window in minutes (overnight windows wrap into the next day).
+  int get durationMinutes => (endMinutes - startMinutes) % 1440;
 
   String get dayName => const [
     '', 'Monday', 'Tuesday', 'Wednesday',

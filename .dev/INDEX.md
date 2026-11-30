@@ -1,4 +1,4 @@
-# .dev index
+﻿# .dev index
 
 | Log | Title | Status | Created | Updated |
 |---|---|---|---|---|
@@ -22,10 +22,10 @@
 | [logs/tooling/2026-11-12-ci-model-install-plugins.md](logs/tooling/2026-11-12-ci-model-install-plugins.md) | Check CI, install retrained model, install plugins | done | 2026-11-12 | 2026-11-12 |
 | [logs/backend/2026-11-12-preload-count-open-apps-verifier.md](logs/backend/2026-11-12-preload-count-open-apps-verifier.md) | Preload N apps, skip open apps, DNN verifier, real preloading, launch benchmark | done | 2026-11-12 | 2026-11-12 |
 | [logs/backend/2026-11-12-installed-apps-scan-deploy-android-studio.md](logs/backend/2026-11-12-installed-apps-scan-deploy-android-studio.md) | Installed-apps scan, engine install, Android Studio preload, spec gap review | done | 2026-11-12 | 2026-11-12 |
-| [logs/backend/2026-11-12-remaining-spec-items-watchdog-hit-rate.md](logs/backend/2026-11-12-remaining-spec-items-watchdog-hit-rate.md) | Remaining spec items, 50 °C, watchdog kill bug, hit rate, RAM chart | done | 2026-11-12 | 2026-11-12 |
+| [logs/backend/2026-11-12-remaining-spec-items-watchdog-hit-rate.md](logs/backend/2026-11-12-remaining-spec-items-watchdog-hit-rate.md) | Remaining spec items, 50 Â°C, watchdog kill bug, hit rate, RAM chart | done | 2026-11-12 | 2026-11-12 |
 | [logs/review/2026-11-13-sds-pdf-review.md](logs/review/2026-11-13-sds-pdf-review.md) | Review SDS + 60% PDF vs project (Word report) | done | 2026-11-13 | 2026-11-13 |
 | [logs/review/2026-11-13-status-check.md](logs/review/2026-11-13-status-check.md) | Project status check | done | 2026-11-13 | 2026-11-13 |
-| [logs/backend/2026-11-13-temp-limit-75.md](logs/backend/2026-11-13-temp-limit-75.md) | Preload temp limit 75 °C; prediction + notification rules | done | 2026-11-13 | 2026-11-13 |
+| [logs/backend/2026-11-13-temp-limit-75.md](logs/backend/2026-11-13-temp-limit-75.md) | Preload temp limit 75 Â°C; prediction + notification rules | done | 2026-11-13 | 2026-11-13 |
 | [logs/backend/2026-11-13-fixed-data-paths.md](logs/backend/2026-11-13-fixed-data-paths.md) | Fixed data locations (app DB, real Documents folder) | done | 2026-11-13 | 2026-11-13 |
 | [logs/review/2026-11-13-settings-local-data-widget.md](logs/review/2026-11-13-settings-local-data-widget.md) | Explain Settings local-data widget (DB path) | done | 2026-11-13 | 2026-11-13 |
 | [logs/backend/2026-11-13-actionable-toasts-gun-heavy-apps.md](logs/backend/2026-11-13-actionable-toasts-gun-heavy-apps.md) | Actionable toasts, notification switch, Gun, heavy-app pre-launch, auto inference | done | 2026-11-13 | 2026-11-13 |
@@ -43,5 +43,18 @@
 | [logs/frontend/2026-11-26-premium-ui-revamp.md](logs/frontend/2026-11-26-premium-ui-revamp.md) | Premium UI revamp, opening video removed, split auth screens | done | 2026-11-26 | 2026-11-27 |
 | [logs/frontend/2026-11-27-layout-redesign-illustrations.md](logs/frontend/2026-11-27-layout-redesign-illustrations.md) | Layout redesign, taste-skill look, real app icons, RAM section | done | 2026-11-27 | 2026-11-27 |
 | [logs/tooling/2026-11-27-push-and-windows-release.md](logs/tooling/2026-11-27-push-and-windows-release.md) | Push UI redesign to main; rebuild Windows release | done | 2026-11-27 | 2026-11-27 |
+| [logs/frontend/2026-11-28-inference-safety-profile-auth-redesign.md](logs/frontend/2026-11-28-inference-safety-profile-auth-redesign.md) | Inference, safety, profile redesign; auth card sides + flip | done | 2026-11-28 | 2026-11-29 |
+| [logs/backend/2026-11-29-floor-edge-notify-assistant-release.md](logs/backend/2026-11-29-floor-edge-notify-assistant-release.md) | 10% preload floor, Edge fix, 30-min notifications, multilingual assistant, release + desktop icon | done | 2026-11-29 | 2026-11-29 |
+| [logs/docs/2026-11-29-partner-field-guide.md](logs/docs/2026-11-29-partner-field-guide.md) | ZARI Field Guide for the project partner (artifact) | done | 2026-11-29 | 2026-11-29 |
+| [logs/frontend/2026-11-29-scheduler-green-redesign-spacing-pass.md](logs/frontend/2026-11-29-scheduler-green-redesign-spacing-pass.md) | Scheduler + Green Mode redesign, spacing pass, overnight schedule fix | done | 2026-11-29 | 2026-11-29 |
+| [logs/frontend/2026-11-29-scheduler-profile-card-alignment.md](logs/frontend/2026-11-29-scheduler-profile-card-alignment.md) | Scheduler + Profile card alignment | done | 2026-11-29 | 2026-11-29 |
+| [logs/review/2026-11-29-threshold-confidence-hitrate.md](logs/review/2026-11-29-threshold-confidence-hitrate.md) | Threshold vs confidence vs hit rate (inference screen) | done | 2026-11-29 | 2026-11-29 |
+| [logs/review/2026-11-29-notify-85-rule-check.md](logs/review/2026-11-29-notify-85-rule-check.md) | 85% / 30-minute notification rule: check, then 30 min after close | done | 2026-11-29 | 2026-11-30 |
+| [logs/review/2026-11-29-assistant-vs-settings-accuracy.md](logs/review/2026-11-29-assistant-vs-settings-accuracy.md) | Why the assistant says 89% accuracy but Settings shows 74% | done | 2026-11-29 | 2026-11-29 |
+| [logs/tooling/2026-11-30-installer-access-denied-logon-task.md](logs/tooling/2026-11-30-installer-access-denied-logon-task.md) | Installer "Access is denied" on Register-ScheduledTask | done | 2026-11-30 | 2026-11-30 |
+| [logs/backend/2026-11-30-train-now-fail-and-prelaunch-close.md](logs/backend/2026-11-30-train-now-fail-and-prelaunch-close.md) | "Train now" exit 99; unused pre-launched IDEs not closed | done | 2026-11-30 | 2026-11-30 |
+| [logs/review/2026-11-30-full-recheck-notify-chatbot.md](logs/review/2026-11-30-full-recheck-notify-chatbot.md) | Full re-check; Android Studio 96% no toast; chatbot accuracy | done | 2026-11-30 | 2026-11-30 |
+| [logs/docs/2026-11-30-model-comparison.md](logs/docs/2026-11-30-model-comparison.md) | Model comparison (RF + NN vs others), 7-day install check, how to raise accuracy | done | 2026-11-30 | 2026-11-30 |
+| [logs/backend/2026-11-30-recency-weighting-ram-safety.md](logs/backend/2026-11-30-recency-weighting-ram-safety.md) | Recency-weighted retraining + RAM safety limit stops predictions | done | 2026-11-30 | 2026-11-30 |
 
 Moved-out files (local only): see [rough/README.md](rough/README.md).
