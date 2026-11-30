@@ -23,7 +23,9 @@ User got a GitHub CI failure email: "Retrain pipeline tests (synthetic data)" fa
 - Re-ran: 14 tests OK.
 
 ## Outcome
-Test fixed and fair locally; not committed/pushed yet.
+Test fixed and fair; pushed to main (48c5589).
 
 ## Follow-ups
-- Commit + push so CI goes green.
+- Confirm the next CI run is green.
+- Pushed: commit 48c5589 on ui-motion, fast-forwarded main, pushed main to origin
+  (PowerShell push had no credential prompt; pushed from Git Bash).
