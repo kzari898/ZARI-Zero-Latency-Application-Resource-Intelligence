@@ -59,3 +59,4 @@
 | [logs/tooling/2026-11-30-push-to-main.md](logs/tooling/2026-11-30-push-to-main.md) | Push 30 Nov work to main | done | 2026-11-30 | 2026-11-30 |
 
 Moved-out files (local only): see [rough/README.md](rough/README.md).
+| [logs/tooling/2026-11-30-ci-retrain-test-fail.md](logs/tooling/2026-11-30-ci-retrain-test-fail.md) | CI fail - retrain pipeline test after refit-on-all change | done | 2026-11-30 | 2026-11-30 |

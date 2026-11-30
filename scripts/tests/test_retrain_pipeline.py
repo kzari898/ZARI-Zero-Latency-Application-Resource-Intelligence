@@ -19,8 +19,12 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 import auto_retrain_service as ars  # noqa: E402
 
+DATA_START = datetime(2026, 10, 1, 0, 0)
+DAYS = 21
+OLD_DAYS = DAYS - ars.TEST_DAYS - 1   # installed model's data ends before the newest TEST_DAYS (the test set)
 
-def make_synthetic_db(path: Path, days: int = 21, seed: int = 7) -> int:
+
+def make_synthetic_db(path: Path, days: int = DAYS, seed: int = 7) -> int:
     """Snapshots every 10 minutes with clear time-of-day app habits plus noise."""
     rng = np.random.default_rng(seed)
     conn = sqlite3.connect(path)
@@ -30,7 +34,7 @@ def make_synthetic_db(path: Path, days: int = 21, seed: int = 7) -> int:
         BatteryPercent REAL, IsCharging INT, CpuTemperature REAL,
         RamUsagePercent REAL, ForegroundApps TEXT, ForegroundAppCount INT,
         CapturedAt TEXT)""")
-    start = datetime(2026, 10, 1, 0, 0)
+    start = DATA_START
     rows = 0
     t = start
     while t < start + timedelta(days=days):
@@ -72,22 +76,25 @@ class RetrainPipelineTest(unittest.TestCase):
         root = Path(cls.tmp.name)
         cls.db = root / 'zari.db'
         cls.rows = make_synthetic_db(cls.db)
+        # First run sees only the first OLD_DAYS days; same seed, so they match the full DB's start.
+        old_db = root / 'zari_old.db'
+        make_synthetic_db(old_db, days=OLD_DAYS)
         cls.model_dir = root / 'models'
         cls.status = root / 'training_status.json'
         cls.proc = subprocess.run(
             [sys.executable, str(SCRIPTS / 'auto_retrain_service.py'),
-             '--sqlite', str(cls.db), '--model-dir', str(cls.model_dir),
+             '--sqlite', str(old_db), '--model-dir', str(cls.model_dir),
              '--status-path', str(cls.status), '--no-sync', '--skip-keras',
              '--no-multiuser', '--min-rows', '100',
              '--installed-apps', str(root / 'no_installed_apps.json')],
             capture_output=True, text=True, timeout=600)
-        # Second run on the same data, with the first run's model installed. Its trained_at is
-        # moved before the data so every test row counts as unseen: it must be compared,
-        # tie (same data + seed) and therefore be installed.
+        # Second run on all DAYS days, with the first run's model installed. Its trained_at is set
+        # to the end of its data, so the held-out newest TEST_DAYS days are rows it never saw:
+        # a fair comparison, as on a real user's machine.
         fp = cls.model_dir / 'zari_forest.json'
         if fp.exists():
             f = json.loads(fp.read_text(encoding='utf-8'))
-            f['trained_at'] = '2000-01-01T00:00:00'
+            f['trained_at'] = (DATA_START + timedelta(days=OLD_DAYS)).isoformat()
             fp.write_text(json.dumps(f), encoding='utf-8')
         settings = root / 'zari_settings.json'
         settings.write_text(json.dumps({'max_preload_apps': 2}), encoding='utf-8')
@@ -123,9 +130,10 @@ class RetrainPipelineTest(unittest.TestCase):
         self.assertEqual(self.proc2.returncode, 0, self.proc2.stdout[-3000:] + self.proc2.stderr[-3000:])
         m = json.loads(self.status.read_text(encoding='utf-8'))['metrics']
         self.assertIn('incumbent', m)
-        self.assertEqual(m['compare_rows'], m['test_rows'])
-        self.assertEqual(m['incumbent']['top_k'], m['rf_on_compare']['top_k'])   # same data + seed = same model
-        self.assertIn('installed', m['install_decision'])
+        self.assertEqual(m['compare_rows'], m['test_rows'])   # every test row is newer than the installed model
+        # Fair fight on the same unseen rows: whichever model the check picks must be the better one.
+        n, o = m['rf_on_compare']['top_k'][1], m['incumbent']['top_k'][1]   # 2 preloads
+        self.assertIn('kept the installed model' if n + 1e-9 < o else ': installed', m['install_decision'])
         self.assertIn('2 preloads', m['install_decision'])           # user's preload count from settings
 
     def test_top_k_is_reported_for_every_preload_count(self):
