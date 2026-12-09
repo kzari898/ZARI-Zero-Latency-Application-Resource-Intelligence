@@ -16,6 +16,14 @@ public class PreloadPlannerTests
     };
 
     [Fact]
+    public void Top_list_shown_on_inference_screen_hides_not_installed_apps()
+    {
+        var plan = PreloadPlanner.Plan(Labels, Probs, null, null, new[] { "edge" }, Slots(3, black: new[] { "word" }),
+                                       notInstalled: new[] { "Spotify" });
+        Assert.Equal(new[] { "vs code", "android studio" }, plan.Top!.Select(t => t.App));
+    }
+
+    [Fact]
     public void Open_app_is_never_predicted_and_the_next_one_is_chosen()
     {
         var plan = PreloadPlanner.Plan(Labels, Probs, null, null, new[] { "Edge" }, Slots(1));
@@ -120,6 +128,33 @@ public class PreloadPlannerTests
         Assert.Equal(new[] { "Spotify" }, s.PinnedApps);
         Assert.Empty(s.BlacklistedApps);
         Assert.Equal(0.7, s.NotifyConfidence);
+        Assert.False(s.StrictMode);                 // default "smart"
+        Assert.Equal(0.10, s.MinChance);            // default floor
+
+        var t = PreloadSettings.Parse("""{"prediction_mode": "strict", "min_chance": 0.9}""");
+        Assert.True(t.StrictMode);
+        Assert.Equal(0.50, t.MinChance);            // clamped to the slider range
+    }
+
+    [Fact]
+    public void Smart_mode_minimum_chance_drops_less_likely_apps()
+    {
+        // Edge open: vs code 50%, spotify 25%, android studio 17.5%, word 7.5%.
+        var s = Slots(3); s.MinChance = 0.20;
+        var plan = PreloadPlanner.Plan(Labels, Probs, null, null, new[] { "edge" }, s);
+        Assert.Equal(new[] { "vs code", "spotify" }, plan.Picks.Select(p => p.App));
+    }
+
+    [Fact]
+    public void Strict_mode_acts_only_at_the_confidence_bar()
+    {
+        var s = Slots(3); s.PredictionMode = "strict";          // bar 85%
+        var none = PreloadPlanner.Plan(Labels, Probs, null, null, Array.Empty<string>(), s);
+        Assert.Empty(none.Picks);                               // best is edge at 60%
+        Assert.Equal("edge", none.TopPrediction);               // still shown on the inference screen
+
+        var sure = PreloadPlanner.Plan(Labels, new[] { 0.90, 0.04, 0.03, 0.02, 0.01 }, null, null, Array.Empty<string>(), s);
+        Assert.Equal(new[] { "edge" }, sure.Picks.Select(p => p.App));
     }
 
     [Fact]

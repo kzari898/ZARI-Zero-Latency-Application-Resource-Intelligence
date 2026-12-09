@@ -226,6 +226,7 @@ bool FlutterWindow::OnCreate() {
 
           struct WindowEnumState {
             std::map<DWORD, std::string> pidToTitle;
+            std::map<DWORD, bool>        pidHung;   // any window "Not responding" (Task Manager's test)
           };
           WindowEnumState wstate;
 
@@ -235,6 +236,11 @@ bool FlutterWindow::OnCreate() {
             GetWindowTextW(hwnd, title, sizeof(title) / sizeof(wchar_t));
             if (wcslen(title) == 0) return TRUE;
 
+            // A frozen app's "(Not Responding)" copy is a Ghost window owned by dwm.exe; it also reads
+            // as hung, which would flag Windows' own window manager. The app's real window is still listed.
+            wchar_t cls[16] = L"";
+            if (GetClassNameW(hwnd, cls, 16) && wcscmp(cls, L"Ghost") == 0) return TRUE;
+
             DWORD pid = GetRealProcessId(hwnd);
             if (pid == 0) return TRUE;
 
@@ -242,14 +248,29 @@ bool FlutterWindow::OnCreate() {
             if (st->pidToTitle.find(pid) == st->pidToTitle.end()) {
               st->pidToTitle[pid] = WideToUtf8(title);
             }
+            if (IsHungAppWindow(hwnd)) st->pidHung[pid] = true;
             return TRUE;
           }, reinterpret_cast<LPARAM>(&wstate));
+
+          // CPU % = process CPU time used since the previous poll / (wall time x cores).
+          // The first poll of a process has no previous sample and reports 0.
+          static std::map<DWORD, std::pair<ULONGLONG, ULONGLONG>> prevCpu;   // pid -> (cpu time, wall time), 100 ns units
+          std::map<DWORD, std::pair<ULONGLONG, ULONGLONG>> nextCpu;
+          static const DWORD cores = std::max<DWORD>(1, GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
+          auto toU64 = [](const FILETIME& ft) {
+            return (static_cast<ULONGLONG>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+          };
+          FILETIME nowFt;
+          GetSystemTimeAsFileTime(&nowFt);
+          const ULONGLONG wallNow = toU64(nowFt);
 
           struct ProcEntry {
             DWORD       pid;
             std::string name;
             std::string windowTitle;
             double      memoryMb;
+            double      cpuPercent;
+            bool        isZombie;
           };
           std::vector<ProcEntry> procList;
 
@@ -274,28 +295,50 @@ bool FlutterWindow::OnCreate() {
                 }
 
                 double memoryMb = 0.0;
+                double cpuPercent = 0.0;
                 if (hProc) {
                   PROCESS_MEMORY_COUNTERS pmc = {};
                   if (GetProcessMemoryInfo(hProc, &pmc, sizeof(pmc))) {
                     memoryMb = static_cast<double>(pmc.WorkingSetSize) / (1024.0 * 1024.0);
                   }
+                  FILETIME created, exited, kernel, user;
+                  if (GetProcessTimes(hProc, &created, &exited, &kernel, &user)) {
+                    ULONGLONG cpuNow = toU64(kernel) + toU64(user);
+                    auto prev = prevCpu.find(pe32.th32ProcessID);
+                    if (prev != prevCpu.end() && wallNow > prev->second.second && cpuNow >= prev->second.first) {
+                      cpuPercent = 100.0 * static_cast<double>(cpuNow - prev->second.first)
+                                   / (static_cast<double>(wallNow - prev->second.second) * cores);
+                      cpuPercent = std::min(100.0, cpuPercent);
+                    }
+                    nextCpu[pe32.th32ProcessID] = {cpuNow, wallNow};
+                  }
                   CloseHandle(hProc);
                 }
+
+                // Zombie (as the Zombie screen explains it): its window has stopped
+                // responding AND it is using (almost) no CPU, so it is stuck, not busy.
+                bool hung = wstate.pidHung.count(pe32.th32ProcessID) > 0;
+                bool isZombie = hung && cpuPercent < 1.0;
 
                 std::string exeName = WideToUtf8(pe32.szExeFile);
                 procList.push_back({
                   pe32.th32ProcessID,
                   exeName,
                   titleIt->second,
-                  memoryMb
+                  memoryMb,
+                  cpuPercent,
+                  isZombie
                 });
               } while (Process32NextW(hSnapshot, &pe32));
             }
             CloseHandle(hSnapshot);
           }
+          prevCpu.swap(nextCpu);   // keep only processes still alive
 
+          // Zombies first, so a stuck app is never cut off by the 50-process limit.
           std::sort(procList.begin(), procList.end(),
             [](const ProcEntry& a, const ProcEntry& b) {
+              if (a.isZombie != b.isZombie) return a.isZombie;
               return a.memoryMb > b.memoryMb;
             });
 
@@ -307,9 +350,10 @@ bool FlutterWindow::OnCreate() {
             pMap[flutter::EncodableValue("name")]         = flutter::EncodableValue(procList[i].name);
             pMap[flutter::EncodableValue("window_title")] = flutter::EncodableValue(procList[i].windowTitle);
             pMap[flutter::EncodableValue("memory_mb")]    = flutter::EncodableValue(procList[i].memoryMb);
-            pMap[flutter::EncodableValue("cpu_percent")]  = flutter::EncodableValue(0.0);
-            pMap[flutter::EncodableValue("is_zombie")]    = flutter::EncodableValue(false);
-            pMap[flutter::EncodableValue("status")]       = flutter::EncodableValue(std::string("running"));
+            pMap[flutter::EncodableValue("cpu_percent")]  = flutter::EncodableValue(procList[i].cpuPercent);
+            pMap[flutter::EncodableValue("is_zombie")]    = flutter::EncodableValue(procList[i].isZombie);
+            pMap[flutter::EncodableValue("status")]       = flutter::EncodableValue(
+                std::string(procList[i].isZombie ? "zombie" : "running"));
             processes.push_back(flutter::EncodableValue(pMap));
           }
 

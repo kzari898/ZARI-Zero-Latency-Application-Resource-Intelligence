@@ -33,6 +33,8 @@ public class SettingsAndProbesTests
         Assert.Equal(80, s.RamThresholdPct);         // predictions stop at 80% RAM
         Assert.Null(s.GreenMode);                   // engine keeps its own value
         Assert.Null(s.Schedules);                    // engine keeps its own table
+        Assert.Equal(15, s.GreenIntervalSeconds);
+        Assert.Equal(300, PreloadSettings.Parse("{\"green_interval_s\": 999}").GreenIntervalSeconds);
     }
 
     [Theory]

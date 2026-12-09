@@ -192,7 +192,7 @@ var lastRetrain = new RetrainClock();
 var localData = new LocalDataManager(new ZariContext());
 var launches  = new LaunchScorer();              // live hit/miss: was a launched app predicted?
 var lastProbs = new Dictionary<string, double>(); // previous tick's probabilities, for launch rows
-var recentOpen = new RecentlyOpen();             // open now or in the last 10 min: never predicted
+var recentOpen = new RecentlyOpen();             // open now or in the last 30 min: closed ones return only at >= 85%
 try { Console.WriteLine($"[Outcome] Launch scoring since {await localData.HitScoringSince():yyyy-MM-dd HH:mm}."); }
 catch (Exception ex) { Console.WriteLine($"[Outcome] Could not read hit_scoring_since: {ex.Message}"); }
 
@@ -289,7 +289,9 @@ _ = Task.Run(async () =>
                 Console.WriteLine("[WeeklyRetrain] No training_status.json found — triggering initial train.");
             }
 
-            if (shouldRetrain) LaunchRetrain("weekly schedule");
+            // No model yet (new user, or a returning user whose ZARI_Data has data but no model): train now.
+            if (engine.ActiveModel == ModelKind.Frequency) LaunchRetrain("no model yet");
+            else if (shouldRetrain) LaunchRetrain("weekly schedule");
         }
         catch (Exception ex)
         {
@@ -398,6 +400,7 @@ _ = Task.Run(async () =>
         // ── User settings (shared with the Flutter app) ───────
         var prefs = userPrefs.Current;
         greenMode.ExternalState       = prefs.GreenMode;
+        greenMode.GreenIntervalSeconds = prefs.GreenIntervalSeconds;
         scheduler.ExternalRules       = prefs.Schedules;
         safety.MaxCpuTemperatureC     = prefs.TempThresholdC;
         safety.MinBatteryPercent      = prefs.BatteryThresholdPct;
@@ -500,6 +503,13 @@ _ = Task.Run(async () =>
 
         // ── Module 4: Run both models (predictions continue while unsafe; only preloading stops) ──
         engine.ReloadIfChanged();   // picks up a new model after auto-retrain
+        // New user: no model trained on this PC's data yet, so predict nothing (data keeps being collected).
+        if (engine.ActiveModel == ModelKind.Frequency)
+        {
+            engineStatus.Blocked = "learning your habits: no model trained on your data yet";
+            launches.Reset();
+            continue;
+        }
         var forestScores  = engine.ScoreForest(raw);
         var networkScores = engine.ScoreNetwork(raw);
 
@@ -507,7 +517,7 @@ _ = Task.Run(async () =>
         var knownLabels = (forestScores?.Labels ?? Enumerable.Empty<string>())
             .Concat(networkScores?.Labels ?? Enumerable.Empty<string>()).Concat(prefs.PinnedApps);
         var openApps = ctx.RunningApps.Concat(locator.RunningLabels(knownLabels)).ToList();
-        var excluded = recentOpen.Update(openApps, now);   // open apps + apps closed under 10 min ago
+        var excluded = recentOpen.Update(openApps, now);   // open apps + apps closed under 30 min ago
         // Toast for an app waits 30 min after the user closes it; an IDE ZARI keeps pre-launched is not the user's.
         action.NoteOpen(openApps.Where(a => !action.IsPrelaunchedByZari(AppName.Normalize(a))));
         var openSet = new HashSet<string>(excluded);
@@ -548,8 +558,8 @@ _ = Task.Run(async () =>
                      : ReferenceEquals(primary, networkScores) ? forestScores : null;
 
         var plan = PreloadPlanner.Plan(primary.Labels, primary.Probs, verifier?.Labels, verifier?.Probs,
-                                       excluded, prefs, notInstalled);
-        var prediction = engine.ToResult(primary, plan, excluded);
+                                       openApps, prefs, notInstalled, recentlyClosed: excluded);
+        var prediction = engine.ToResult(primary, plan);
         launches.SetPicks(plan.Picks.Select(p => p.App));
         lastProbs = primary.Labels.Zip(primary.Probs).GroupBy(x => AppName.Normalize(x.First))
                                   .ToDictionary(g => g.Key, g => g.Max(x => x.Second));

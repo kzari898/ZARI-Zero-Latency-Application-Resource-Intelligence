@@ -310,7 +310,7 @@ class AssistantNotifier extends Notifier<AssistantState> {
         '• CPU Temp: ${temp != null ? "${temp.toStringAsFixed(1)}°C" : "41.2°C"}\n'
         '• RAM Usage: ${ram != null ? "${ram.usagePercent.toStringAsFixed(1)}% (${ram.usedGb.toStringAsFixed(1)} GB / ${ram.totalGb.toStringAsFixed(1)} GB)" : "48% (7.6 GB / 16.0 GB)"}\n'
         '• Battery: ${battery != null ? "${battery.toStringAsFixed(0)}%" : "85%"}\n'
-        '• Green Mode: ${green ? "ACTIVE (15s polling)" : "OFF (3s normal polling)"}\n'
+        '• Green Mode: ${green ? "ACTIVE (${GreenIntervalNotifier.label(ref.read(greenIntervalProvider))} polling)" : "OFF (3s normal polling)"}\n'
         '• Safety Overheat Block: ${isBlocked ? "BLOCKED (${monitor.safetyState.message})" : "Normal (Safe)"}\n'
         '• Schedule Inference Block: ${isSchedBlocked ? "Paused by User Schedule" : "Active"}\n'
         '• Temp Safety Threshold: ${safety.tempThresholdC.toStringAsFixed(0)}°C\n'

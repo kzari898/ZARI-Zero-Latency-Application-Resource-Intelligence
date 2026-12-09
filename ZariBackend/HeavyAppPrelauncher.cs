@@ -200,14 +200,24 @@ namespace ZariBackend
         /// Keeps a pre-launched app out of sight from its very first window. A WinEvent hook
         /// (own thread + message loop) sees every top-level window the app shows: splash screens
         /// are hidden, other windows minimised without activation, and focus goes back to the
-        /// user's window. If the app's window comes to the front or un-minimises right after
-        /// real user input (taskbar click, Start menu, toast), the user has taken over and the
-        /// guard steps aside.
+        /// user's window. Only when the app's window takes the foreground after real user input
+        /// (taskbar click, Alt-Tab, Start menu, toast) has the user taken over and the guard
+        /// steps aside; the app un-minimising itself is undone (see IsUserTakeover).
         /// </summary>
         public sealed class WindowGuard : IDisposable
         {
-            // Calibration: a taskbar click / Enter reaches the window well within this time.
-            private const uint UserInputMs = 1500;
+            // Calibration: a taskbar click is instant, but a Start-menu / toast / ZARI "Open" relaunch of a
+            // running IDE goes through a second JVM instance and can take several seconds to hand over.
+            private const uint UserInputMs = 10_000;
+
+            /// <summary>
+            /// Pure rule (unit-tested): did the user bring the app up? Only a foreground switch counts:
+            /// Windows lets a background app take the foreground only when the user's action (taskbar,
+            /// Alt-Tab, Start menu, toast, ZARI's Open button) grants it. An app un-minimising itself
+            /// (MINIMIZEEND without the foreground) is the IDE, not the user, and is minimised again.
+            /// </summary>
+            public static bool IsUserTakeover(uint evt, uint msSinceUserInput) =>
+                evt == EVENT_SYSTEM_FOREGROUND && msSinceUserInput < UserInputMs;
 
             private readonly string _exeName;
             private readonly IntPtr _userWindow;
@@ -263,7 +273,13 @@ namespace ZariBackend
                     if (!_isTarget.GetOrAdd(pid, id => string.Equals(Path.GetFileName(AppLocator.ImagePath((int)id)), _exeName,
                                                                      StringComparison.OrdinalIgnoreCase))) return;
 
-                    if (evt != EVENT_OBJECT_SHOW && MsSinceUserInput() < UserInputMs) { _userTookOver = true; return; }
+                    if (IsUserTakeover(evt, MsSinceUserInput()))
+                    {
+                        _userTookOver = true;
+                        // A restore just before (MINIMIZEEND) was minimised again; give the user the window.
+                        if (IsIconic(hwnd)) ShowWindowAsync(hwnd, SW_RESTORE);
+                        return;
+                    }
                     if (!_seen.Contains(hwnd)) _seen.Enqueue(hwnd);
                     ShowWindowAsync(hwnd, IsSplash(Title(hwnd)) ? SW_HIDE : SW_SHOWMINNOACTIVE);
                     if (evt == EVENT_SYSTEM_FOREGROUND && _userWindow != IntPtr.Zero) SetForegroundWindow(_userWindow);
@@ -288,9 +304,9 @@ namespace ZariBackend
             [StructLayout(LayoutKind.Sequential)] private struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
             [StructLayout(LayoutKind.Sequential)] private struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public int x, y; }
 
-            private const uint EVENT_SYSTEM_FOREGROUND = 0x0003, EVENT_SYSTEM_MINIMIZEEND = 0x0017, EVENT_OBJECT_SHOW = 0x8002;
+            public const uint EVENT_SYSTEM_FOREGROUND = 0x0003, EVENT_SYSTEM_MINIMIZEEND = 0x0017, EVENT_OBJECT_SHOW = 0x8002;
             private const uint WINEVENT_OUTOFCONTEXT = 0x0000, WINEVENT_SKIPOWNPROCESS = 0x0002, WM_QUIT = 0x0012, GA_ROOT = 2, GW_OWNER = 4;
-            private const int OBJID_WINDOW = 0, SW_HIDE = 0;
+            private const int OBJID_WINDOW = 0, SW_HIDE = 0, SW_RESTORE = 9;
 
             [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr hmod, WinEventProc proc, uint pid, uint tid, uint flags);
             [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);

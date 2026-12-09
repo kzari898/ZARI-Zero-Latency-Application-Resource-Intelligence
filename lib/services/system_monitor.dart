@@ -72,11 +72,11 @@ class SafetyState {
 }
 
 /// Same rules and order as the engine (ResourceSafetyGuard): hot (>=), low battery (<), RAM (>=).
-/// A missing reading never blocks.
-SafetyReason safetyReasonFor({double? temp, double? battery, double? ram,
+/// A missing reading never blocks. Low battery only blocks when not plugged in.
+SafetyReason safetyReasonFor({double? temp, double? battery, double? ram, bool? pluggedIn,
     required double maxTemp, required double minBattery, required double maxRam}) {
   if ((temp ?? 0) >= maxTemp) return SafetyReason.temperature;
-  if ((battery ?? 100) < minBattery) return SafetyReason.battery;
+  if (pluggedIn != true && (battery ?? 100) < minBattery) return SafetyReason.battery;
   if (ram != null && ram > 0 && ram >= maxRam) return SafetyReason.ram;
   return SafetyReason.none;
 }
@@ -270,7 +270,7 @@ class SystemMonitorNotifier extends Notifier<SystemMonitorState> {
     } catch (_) {}
     final ram = state.ramMetrics?.usagePercent;
 
-    final reason = safetyReasonFor(temp: temp, battery: battery, ram: ram,
+    final reason = safetyReasonFor(temp: temp, battery: battery, ram: ram, pluggedIn: isPluggedIn,
         maxTemp: maxTemp, minBattery: minBatt, maxRam: maxRam);
     state = state.copyWith(safetyState: SafetyState(
       isBlocked: reason != SafetyReason.none,

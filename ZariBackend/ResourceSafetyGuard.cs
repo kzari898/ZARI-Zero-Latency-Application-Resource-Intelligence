@@ -1,6 +1,6 @@
 // ============================================================
 //  ResourceSafetyGuard.cs  –  Module 6
-//  Blocks preloading when the PC is low on battery (< 20%), hot
+//  Blocks preloading when the PC is low on battery (< 20%, unplugged), hot
 //  (CPU >= 75 °C), or under high CPU/RAM load. RAM is the real
 //  system-wide figure (GlobalMemoryStatusEx); at or over the RAM
 //  limit (80% by default) predictions stop too (Program.cs).
@@ -78,6 +78,10 @@ namespace ZariBackend
         public static string? RamRule(double usedPercent, double limitPercent) =>
             usedPercent > 0 && usedPercent >= limitPercent ? $"RAM {usedPercent:F0}% ≥ {limitPercent:F0}%" : null;
 
+        /// <summary>Pure rule (unit-tested): low battery blocks only when not plugged in.</summary>
+        public static string? BatteryRule(double? percent, bool onAc, double minPercent) =>
+            !onAc && percent is double b && b < minPercent ? $"battery {b:F0}% < {minPercent:F0}% on battery" : null;
+
         /// <summary>Latest CPU temperature reported by the collector (null = no sensor).</summary>
         public double? CpuTemperatureC => _cpuTempC;
 
@@ -151,12 +155,12 @@ namespace ZariBackend
                 GetSystemResources();
             }
 
-            var (battery, _) = GetBattery();
+            var (battery, onAc) = GetBattery();
             LastBlockReason =
-                battery is double b && b < MinBatteryPercent ? $"battery {b:F0}% < {MinBatteryPercent:F0}%"
-              : _cpuTempC is double t && t >= MaxCpuTemperatureC ? $"CPU {t:F0} °C ≥ {MaxCpuTemperatureC:F0} °C"
+                BatteryRule(battery, onAc, MinBatteryPercent)
+              ?? (_cpuTempC is double t && t >= MaxCpuTemperatureC ? $"CPU {t:F0} °C ≥ {MaxCpuTemperatureC:F0} °C"
               : _lastSnapshot!.CpuUsagePercent >= MaxCpuPercent ? $"CPU load {_lastSnapshot.CpuUsagePercent:F0}%"
-              : RamRule(_lastSnapshot!.MemoryUsagePercent, MaxRamPercent);
+              : RamRule(_lastSnapshot!.MemoryUsagePercent, MaxRamPercent));
             return LastBlockReason == null;
         }
 

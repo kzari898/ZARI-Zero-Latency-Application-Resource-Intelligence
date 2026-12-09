@@ -124,6 +124,7 @@ class TFLiteInferenceService {
   final FeatureEngineeringEngine _featureEngine = FeatureEngineeringEngine();
 
   bool get isLoaded => _interpreter != null;
+  List<String> get appLabels => _appLabels;
 
   static Future<Directory> _dataDirectory() async {
     Directory dir;
@@ -181,6 +182,12 @@ class TFLiteInferenceService {
           _appLabels = parseLabels(await labelsFile.readAsString());
         }
         debugPrint('[TFLite] Custom model loaded. Labels: $_appLabels');
+      } else if (Platform.isWindows) {
+        // No model trained on this user's data yet: predict nothing (the bundled
+        // model holds someone else's habits). Not cached as a failure, so the
+        // model loads on the next call once training has written it.
+        debugPrint('[TFLite] No personal model in ${modelFile.parent.path} yet.');
+        return;
       } else {
         debugPrint('[TFLite] Custom model not found. Loading bundled asset model.');
         _interpreter = await Interpreter.fromAsset(

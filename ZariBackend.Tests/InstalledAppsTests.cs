@@ -108,6 +108,15 @@ public class HeavyAppPrelauncherTests
     private static readonly PreloadPick Studio = new("android studio", 0.9, PickSource.Model);
     private const long Ram = 10L * 1024 * 1024 * 1024;
 
+    [Theory]
+    [InlineData(HeavyAppPrelauncher.WindowGuard.EVENT_SYSTEM_MINIMIZEEND, 200u, false)]  // IDE restoring itself while the user types
+    [InlineData(HeavyAppPrelauncher.WindowGuard.EVENT_OBJECT_SHOW, 200u, false)]         // a new window of its own
+    [InlineData(HeavyAppPrelauncher.WindowGuard.EVENT_SYSTEM_FOREGROUND, 200u, true)]    // taskbar click / Alt-Tab
+    [InlineData(HeavyAppPrelauncher.WindowGuard.EVENT_SYSTEM_FOREGROUND, 4000u, true)]   // Start menu / toast relaunch handed over
+    [InlineData(HeavyAppPrelauncher.WindowGuard.EVENT_SYSTEM_FOREGROUND, 600_000u, false)] // user idle: focus-steal after lock timeout
+    public void Only_a_foreground_switch_after_user_input_hands_the_app_to_the_user(uint evt, uint msSinceInput, bool takeover) =>
+        Assert.Equal(takeover, HeavyAppPrelauncher.WindowGuard.IsUserTakeover(evt, msSinceInput));
+
     [Fact]
     public void Prelaunches_only_when_every_rule_passes()
     {

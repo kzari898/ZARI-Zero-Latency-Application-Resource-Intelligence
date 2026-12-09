@@ -1,6 +1,6 @@
 # Removes the background engine task/watchdog, shortcuts and program files.
 # User data in Documents\ZARI_Data is kept.
-$dest = Join-Path $env:LOCALAPPDATA 'Programs\ZARI'
+$dest = $PSScriptRoot   # this script sits in the install folder, wherever the user put it
 
 # Watchdog first, or it restarts the engine; uninstall_background_collector.ps1 leaves it behind.
 Get-CimInstance Win32_Process -Filter "Name = 'wscript.exe'" | Where-Object { $_.CommandLine -like '*ZARI_Watchdog*' } |

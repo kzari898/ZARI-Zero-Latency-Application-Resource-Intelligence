@@ -328,6 +328,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget build(BuildContext context) {
     final theme      = Theme.of(context);
     final isGreenOn  = ref.watch(greenModeProvider);
+    final greenSecs  = ref.watch(greenIntervalProvider);
     final themeMode  = ref.watch(themeModeProvider).value ?? ThemeMode.light;
     final isDark     = themeMode == ThemeMode.dark;
 
@@ -596,20 +597,61 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               const Divider(height: 20),
 
-              // Minimum Confidence Slider
+              // Prediction mode: one of two (Smart = warm from the minimum chance, Strict = SDS LI-2)
+              _ControlRow(
+                icon: Icons.alt_route_rounded,
+                label: 'Prediction Mode',
+                subtitle: prefs.predictionMode == 'strict'
+                    ? 'Strict: only apps at or above the confidence bar are warmed and announced. Saves RAM, fewer apps ready.'
+                    : 'Smart: warms your top apps from the minimum chance up; apps above the confidence bar are announced at once.',
+                color: GlassConstants.neonViolet,
+                trailing: SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'smart', label: Text('Smart')),
+                    ButtonSegment(value: 'strict', label: Text('Strict')),
+                  ],
+                  selected: {prefs.predictionMode},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (s) =>
+                      ref.read(appPrefsProvider.notifier).updateSetting(predictionMode: s.first),
+                ),
+              ),
+              const Divider(height: 20),
+
+              // Confidence bar (used by both modes)
               _SliderRow(
                 icon: Icons.tune_rounded,
-                label: 'Notification Confidence',
-                subtitle: 'Apps at least this likely skip the 30-minute wait between notifications',
+                label: 'Confidence Bar',
+                subtitle: prefs.predictionMode == 'strict'
+                    ? 'Apps below this are ignored. Model score, not a true chance: it reads higher than reality'
+                    : 'Apps at least this likely skip the 30-minute wait between notifications',
                 value: prefs.minConfidence,
                 min: 0.50,
                 max: 0.95,
                 divisions: 9,
-                valueLabel: '${(prefs.minConfidence * 100).toInt()}%',
+                valueLabel: '${(prefs.minConfidence * 100).round()}%',
                 color: GlassConstants.neonCyan,
                 onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(minConfidence: v),
               ),
               const Divider(height: 20),
+
+              if (prefs.predictionMode != 'strict') ...[
+                // Minimum chance (Smart mode floor)
+                _SliderRow(
+                  icon: Icons.filter_alt_rounded,
+                  label: 'Minimum Chance',
+                  subtitle: 'Apps less likely than this are ignored. 10% is the tested default; '
+                      'higher saves RAM but misses apps you do open',
+                  value: prefs.minChance,
+                  min: 0.05,
+                  max: 0.50,
+                  divisions: 9,
+                  valueLabel: '${(prefs.minChance * 100).round()}%',
+                  color: GlassConstants.neonCyan,
+                  onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(minChance: v),
+                ),
+                const Divider(height: 20),
+              ],
 
               // Application Pre-loading Toggle
               _SettingRow(
@@ -626,8 +668,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               _SettingRow(
                 icon: Icons.bolt_rounded,
                 label: 'Pre-launch Heavy Apps',
-                subtitle: 'Start Android Studio and other Java IDEs in the background (minimised) when 85%+ likely, '
-                    'so they open in under a second. Uses RAM; quietly closed if you do not open it within 10 min.',
+                subtitle: 'Start Android Studio and other Java IDEs in the background (minimised) at the confidence bar '
+                    '(85%+ at least), so they open in under a second. Uses RAM; quietly closed if you do not open it within 10 min.',
                 accentColor: GlassConstants.neonGreen,
                 value: prefs.prelaunchHeavyApps,
                 onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(prelaunchHeavyApps: v),
@@ -733,11 +775,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 icon: isGreenOn ? Icons.eco_rounded : Icons.eco_outlined,
                 label: 'Green Mode Master Status',
                 subtitle: isGreenOn
-                    ? 'Energy saving ACTIVE (15s context sampling)'
+                    ? 'Energy saving ACTIVE (${GreenIntervalNotifier.label(greenSecs)} context sampling)'
                     : 'Standard performance mode (3s context sampling)',
                 accentColor: GlassConstants.neonGreen,
                 value: isGreenOn,
                 onChanged: (_) => ref.read(greenModeProvider.notifier).toggle(),
+              ),
+              const Divider(height: 20),
+              _ControlRow(
+                icon: Icons.timer_outlined,
+                label: 'Green Mode Check Interval',
+                subtitle: 'How often the engine checks your context while Green Mode is on',
+                color: GlassConstants.neonGreen,
+                trailing: DropdownButton<int>(
+                  value: greenSecs,
+                  underline: const SizedBox.shrink(),
+                  dropdownColor: const Color(0xFF151515),
+                  style: const TextStyle(fontSize: 12, color: GlassConstants.neonGreen, fontWeight: FontWeight.w700),
+                  items: [
+                    for (final s in GreenIntervalNotifier.choices)
+                      DropdownMenuItem(value: s, child: Text(GreenIntervalNotifier.label(s))),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) ref.read(greenIntervalProvider.notifier).set(v);
+                  },
+                ),
               ),
               const Divider(height: 20),
               _SettingRow(

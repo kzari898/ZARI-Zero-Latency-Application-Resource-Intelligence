@@ -653,21 +653,22 @@ class ChatbotResponseService {
         '🎯 ${_t(l, 'Next app', 'Agla app', 'اگلی ایپ')}: **${st.predictedApp}** ($pct%)'
         '${others.isEmpty ? '' : '\n${_t(l, 'Also likely', 'Yeh bhi ho sakte hain', 'یہ بھی ممکن ہیں')}: $others'}'
         '\n\n${_t(l,
-            'Apps you have open, or closed in the last 10 minutes, are never predicted.',
-            'Jo apps khuli hain, ya pichle 10 minute mein band hui hain, woh predict nahi hotin.',
-            'جو ایپس کھلی ہیں یا پچھلے 10 منٹ میں بند ہوئیں، ان کی پیش گوئی نہیں ہوتی۔')}');
+            'Open apps are never predicted. An app you closed in the last 30 minutes comes back only at 85% or more.',
+            'Khuli apps predict nahi hotin. Jo app pichle 30 minute mein band hui, woh sirf 85% ya zyada par wapas aati hai.',
+            'کھلی ایپس کی پیش گوئی نہیں ہوتی۔ جو ایپ پچھلے 30 منٹ میں بند ہوئی، وہ صرف 85% یا زیادہ پر واپس آتی ہے۔')}');
   }
 
   // ── 12. What is preloaded ───────────────────────────────────
   Future<ChatbotResponse> _handlePreloadStatus(ChatLang l) async {
     final st = await _engine();
     final slots = (_ref.read(appPrefsProvider).value?.maxPreloadApps ?? 3).clamp(1, 5);
+    final floor = ((_ref.read(appPrefsProvider).value?.preloadFloor ?? 0.10) * 100).round();
     if (st == null || !st.isLive) {
       return ChatbotResponse(text: _t(l, 'The background engine is not running, so nothing is preloaded.',
           'Background engine nahi chal raha, is liye kuch preload nahi hai.', 'بیک گراؤنڈ انجن نہیں چل رہا، اس لیے کچھ پری لوڈ نہیں۔'));
     }
     if (st.preloads.isEmpty) {
-      final why = st.blocked ?? _t(l, 'no app is likely enough (10% or more)', 'koi app 10% se zyada likely nahi', 'کوئی ایپ 10% سے زیادہ ممکن نہیں');
+      final why = st.blocked ?? _t(l, 'no app is likely enough ($floor% or more)', 'koi app $floor% se zyada likely nahi', 'کوئی ایپ $floor% سے زیادہ ممکن نہیں');
       return ChatbotResponse(text: '${_t(l, 'Nothing is preloaded right now', 'Abhi kuch preload nahi', 'ابھی کچھ پری لوڈ نہیں')}: $why.');
     }
     final rows = st.preloads.map((p) {
@@ -683,23 +684,25 @@ class ChatbotResponseService {
     final prefs = _ref.read(appPrefsProvider).value;
     final slots = (prefs?.maxPreloadApps ?? 3).clamp(1, 5);
     final heavy = ((prefs?.minConfidence ?? 0.85) * 100).round();
+    final strict = prefs?.predictionMode == 'strict';
+    final floor = ((prefs?.preloadFloor ?? 0.10) * 100).round();
     return ChatbotResponse(text: _t(l,
-        '📐 **How ZARI picks apps to preload**\n\n'
+        '📐 **How ZARI picks apps to preload** (${strict ? 'Strict' : 'Smart'} mode)\n\n'
             '• Pinned apps first, then the model\'s top apps, up to your count ($slots).\n'
-            '• An app needs at least **10%** likelihood. Below that it was never the app you opened in our tests.\n'
-            '• Apps open now, or closed in the last 10 minutes, are skipped.\n'
+            '• An app needs at least **$floor%** likelihood (Settings → ${strict ? 'Confidence Bar' : 'Minimum Chance'}).\n'
+            '• Open apps are skipped. An app you closed is warmed again at once only at **$heavy%** or more; otherwise after 30 minutes.\n'
             '• Heavy apps (games, Android Studio) are launched in the background only at **$heavy%** or more.\n'
             '• Everything pauses on high CPU temperature, low battery, green mode or quiet hours.',
         '📐 **ZARI preload ke liye apps kaise chunta hai**\n\n'
             '• Pehle pinned apps, phir model ke top apps, aap ki ginti ($slots) tak.\n'
-            '• App kam az kam **10%** likely honi chahiye.\n'
-            '• Jo apps khuli hain ya 10 minute pehle band hui hain, woh skip.\n'
+            '• App kam az kam **$floor%** likely honi chahiye (${strict ? 'Strict' : 'Smart'} mode).\n'
+            '• Khuli apps skip. Band ki hui app foran sirf **$heavy%** ya zyada par warm hoti hai, warna 30 minute baad.\n'
             '• Heavy apps (games, Android Studio) sirf **$heavy%** ya zyada par background mein chalti hain.\n'
             '• CPU garam ho, battery kam ho, green mode ya quiet hours hon to sab ruk jata hai.',
         '📐 **زاری پری لوڈ کے لیے ایپس کیسے چنتا ہے**\n\n'
             '• پہلے پن کی ہوئی ایپس، پھر ماڈل کی سب سے ممکن ایپس، آپ کی گنتی ($slots) تک۔\n'
-            '• ایپ کم از کم **10%** ممکن ہونی چاہیے۔\n'
-            '• کھلی ایپس یا 10 منٹ پہلے بند ہونے والی ایپس چھوڑ دی جاتی ہیں۔\n'
+            '• ایپ کم از کم **$floor%** ممکن ہونی چاہیے۔\n'
+            '• کھلی ایپس چھوڑ دی جاتی ہیں۔ بند کی ہوئی ایپ فوراً صرف **$heavy%** یا زیادہ پر وارم ہوتی ہے، ورنہ 30 منٹ بعد۔\n'
             '• بھاری ایپس صرف **$heavy%** یا زیادہ پر پس منظر میں کھلتی ہیں۔\n'
             '• سی پی یو گرم ہو، بیٹری کم ہو، گرین موڈ یا خاموش اوقات ہوں تو سب رک جاتا ہے۔'));
   }

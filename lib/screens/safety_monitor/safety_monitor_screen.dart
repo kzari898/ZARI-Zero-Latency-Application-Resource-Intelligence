@@ -103,7 +103,7 @@ class _VerdictBand extends StatelessWidget {
     final ram     = safety.currentRam;
 
     final tempOk = (temp ?? 0) < safety.tempThreshold;
-    final battOk = (batt ?? 100) >= safety.batteryThreshold;
+    final battOk = (batt ?? 100) >= safety.batteryThreshold || safety.isPluggedIn == true;
     final ramOk  = ram == null || ram < safety.ramThreshold;
 
     final verdict = !blocked
@@ -121,7 +121,7 @@ class _VerdictBand extends StatelessWidget {
             SafetyReason.ram =>
               'RAM is ${ram?.toStringAsFixed(0)}% full, at or over the ${safety.ramThreshold.toStringAsFixed(0)}% limit. ZARI stops predicting and preloading until it drops, so it does not add to the load.',
             _ =>
-              'The battery is at ${batt?.toStringAsFixed(0)}%, under the ${safety.batteryThreshold.toStringAsFixed(0)}% floor. Plug in or wait for it to charge.',
+              'The battery is at ${batt?.toStringAsFixed(0)}%, under the ${safety.batteryThreshold.toStringAsFixed(0)}% floor and not charging. Plug in and ZARI resumes straight away.',
           };
 
     final ring = _VerdictRing(
@@ -164,7 +164,7 @@ class _VerdictBand extends StatelessWidget {
         const SizedBox(height: 8),
         _RuleRow(
           ok: battOk,
-          rule: 'Battery at least ${safety.batteryThreshold.toStringAsFixed(0)}%',
+          rule: 'Battery at least ${safety.batteryThreshold.toStringAsFixed(0)}% or plugged in',
           reading: batt == null ? 'no battery' : '${batt.toStringAsFixed(0)}%',
         ),
         const SizedBox(height: 8),

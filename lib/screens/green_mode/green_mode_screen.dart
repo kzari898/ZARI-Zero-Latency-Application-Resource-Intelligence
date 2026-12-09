@@ -21,10 +21,15 @@ import '../../widgets/page_layout.dart';
 
 // Same values as the engine (GreenModeManager.GetPollInterval).
 const _standardSeconds = 3;
-const _greenSeconds = 15;
 
-/// Checks the engine skips per green minute: 20 a minute become 4.
-const _skippedPerMinute = 60 ~/ _standardSeconds - 60 ~/ _greenSeconds;
+/// Green interval chosen in Settings (15 s default). Set from the screen's build,
+/// which rebuilds every card below it, so they all show the chosen value.
+int _greenSeconds = GreenIntervalNotifier.defaultSeconds;
+
+/// Checks the engine skips per green minute: 20 a minute become 4 at 15 s.
+int get _skippedPerMinute => (60 / _standardSeconds - 60 / _greenSeconds).round();
+
+String _every(int s) => GreenIntervalNotifier.label(s);
 
 TextStyle _mono(double size, Color color, [FontWeight w = FontWeight.w500]) =>
     GoogleFonts.dmMono(fontSize: size, fontWeight: w, color: color);
@@ -65,6 +70,7 @@ class _GreenModeScreenState extends ConsumerState<GreenModeScreen>
   @override
   Widget build(BuildContext context) {
     final isGreen = ref.watch(greenModeProvider);
+    _greenSeconds = ref.watch(greenIntervalProvider);
     final monitor = ref.watch(systemMonitorProvider);
     ref.listen<bool>(greenModeProvider, (prev, next) {
       if (next && prev == false && !Motion.reduced(context)) _bloomCtrl.forward(from: 0);
@@ -133,7 +139,7 @@ class _Hero extends StatelessWidget {
         const SizedBox(height: 10),
         Text(
           isGreen
-              ? 'The engine checks your context every $_greenSeconds seconds and keeps no apps warm.'
+              ? 'The engine checks your context every ${_every(_greenSeconds)} and keeps no apps warm.'
               : 'The engine checks your context every $_standardSeconds seconds and warms the apps you are likely to open next.',
           style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant, height: 1.5),
         ),
@@ -208,7 +214,7 @@ class _TapeLane extends StatelessWidget {
         width: 84,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: active ? scheme.onSurface : scheme.onSurfaceVariant)),
-          Text('every $seconds s', style: _mono(10.5, c)),
+          Text('every ${_every(seconds)}', style: _mono(10.5, c)),
         ]),
       ),
       Expanded(
@@ -224,7 +230,7 @@ class _TapeLane extends StatelessWidget {
       const SizedBox(width: 14),
       SizedBox(
         width: 44,
-        child: Text('$perMinute×', textAlign: TextAlign.right, style: _mono(16, c)),
+        child: Text(perMinute == 0 ? '<1×' : '$perMinute×', textAlign: TextAlign.right, style: _mono(16, c)),
       ),
     ]);
   }
@@ -369,7 +375,7 @@ class _CompareCard extends StatelessWidget {
 
     // (what, standard, green)
     final rows = [
-      ('Context check', 'every $_standardSeconds s', 'every $_greenSeconds s'),
+      ('Context check', 'every $_standardSeconds s', 'every ${_every(_greenSeconds)}'),
       ('Checks per hour', _fmtCount(3600 ~/ _standardSeconds), _fmtCount(3600 ~/ _greenSeconds)),
       ('App preloading', 'on', 'paused'),
       ('Predictions on screen', 'live', 'slower to update'),
@@ -441,7 +447,7 @@ class _CompareCard extends StatelessWidget {
           ),
           _NowChip(
             icon: Icons.timer_outlined,
-            text: 'Checking every ${isGreen ? _greenSeconds : _standardSeconds} s',
+            text: 'Checking every ${_every(isGreen ? _greenSeconds : _standardSeconds)}',
             color: isGreen ? GlassConstants.neonGreen : GlassConstants.neonCyan,
           ),
         ]),

@@ -171,7 +171,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         data: (s) => _NumbersCard(summary: s),
       ),
       const SizedBox(height: kSectionGap),
-      _GreenRow(isGreen: ref.watch(greenModeProvider)),
+      _GreenRow(isGreen: ref.watch(greenModeProvider), seconds: ref.watch(greenIntervalProvider)),
     ]);
 
     // Two spec sheets side by side, same height, under the two columns.
@@ -720,7 +720,8 @@ class _NumbersCard extends StatelessWidget {
 
 class _GreenRow extends StatelessWidget {
   final bool isGreen;
-  const _GreenRow({required this.isGreen});
+  final int seconds;
+  const _GreenRow({required this.isGreen, required this.seconds});
 
   @override
   Widget build(BuildContext context) {
@@ -735,7 +736,7 @@ class _GreenRow extends StatelessWidget {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(isGreen ? 'Green mode is on' : 'Green mode is off', style: theme.textTheme.titleSmall),
-            Text(isGreen ? 'Checks every 15 s to save power.' : 'Full speed: checks every 3 s.', style: theme.textTheme.bodySmall),
+            Text(isGreen ? 'Checks every ${GreenIntervalNotifier.label(seconds)} to save power.' : 'Full speed: checks every 3 s.', style: theme.textTheme.bodySmall),
           ]),
         ),
         Icon(Icons.arrow_forward_rounded, size: 18, color: theme.colorScheme.onSurfaceVariant),

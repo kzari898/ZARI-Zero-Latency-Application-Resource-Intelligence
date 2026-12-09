@@ -11,8 +11,10 @@
 //    3. Pinned apps take the first slots.
 //    4. The remaining slots are filled with the model's ranking until
 //       the user's "Max pre-loaded applications" count is reached.
-//       A candidate below NoiseFloor (10% after renormalising) is
-//       treated as "the model rules it out" and skipped.
+//       A candidate below the floor is skipped: Smart mode (default) uses the
+//       user's "Minimum chance" (10% after renormalising); Strict mode (the
+//       SDS rule LI-2) uses the confidence bar (85%), so only very likely
+//       apps are warmed and announced.
 //    5. When the verifier (the neural network) disagrees with the
 //       forest and there are 2+ slots, the verifier's pick takes the
 //       last model slot, so the second opinion is covered too.
@@ -32,17 +34,22 @@ namespace ZariBackend
         string? TopPrediction,          // best model candidate (not pinned) – scored for hit rate
         double TopProbability,
         string? VerifierTop,            // verifier's best candidate, null if no verifier
-        bool Agreed)                    // forest and verifier picked the same top app
+        bool Agreed,                    // forest and verifier picked the same top app
+        IReadOnlyList<(string App, double P)>? Top = null)   // top 3 shown on the inference screen: closed, installed, not blacklisted
     {
         public static readonly PreloadPlan Empty = new(Array.Empty<PreloadPick>(), null, 0, null, false);
+        public const int TopCount = 3;
     }
 
     public static class PreloadPlanner
     {
-        // 10%: in a replay on 249 unseen snapshots (2026-11-29) picks scored 5-10%
-        // were never the app opened (0 of 70); raising 5% -> 10% kept the hit rate
-        // and preloaded ~15% fewer apps.
+        // 10% (default "Minimum chance"): in a replay on 249 unseen snapshots (2026-11-29)
+        // picks scored 5-10% were never the app opened (0 of 70); raising 5% -> 10% kept
+        // the hit rate and preloaded ~15% fewer apps.
         public const double NoiseFloor = 0.10;
+
+        /// <summary>Lowest probability a model/verifier pick may have: the confidence bar in Strict mode, else the minimum chance.</summary>
+        public static double Floor(PreloadSettings s) => s.StrictMode ? s.NotifyConfidence : s.MinChance;
 
         /// <summary>Probabilities over apps that are not open, renormalised to sum to 1, best first.</summary>
         public static List<(string App, double P)> RankClosedApps(
@@ -65,15 +72,23 @@ namespace ZariBackend
             IReadOnlyList<string> labels, IReadOnlyList<double> primaryProbs,
             IReadOnlyList<string>? verifierLabels, IReadOnlyList<double>? verifierProbs,
             IEnumerable<string> openApps, PreloadSettings settings,
-            IEnumerable<string>? notInstalled = null)
+            IEnumerable<string>? notInstalled = null, IEnumerable<string>? recentlyClosed = null)
         {
             var open  = new HashSet<string>(openApps.Select(AppName.Normalize), StringComparer.Ordinal);
             // Blacklisted and not-installed apps are excluded the same way.
             var black = new HashSet<string>(settings.BlacklistedApps.Concat(notInstalled ?? Array.Empty<string>())
                                                     .Select(AppName.Normalize), StringComparer.Ordinal);
             int slots = Math.Clamp(settings.MaxPreloadApps, 1, PreloadSettings.MaxSlots);
+            double floor = Floor(settings);
 
             var ranked = RankClosedApps(labels, primaryProbs, open, black);
+            // Closed within RecentlyOpen.Grace (30 min): warmed again only at >= the notify bar (85%);
+            // below it the app waits out the 30 minutes (its toast waits 30 min either way, NotifyPolicy.Due).
+            int hidden = black.Count;
+            foreach (var app in (recentlyClosed ?? Array.Empty<string>()).Select(AppName.Normalize))
+                if (!open.Contains(app) && ranked.FirstOrDefault(r => r.App == app).P < settings.NotifyConfidence)
+                    black.Add(app);
+            if (black.Count != hidden) ranked = RankClosedApps(labels, primaryProbs, open, black);
             List<(string App, double P)>? vRanked = verifierLabels != null && verifierProbs != null
                 ? RankClosedApps(verifierLabels, verifierProbs, open, black) : null;
 
@@ -95,7 +110,7 @@ namespace ZariBackend
             foreach (var (app, p) in ranked)
             {
                 if (picks.Count >= slots) break;
-                if (p < NoiseFloor) break;   // ranked is sorted: nothing further qualifies
+                if (p < floor) break;   // ranked is sorted: nothing further qualifies
                 if (used.Add(app)) picks.Add(new PreloadPick(app, p, PickSource.Model));
             }
 
@@ -103,7 +118,7 @@ namespace ZariBackend
             if (!agreed && vTop != null && slots >= 2 && !used.Contains(vTop))
             {
                 double vp = vRanked![0].P;
-                if (vp >= NoiseFloor)
+                if (vp >= floor)
                 {
                     int first = picks.FindIndex(x => x.Source == PickSource.Model);
                     int last  = picks.FindLastIndex(x => x.Source == PickSource.Model);
@@ -113,19 +128,20 @@ namespace ZariBackend
                 }
             }
 
-            return new PreloadPlan(picks, top, top != null ? ranked[0].P : 0, vTop, agreed);
+            return new PreloadPlan(picks, top, top != null ? ranked[0].P : 0, vTop, agreed,
+                                   ranked.Take(PreloadPlan.TopCount).ToList());
         }
     }
 
     /// <summary>
-    /// Apps seen open in the last <see cref="Grace"/> still count as open. Right after
-    /// you close an app ZARI should not predict it straight back, and a tick that fails
-    /// to see a window (empty app list at boot or on a locked screen) should not make
-    /// open apps look closed.
+    /// Apps seen open in the last <see cref="Grace"/> (= the 30-min notify gap). Right after
+    /// you close an app ZARI does not bring it straight back unless the model is >= 85% sure
+    /// (PreloadPlanner.Plan recentlyClosed), and a tick that fails to see a window (empty app
+    /// list at boot or on a locked screen) does not make open apps look closed.
     /// </summary>
     public sealed class RecentlyOpen
     {
-        public static readonly TimeSpan Grace = TimeSpan.FromMinutes(10);
+        public static readonly TimeSpan Grace = NotifyPolicy.Gap;
         private readonly Dictionary<string, DateTime> _seen = new(StringComparer.Ordinal);
 
         /// <summary>Records the apps open now and returns them plus every app seen open within the grace period.</summary>
@@ -177,6 +193,11 @@ namespace ZariBackend
         [JsonPropertyName("app_preload_enabled")]       public bool PreloadEnabled { get; set; } = true;
         [JsonPropertyName("prediction_engine_enabled")] public bool PredictionEnabled { get; set; } = true;
         [JsonPropertyName("min_confidence")]            public double NotifyConfidence { get; set; } = 0.85;
+        /// <summary>Settings → Prediction mode: "smart" (default) or "strict" (act only at >= NotifyConfidence, SDS LI-2).</summary>
+        [JsonPropertyName("prediction_mode")]           public string PredictionMode { get; set; } = "smart";
+        /// <summary>Settings → Minimum chance (Smart mode): picks below it are ignored.</summary>
+        [JsonPropertyName("min_chance")]                public double MinChance { get; set; } = PreloadPlanner.NoiseFloor;
+        [JsonIgnore] public bool StrictMode => string.Equals(PredictionMode, "strict", StringComparison.OrdinalIgnoreCase);
         /// <summary>Start Java IDEs (Android Studio...) minimised in the background when >= 85% likely (on by default).</summary>
         [JsonPropertyName("prelaunch_heavy_apps")]      public bool PrelaunchHeavyApps { get; set; } = true;
         /// <summary>Settings → "Prediction notifications": the engine's "pre-warmed" toasts.</summary>
@@ -192,6 +213,8 @@ namespace ZariBackend
 
         // ── Green Mode (null = not published, use the engine's own setting) ──
         [JsonPropertyName("green_mode")]                public bool? GreenMode { get; set; }
+        /// <summary>Settings → Green Mode check interval: 15, 30, 45, 60, 120 or 300 s.</summary>
+        [JsonPropertyName("green_interval_s")]          public int GreenIntervalSeconds { get; set; } = 15;   // = GreenModeManager.DefaultGreenSeconds
 
         // ── Prediction schedules from the Flutter Scheduler (null = not published) ──
         [JsonPropertyName("schedules")]                 public List<ScheduleRule>? Schedules { get; set; }
@@ -212,6 +235,9 @@ namespace ZariBackend
         {
             var s = JsonSerializer.Deserialize<PreloadSettings>(json) ?? new PreloadSettings();
             s.MaxPreloadApps = Math.Clamp(s.MaxPreloadApps, 1, MaxSlots);
+            s.MinChance = Math.Clamp(s.MinChance, 0.05, 0.50);   // same range as the Settings slider
+            s.GreenIntervalSeconds = Math.Clamp(s.GreenIntervalSeconds, 15, 300);
+            s.PredictionMode ??= "smart";
             s.PinnedApps ??= new();
             s.BlacklistedApps ??= new();
             return s;

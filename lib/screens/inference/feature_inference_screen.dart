@@ -40,7 +40,6 @@ final predictionProvider =
 /// Below this (after removing open apps) the model effectively rules an app
 /// out, so it is not preloaded. Same value as PreloadPlanner.NoiseFloor (C#).
 const double preloadNoiseFloor = 0.10;
-
 /// Rescales probabilities so they sum to 1, best first.
 List<AppProbability> renormaliseProbabilities(List<AppProbability> ps) {
   final total = ps.fold<double>(0, (a, p) => a + p.probability);
@@ -56,12 +55,15 @@ class PredictionState {
   final InferencePrediction? prediction;
   final String? error;
   final String? savedId; // SQLite row id for feedback
+  /// No model trained on this user's own data yet (new user): nothing is predicted.
+  final bool noModel;
 
   const PredictionState({
     this.isRunning = false,
     this.prediction,
     this.error,
     this.savedId,
+    this.noModel = false,
   });
 }
 
@@ -80,6 +82,10 @@ class PredictionNotifier extends Notifier<PredictionState> {
     try {
       if (!_service.isLoaded) {
         await _service.loadModel();
+      }
+      if (!_service.isLoaded) {
+        state = const PredictionState(noModel: true);
+        return;
       }
       final prefs = ref.read(appPrefsProvider).value;
       final blacklist = (prefs?.blacklistedApps ?? []).toSet();
@@ -116,7 +122,7 @@ class PredictionNotifier extends Notifier<PredictionState> {
           result = InferencePrediction(
             predictedAppName: best.appName,
             confidenceScore: best.probability,
-            shouldPreload: best.probability >= preloadNoiseFloor,
+            shouldPreload: best.probability >= (prefs?.preloadFloor ?? preloadNoiseFloor),
             topK: allowed,
             predictedAt: DateTime.now(),
           );
@@ -279,7 +285,8 @@ class PredictionNotifier extends Notifier<PredictionState> {
 
     // The user's "Max pre-loaded applications" is the number preloaded:
     // pinned apps first, then the model's ranking (open apps already removed),
-    // skipping only candidates the model rules out (< preloadNoiseFloor).
+    // skipping only candidates below the floor (minimum chance, or the bar in Strict mode).
+    final floor = ref.read(appPrefsProvider).value?.preloadFloor ?? preloadNoiseFloor;
     for (final pin in validPinned) {
       if (queue.length >= maxPreload) break;
       final match = prediction.topK.cast<AppProbability?>().firstWhere(
@@ -291,7 +298,7 @@ class PredictionNotifier extends Notifier<PredictionState> {
     }
     for (final cand in prediction.topK) {
       if (queue.length >= maxPreload) break;
-      if (cand.probability < preloadNoiseFloor) break; // sorted: nothing further qualifies
+      if (cand.probability < floor) break; // sorted: nothing further qualifies
       final isPin = AppNameMatcher.anyMatch(validPinned, cand.appName);
       final recId = cand.appName == prediction.predictedAppName ? topRowId : null;
       enqueue(cand.appName, isPin, cand.probability, recId);
@@ -536,6 +543,10 @@ class _FeatureInferenceScreenState
           else if (predState.isRunning)
             const _StateCard(icon: Icons.memory_rounded, title: 'Running inference',
                 body: 'Feature engineering, then the model, then a softmax ranking.', busy: true)
+          else if (predState.noModel)
+            const _StateCard(icon: Icons.school_outlined, title: 'Still learning your habits',
+                body: 'ZARI has no model trained on your own data yet, so it predicts nothing. '
+                    'It trains on your Documents/ZARI_Data folder once enough usage is recorded, then predictions start.')
           else if (predState.error != null)
             _StateCard(icon: Icons.error_outline_rounded, title: 'Inference failed', body: predState.error!, danger: true)
           else

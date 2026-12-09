@@ -5,6 +5,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zari/services/app_prefs_service.dart';
 import 'package:zari/services/engine_status_service.dart';
+import 'package:zari/services/green_mode_service.dart';
 import 'package:zari/services/profile_backup_service.dart';
 import 'package:zari/services/ram_history_service.dart';
 
@@ -90,5 +91,23 @@ void main() {
     expect(j['trigger_boot'], true);
     expect(j['gaming_keep_screen_on'], false);
     expect(j['gaming_snooze_notifications'], true);
+  });
+
+  test('prediction mode and minimum chance reach the engine; floor follows the mode', () {
+    const smart = AppPrefs(minChance: 0.25);
+    final j = AppPrefsNotifier.backendSettingsJson(smart);
+    expect(j['prediction_mode'], 'smart');   // default
+    expect(j['min_chance'], 0.25);
+    expect(smart.preloadFloor, 0.25);
+    expect(const AppPrefs(predictionMode: 'strict', minConfidence: 0.85, minChance: 0.25).preloadFloor, 0.85);
+  });
+
+  test('Green Mode as stored by the switch is read back as on/off for the engine', () {
+    // The switch stores '1'/'0'; the settings file used to check for 'true',
+    // so the engine never saw Green Mode on.
+    expect(GreenModeNotifier.isOn(GreenModeNotifier.encode(true)), isTrue);
+    expect(GreenModeNotifier.isOn(GreenModeNotifier.encode(false)), isFalse);
+    expect(GreenModeNotifier.isOn('1'), isTrue);    // value already in existing databases
+    expect(GreenModeNotifier.isOn(null), isFalse);  // never set
   });
 }

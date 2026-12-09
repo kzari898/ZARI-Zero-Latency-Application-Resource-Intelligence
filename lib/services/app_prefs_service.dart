@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite/sqflite.dart';
 import 'app_name_matcher.dart';
+import 'green_mode_service.dart';
 import 'safety_settings_service.dart';
 import 'sqlite_service.dart';
 import 'zari_data_dir.dart';
@@ -35,6 +36,8 @@ const _kAutoCloudSync       = 'auto_cloud_sync';
 const _kPredEngineEnabled   = 'pred_engine_enabled';
 const _kPredFrequency       = 'pred_frequency';        // 'low' (15s), 'balanced' (5s), 'high' (3s)
 const _kMinConfidence       = 'min_confidence';        // 0.50 to 0.95
+const _kPredictionMode      = 'prediction_mode';       // 'smart' | 'strict'
+const _kMinChance           = 'min_chance';            // 0.05 to 0.50 (Smart mode floor)
 const _kAppPreloadEnabled   = 'app_preload_enabled';
 const _kMaxPreloadApps      = 'max_preload_apps';      // 1 to 5
 const _kPrelaunchHeavy      = 'prelaunch_heavy_apps';  // start Java IDEs early
@@ -87,7 +90,11 @@ class AppPrefs {
   // Prediction Engine
   final bool   predictionEngineEnabled;
   final String predictionFrequency; // 'low', 'balanced', 'high'
-  final double minConfidence;       // 0.50 – 0.95
+  final double minConfidence;       // 0.50 – 0.95 ("Confidence bar")
+  /// 'smart': warm from [minChance] up, notify with the 30-min gap (bar skips it).
+  /// 'strict': warm and notify only at [minConfidence] or more (SDS LI-2).
+  final String predictionMode;
+  final double minChance;           // 0.05 – 0.50, Smart mode only
   final bool   appPreloadingEnabled;
   final int    maxPreloadApps;      // 1 – 5
   final bool   prelaunchHeavyApps;  // start Android Studio etc. early (default on)
@@ -137,6 +144,8 @@ class AppPrefs {
     this.predictionEngineEnabled = true,
     this.predictionFrequency     = 'balanced',
     this.minConfidence           = 0.85,
+    this.predictionMode          = 'smart',
+    this.minChance               = 0.10,
     this.appPreloadingEnabled    = true,
     this.maxPreloadApps          = 3,
     this.prelaunchHeavyApps      = true,
@@ -164,6 +173,10 @@ class AppPrefs {
     this.modelSource             = 'personal',
   });
 
+  /// Lowest probability that is preloaded, as PreloadPlanner.Floor (C#):
+  /// the confidence bar in Strict mode, else the minimum chance.
+  double get preloadFloor => predictionMode == 'strict' ? minConfidence : minChance;
+
   String get timeSavedLabel {
     if (timeSavedSeconds <= 0) return '0.0s';
     if (timeSavedSeconds < 60) {
@@ -189,6 +202,8 @@ class AppPrefs {
     bool?         predictionEngineEnabled,
     String?       predictionFrequency,
     double?       minConfidence,
+    String?       predictionMode,
+    double?       minChance,
     bool?         appPreloadingEnabled,
     int?          maxPreloadApps,
     bool?         prelaunchHeavyApps,
@@ -226,6 +241,8 @@ class AppPrefs {
     predictionEngineEnabled: predictionEngineEnabled ?? this.predictionEngineEnabled,
     predictionFrequency:     predictionFrequency     ?? this.predictionFrequency,
     minConfidence:           minConfidence           ?? this.minConfidence,
+    predictionMode:          predictionMode          ?? this.predictionMode,
+    minChance:               minChance               ?? this.minChance,
     appPreloadingEnabled:    appPreloadingEnabled    ?? this.appPreloadingEnabled,
     maxPreloadApps:          maxPreloadApps          ?? this.maxPreloadApps,
     prelaunchHeavyApps:      prelaunchHeavyApps      ?? this.prelaunchHeavyApps,
@@ -544,7 +561,8 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
       extra['battery_threshold_pct'] = batt ?? 20.0;
       final ram = double.tryParse(await db.getSetting(SafetySettingsNotifier.keyRam) ?? '');
       extra['ram_threshold_pct'] = ram ?? SafetySettings.defaultRamPct;
-      extra['green_mode'] = (await db.getSetting('green_mode')) == 'true';
+      extra['green_mode'] = GreenModeNotifier.isOn(await db.getSetting(GreenModeNotifier.key));
+      extra['green_interval_s'] = GreenIntervalNotifier.parse(await db.getSetting(GreenIntervalNotifier.key));
       extra['schedules'] = [
         for (final r in await db.getAllSchedules())
           {
@@ -577,6 +595,8 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
         'app_preload_enabled': p.appPreloadingEnabled,
         'prediction_engine_enabled': p.predictionEngineEnabled,
         'min_confidence': p.minConfidence,
+        'prediction_mode': p.predictionMode,
+        'min_chance': p.minChance,
         'prelaunch_heavy_apps': p.prelaunchHeavyApps,
         'prediction_notifications': p.predictionNotifications,
         'trigger_boot': p.triggerBoot,
@@ -613,6 +633,8 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
     final predEngStr   = await db.getSetting(_kPredEngineEnabled);
     final predFreqStr  = await db.getSetting(_kPredFrequency);
     final minConfStr   = await db.getSetting(_kMinConfidence);
+    final modeStr      = await db.getSetting(_kPredictionMode);
+    final minChanceStr = await db.getSetting(_kMinChance);
     final appPreStr    = await db.getSetting(_kAppPreloadEnabled);
     final maxPreStr    = await db.getSetting(_kMaxPreloadApps);
     final prelaunchStr = await db.getSetting(_kPrelaunchHeavy);
@@ -751,6 +773,8 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
       predictionEngineEnabled: predEngStr != null ? predEngStr == 'true' : true,
       predictionFrequency:     predFreqStr ?? 'balanced',
       minConfidence:           minConfStr != null ? (double.tryParse(minConfStr) ?? 0.85) : 0.85,
+      predictionMode:          modeStr == 'strict' ? 'strict' : 'smart',
+      minChance:               (double.tryParse(minChanceStr ?? '') ?? 0.10).clamp(0.05, 0.50),
       appPreloadingEnabled:    appPreStr != null ? appPreStr == 'true' : true,
       maxPreloadApps:          maxPreStr != null ? (int.tryParse(maxPreStr) ?? 3) : 3,
       prelaunchHeavyApps:      prelaunchStr != 'false',   // default on (2026-11-13)
@@ -787,6 +811,8 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
     bool?   predictionEngineEnabled,
     String? predictionFrequency,
     double? minConfidence,
+    String? predictionMode,
+    double? minChance,
     bool?   appPreloadingEnabled,
     int?    maxPreloadApps,
     bool?   prelaunchHeavyApps,
@@ -834,6 +860,8 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
     if (minConfidence != null) {
       await db.setSetting(_kMinConfidence, minConfidence.toString());
     }
+    if (predictionMode != null) await db.setSetting(_kPredictionMode, predictionMode);
+    if (minChance != null) await db.setSetting(_kMinChance, minChance.toString());
     if (appPreloadingEnabled != null) {
       await db.setSetting(_kAppPreloadEnabled, appPreloadingEnabled.toString());
     }
@@ -907,6 +935,8 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
       predictionEngineEnabled: predictionEngineEnabled,
       predictionFrequency:     predictionFrequency,
       minConfidence:           minConfidence,
+      predictionMode:          predictionMode,
+      minChance:               minChance,
       appPreloadingEnabled:    appPreloadingEnabled,
       maxPreloadApps:          maxPreloadApps,
       prelaunchHeavyApps:      prelaunchHeavyApps,

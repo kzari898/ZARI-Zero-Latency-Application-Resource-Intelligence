@@ -207,16 +207,15 @@ namespace ZariBackend
             var verifier = primary.Model == ModelKind.Forest ? ScoreNetwork(raw) : null;
             var plan = PreloadPlanner.Plan(primary.Labels, primary.Probs, verifier?.Labels, verifier?.Probs,
                                            context.RunningApps, new PreloadSettings { MaxPreloadApps = 1 });
-            return ToResult(primary, plan, context.RunningApps);
+            return ToResult(primary, plan);
         }
 
         /// <summary>Builds the result for a plan made by the caller (the main loop uses this).</summary>
-        public PredictionResult? ToResult(ModelScores primary, PreloadPlan plan, IEnumerable<string> openApps)
+        public PredictionResult? ToResult(ModelScores primary, PreloadPlan plan)
         {
             if (plan.TopPrediction == null) return null;
-            var open = new HashSet<string>(openApps.Select(AppName.Normalize));
-            var top = PreloadPlanner.RankClosedApps(primary.Labels, primary.Probs, open, new HashSet<string>())
-                                    .Take(3).ToList();
+            // The plan's own ranking: same exclusions (open, not installed, blacklisted) as the picks.
+            var top = (plan.Top ?? Array.Empty<(string App, double P)>()).ToList();
             _lastPrediction = plan.TopPrediction;
             _lastConfidence = plan.TopProbability;
             Console.WriteLine($"[PredictionEngine] {primary.Model}: {string.Join(", ", top.Select(t => $"{t.App}={t.P:P0}"))}" +

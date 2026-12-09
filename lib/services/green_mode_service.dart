@@ -7,7 +7,11 @@ final greenModeProvider =
     NotifierProvider<GreenModeNotifier, bool>(GreenModeNotifier.new);
 
 class GreenModeNotifier extends Notifier<bool> {
-  static const _key          = 'green_mode';
+  /// app_settings key. The value is written by [encode] and read by [isOn]
+  /// here and in AppPrefsNotifier.publishBackendSettings, so both agree.
+  static const key           = 'green_mode';
+  static String encode(bool on) => on ? '1' : '0';
+  static bool isOn(String? raw) => raw == '1';
   static const _startKey     = 'green_mode_session_start';
   static const _totalMinKey  = 'green_mode_total_minutes';
   static const _todayDateKey = 'green_mode_today_date';
@@ -22,9 +26,8 @@ class GreenModeNotifier extends Notifier<bool> {
   }
 
   Future<void> _loadFromDb() async {
-    final raw = await DatabaseHelper.instance.getSetting(_key);
-    final isOn = raw == '1';
-    if (isOn != state) state = isOn;
+    final on = isOn(await DatabaseHelper.instance.getSetting(key));
+    if (on != state) state = on;
   }
 
   Future<void> toggle() async {
@@ -60,11 +63,11 @@ class GreenModeNotifier extends Notifier<bool> {
       }
     }
     state = next;
-    await db.setSetting(_key, next ? '1' : '0');
+    await db.setSetting(key, encode(next));
   }
 
   Duration get pollInterval =>
-      state ? const Duration(seconds: 15) : const Duration(seconds: 3);
+      state ? Duration(seconds: ref.read(greenIntervalProvider)) : const Duration(seconds: 3);
 
   Future<GreenStats> loadStats() async {
     final db       = DatabaseHelper.instance;
@@ -88,6 +91,39 @@ class GreenModeNotifier extends Notifier<bool> {
       }
     }
     return GreenStats(totalMinutes: total, todayMinutes: todayMin);
+  }
+}
+
+/// Green Mode check interval in seconds (Settings → Green Mode card).
+/// The engine reads it as green_interval_s in zari_settings.json.
+final greenIntervalProvider =
+    NotifierProvider<GreenIntervalNotifier, int>(GreenIntervalNotifier.new);
+
+class GreenIntervalNotifier extends Notifier<int> {
+  static const key = 'green_mode_interval_s';
+  static const choices = [15, 30, 45, 60, 120, 300];
+  static const defaultSeconds = 15;
+  static int parse(String? raw) {
+    final v = int.tryParse(raw ?? '');
+    return choices.contains(v) ? v! : defaultSeconds;
+  }
+
+  /// 15 -> "15 s", 120 -> "2 min".
+  static String label(int s) => s < 60 ? '$s s' : '${s ~/ 60} min';
+
+  @override
+  int build() {
+    listenSelf((_, __) => AppPrefsNotifier.republish());
+    DatabaseHelper.instance.getSetting(key).then((raw) {
+      final v = parse(raw);
+      if (v != state) state = v;
+    });
+    return defaultSeconds;
+  }
+
+  Future<void> set(int seconds) async {
+    await DatabaseHelper.instance.setSetting(key, '$seconds');  // saved first: republish reads it back
+    state = seconds;
   }
 }
 

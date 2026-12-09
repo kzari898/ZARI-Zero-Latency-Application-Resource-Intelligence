@@ -57,6 +57,24 @@
 | [logs/docs/2026-11-30-model-comparison.md](logs/docs/2026-11-30-model-comparison.md) | Model comparison (RF + NN vs others), 7-day install check, how to raise accuracy | done | 2026-11-30 | 2026-11-30 |
 | [logs/backend/2026-11-30-recency-weighting-ram-safety.md](logs/backend/2026-11-30-recency-weighting-ram-safety.md) | Recency-weighted retraining + RAM safety limit stops predictions | done | 2026-11-30 | 2026-11-30 |
 | [logs/tooling/2026-11-30-push-to-main.md](logs/tooling/2026-11-30-push-to-main.md) | Push 30 Nov work to main | done | 2026-11-30 | 2026-11-30 |
+| [logs/docs/2026-12-06-certificate-of-completion.md](logs/docs/2026-12-06-certificate-of-completion.md) | Certificate of Completion PDF (supervisor signature) | done | 2026-12-06 | 2026-12-06 |
 
 Moved-out files (local only): see [rough/README.md](rough/README.md).
 | [logs/tooling/2026-11-30-ci-retrain-test-fail.md](logs/tooling/2026-11-30-ci-retrain-test-fail.md) | CI fail - retrain pipeline test after refit-on-all change | done | 2026-11-30 | 2026-11-30 |
+| [logs/backend/2026-12-01-inference-top-list-not-installed.md](logs/backend/2026-12-01-inference-top-list-not-installed.md) | Inference list showed not-installed apps; heavy apps un-minimise; fresh release | done | 2026-12-01 | 2026-12-01 |
+| [logs/backend/2026-12-01-closed-app-85-rule-and-prediction-check.md](logs/backend/2026-12-01-closed-app-85-rule-and-prediction-check.md) | Closed app 85%/30-min rule; is the prediction right / per the doc | done | 2026-12-01 | 2026-12-01 |
+| [logs/review/2026-12-01-prediction-mode-settings-advice.md](logs/review/2026-12-01-prediction-mode-settings-advice.md) | Prediction mode setting (Smart / Strict) + Minimum chance slider | done | 2026-12-01 | 2026-12-01 |
+| [logs/docs/2026-12-02-complete-final-report.md](logs/docs/2026-12-02-complete-final-report.md) | Complete FYP final report on FA-25 template (fresh screenshots, redrawn diagrams; rev 2: figure pages, B&W, events, tests; rev 3: topic-figure-caption-description layout) | done | 2026-12-02 | 2026-12-02 |
+| [logs/review/2026-12-02-release-arch-check.md](logs/review/2026-12-02-release-arch-check.md) | Is the Windows release for ARM? (no, x64) | done | 2026-12-02 | 2026-12-02 |
+| [logs/docs/2026-12-03-project-overview-pdf.md](logs/docs/2026-12-03-project-overview-pdf.md) | Complete project overview PDF (every feature, workflows, architecture) | done | 2026-12-03 | 2026-12-03 |
+| [logs/docs/2026-12-04-evaluation-ppt.md](logs/docs/2026-12-04-evaluation-ppt.md) | FYP evaluation PowerPoint deck | done | 2026-12-04 | 2026-12-04 |
+| [logs/docs/2026-12-06-code-location-map.md](logs/docs/2026-12-06-code-location-map.md) | Where the RF, neural network, dashboard and screen code lives | done | 2026-12-06 | 2026-12-06 |
+| [logs/docs/2026-12-06-evaluator-feedback-defence.md](logs/docs/2026-12-06-evaluator-feedback-defence.md) | Defence answers to evaluator feedback; fixes to diagrams, references and citations in the final report | done | 2026-12-06 | 2026-12-06 |
+| [logs/review/2026-12-06-app-size-and-ram.md](logs/review/2026-12-06-app-size-and-ram.md) | App size on disk and RAM use | done | 2026-12-06 | 2026-12-06 |
+| [logs/tooling/2026-12-07-setup-exe.md](logs/tooling/2026-12-07-setup-exe.md) | Single installer exe in exe/ folder | done | 2026-12-07 | 2026-12-07 |
+| [logs/review/2026-12-07-lines-of-code.md](logs/review/2026-12-07-lines-of-code.md) | Lines of code count | done | 2026-12-07 | 2026-12-07 |
+| [logs/review/2026-12-08-device-data-inventory.md](logs/review/2026-12-08-device-data-inventory.md) | Inventory of all device data collected and how | done | 2026-12-08 | 2026-12-08 |
+| [logs/docs/2026-12-08-evaluation-prep-docs.md](logs/docs/2026-12-08-evaluation-prep-docs.md) | Evaluation prep: code map, tools/design, test map, database guide (+ Green Mode and zombie-flag fixes) | done | 2026-12-08 | 2026-12-08 |
+| [logs/review/2026-12-08-testing-libraries.md](logs/review/2026-12-08-testing-libraries.md) | Which libraries the tests use | done | 2026-12-08 | 2026-12-08 |
+| [logs/review/2026-12-08-model-learned-behaviour.md](logs/review/2026-12-08-model-learned-behaviour.md) | What behaviour the model has learned (redo after crash) | done | 2026-12-08 | 2026-12-08 |
+| [logs/backend/2026-12-10-installer-battery-green-learned-newuser.md](logs/backend/2026-12-10-installer-battery-green-learned-newuser.md) | Installer choices, plugged-in battery rule, Green interval, Engine learned screen, blank model for new users, zombie check | done | 2026-12-10 | 2026-12-10 |

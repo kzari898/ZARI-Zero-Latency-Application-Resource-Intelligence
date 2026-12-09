@@ -49,14 +49,14 @@ namespace ZariBackend
 
         /// <summary>
         /// Returns the polling interval based on current mode.
-        /// Green Mode ON  → 15 seconds (eco-friendly)
+        /// Green Mode ON  → GreenIntervalSeconds (15 s default, set in the app)
         /// Green Mode OFF → 3 seconds (standard)
         /// </summary>
         public async Task<TimeSpan> GetPollInterval()
         {
-            // Spec FR10.2: predictions every 3 s in Normal Mode, every 15 s in Green Mode.
+            // Spec FR10.2: predictions every 3 s in Normal Mode, every 15 s (user can pick up to 5 min) in Green Mode.
             return await IsGreenModeActive()
-                ? TimeSpan.FromSeconds(15)
+                ? TimeSpan.FromSeconds(GreenIntervalSeconds)
                 : TimeSpan.FromSeconds(3);
         }
 
@@ -65,6 +65,9 @@ namespace ZariBackend
         /// wins over the engine's own stored value, so one toggle drives both.
         /// </summary>
         public bool? ExternalState { get; set; }
+
+        public const int DefaultGreenSeconds = 15;
+        public int GreenIntervalSeconds { get; set; } = DefaultGreenSeconds;
 
         // ── Private helpers ──────────────────────────────────────
 

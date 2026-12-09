@@ -22,6 +22,7 @@ import '../../screens/zombie_detector/zombie_detector_screen.dart';
 import '../../screens/safety_monitor/safety_monitor_screen.dart';
 import '../../screens/profile/profile_screen.dart';
 import '../../screens/logs/logs_screen.dart';
+import '../../screens/logs/engine_learned_screen.dart';
 import '../../screens/settings/settings_screen.dart';
 import '../../screens/settings/account_security_screen.dart';
 import '../../screens/green_mode/green_mode_screen.dart';
@@ -61,6 +62,7 @@ abstract final class AppRoutes {
   static const String zombie         = '/zombie-detector';
   static const String safety         = '/safety-monitor';
   static const String logs           = '/logs';
+  static const String engineLearned  = '/logs/engine-learned';
   static const String greenMode      = '/green-mode';
   static const String scheduler      = '/scheduler';
   static const String profile        = '/profile';
@@ -216,6 +218,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             pageBuilder: (context, state) => _fadeScalePage(
               key: state.pageKey,
               child: const LogsScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.engineLearned,
+            pageBuilder: (context, state) => _fadeScalePage(
+              key: state.pageKey,
+              child: const EngineLearnedScreen(),
             ),
           ),
           GoRoute(

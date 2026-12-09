@@ -8,10 +8,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../widgets/app_icon.dart';
 import '../../core/constants/glass_constants.dart';
+import '../../core/router/app_router.dart';
 import '../../models/context_snapshot.dart';
 import '../../models/ram_metrics.dart';
 import '../../services/context_collector_service.dart';
@@ -103,6 +105,11 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
             onPressed: _captureNow,
             icon: const Icon(Icons.camera_alt_outlined, size: 16),
             label: const Text('Capture now'),
+          ),
+          FilledButton.tonalIcon(
+            onPressed: () => context.go(AppRoutes.engineLearned),
+            icon: const Icon(Icons.psychology_alt_outlined, size: 16),
+            label: const Text('Engine learned'),
           ),
           OutlinedButton.icon(
             onPressed: _showCsvPath,

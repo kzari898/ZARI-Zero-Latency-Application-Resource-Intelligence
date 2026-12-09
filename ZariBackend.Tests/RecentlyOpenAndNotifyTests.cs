@@ -8,24 +8,39 @@ public class RecentlyOpenAndNotifyTests
     private static readonly DateTime T0 = new(2026, 11, 29, 10, 0, 0);
 
     [Fact]
-    public void Closed_app_stays_excluded_for_ten_minutes()
+    public void Closed_app_counts_as_recent_for_thirty_minutes()
     {
         var r = new RecentlyOpen();
         r.Update(new[] { "msedge" }, T0);                                   // Edge open
         Assert.Contains("edge", r.Update(Array.Empty<string>(), T0.AddMinutes(1)));   // just closed
-        Assert.Contains("edge", r.Update(Array.Empty<string>(), T0.AddMinutes(10)));
-        Assert.DoesNotContain("edge", r.Update(Array.Empty<string>(), T0.AddMinutes(11)));
+        Assert.Contains("edge", r.Update(Array.Empty<string>(), T0.AddMinutes(30)));
+        Assert.DoesNotContain("edge", r.Update(Array.Empty<string>(), T0.AddMinutes(31)));
     }
 
-    [Fact]
-    public void Just_closed_app_is_not_predicted_next()
+    private static PreloadPlan PlanAfterClose(double edgeP, int minutesAfterClose)
     {
         var r = new RecentlyOpen();
         r.Update(new[] { "Edge" }, T0);
-        var excluded = r.Update(Array.Empty<string>(), T0.AddMinutes(2));
-        var plan = PreloadPlanner.Plan(new[] { "edge", "vs code", "spotify" }, new[] { 0.7, 0.2, 0.1 },
-                                       null, null, excluded, new PreloadSettings { MaxPreloadApps = 1 });
-        Assert.Equal("vs code", plan.TopPrediction);
+        var recent = r.Update(Array.Empty<string>(), T0.AddMinutes(minutesAfterClose));
+        return PreloadPlanner.Plan(new[] { "edge", "vs code", "spotify" }, new[] { edgeP, (1 - edgeP) * 0.7, (1 - edgeP) * 0.3 },
+                                   null, null, Array.Empty<string>(), new PreloadSettings { MaxPreloadApps = 1 },
+                                   recentlyClosed: recent);
+    }
+
+    [Fact]
+    public void Just_closed_app_under_85_percent_waits_thirty_minutes()
+    {
+        Assert.Equal("vs code", PlanAfterClose(0.70, 2).TopPrediction);
+        Assert.Equal("vs code", PlanAfterClose(0.70, 29).TopPrediction);
+        Assert.Equal("edge", PlanAfterClose(0.70, 31).TopPrediction);   // 30 min up: warmed (toast due too)
+    }
+
+    [Fact]
+    public void Just_closed_app_at_85_percent_is_warmed_straight_away()
+    {
+        var plan = PlanAfterClose(0.90, 2);
+        Assert.Equal("edge", plan.TopPrediction);
+        Assert.Equal(new[] { "edge" }, plan.Picks.Select(p => p.App));
     }
 
     private static bool Notify(double p, DateTime now, DateTime? last, Dictionary<string, DateTime>? perApp = null) =>
