@@ -1,49 +1,66 @@
-// ============================================================
-//  ContextAwarenessService.cs  –  Module 3 (Context Awareness Service)
-//  Continuously monitors active user applications and system state,
-//  listens for native system triggers (Boot, Screen Unlock, Audio Jack),
-//  stores snapshots in SQLite, and feeds the PredictionEngine.
-// ============================================================
+fnm env --use-on-cd --shell powershell | Out-String | Invoke-Expression
+
+
+
+
 
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Microsoft.Win32;
 
 namespace ZariBackend
 {
-    public class UserActivityContext
+    /// <summary>
+    /// Final Behavioral Output Data Product (Replaces raw multi-variable context vectors).
+    /// </summary>
+    public class UserBehaviorData
     {
-        public DateTime     Timestamp         { get; set; } = DateTime.Now;
-        public string       TriggerType       { get; set; } = "auto";
-        public string       ActiveApplication { get; set; } = string.Empty;
-        public string       SystemState       { get; set; } = string.Empty;
-        public string       WifiSsid          { get; set; } = string.Empty;
-        public bool         IsHeadphoneConnected { get; set; }
-        public List<string> RunningApps       { get; set; } = new();
+        public DateTime ObservedAt          { get; set; } = DateTime.Now;
+
+        // 1. Inferred High-Level Behavior (e.g., "Deep_Coding", "Media_Consumption", "Research_Reading", "Idle_Away")
+        public string   BehavioralState     { get; set; } = "General_Usage";
+
+        // 2. Sequential Workflow Pattern (e.g., "Browser -> VSCode (Focus Workflow)")
+        public string   WorkflowTransition  { get; set; } = string.Empty;
+
+        // 3. Engagement & Attention Metric (e.g., "Sustained_Focus", "Rapid_Multitasking", "Passive_Idle")
+        public string   EngagementPattern   { get; set; } = "Active";
+
+        // 4. Contextual Habit Signature (e.g., "Morning_Work_Routine", "Night_Audio_Leisure")
+        public string   HabitSignature      { get; set; } = string.Empty;
+
+        // 5. Continuous Dwell Duration in current behavior (in seconds)
+        public double   BehaviorDurationSec { get; set; }
+
+        // 6. Behavioral Confidence Score (0.0 to 1.0)
+        public double   Confidence          { get; set; }
     }
 
     public class ContextAwarenessService : IDisposable
     {
         private readonly ZariContext _db;
-        private UserActivityContext? _currentContext;
+        private UserBehaviorData? _currentBehavior;
         private bool _isDisposed;
-        private bool _lastHeadphoneState;
+
+        // Internal state trackers for behavioral inference (never exposed as raw vectors)
+        private string _previousApp = string.Empty;
+        private string _currentApp = string.Empty;
+        private DateTime _appEnteredAt = DateTime.Now;
+        private readonly Queue<DateTime> _recentSwitchTimestamps = new();
         private string? _lastAudioId;
+        private bool _lastHeadphoneState;
         private DateTime _lastStored = DateTime.MinValue;
 
-        // Trigger switches (Settings, spec FR3.1). A disabled trigger is ignored completely.
         public bool TriggerBootEnabled   { get; set; } = true;
         public bool TriggerUnlockEnabled { get; set; } = true;
         public bool TriggerAudioEnabled  { get; set; } = true;
-
-        /// <summary>Current default audio output device (null if unknown).</summary>
         public AudioDevice? CurrentAudio { get; private set; }
 
-        // ── Process deny-list (system / OS internals) ────────────
         private static readonly HashSet<string> _denyList =
             new(StringComparer.OrdinalIgnoreCase)
         {
@@ -58,11 +75,9 @@ namespace ZariBackend
             "taskhostw","ctfmon","fontdrvhost","MicrosoftEdgeUpdate",
             "MsMpEng","NisSrv","spoolsv","CompatTelRunner",
             "WUDFHost","WmiPrvSE",
-            // Command shells, terminals, internal CLIs, runtime engines
             "cmd","powershell","pwsh","WindowsTerminal","wt",
-            "conhost","wscript","cscript","bash","wsl","wslhost",
+            "wscript","cscript","bash","wsl","wslhost",
             "dart","flutter","MSBuild","dotnet","VBCSCompiler","OpenConsole",
-            // Internal background web renderers / notification root hosts
             "msedgewebview2","msedgewebview","webview2","microsoftedgewebview2",
             "WhatsApp.Root",
         };
@@ -73,28 +88,24 @@ namespace ZariBackend
             InitializeSystemTriggers();
         }
 
-        // ── System Triggers Registration (FE-1) ───────────────────
+        // ── System Triggers Registration ──────────────────────────
 
         private void InitializeSystemTriggers()
         {
             try
             {
-                // Register Windows Screen Lock/Unlock listener
                 SystemEvents.SessionSwitch += OnSessionSwitch;
-                Console.WriteLine("[ContextService] 🔌 Registered Win32 SessionSwitch listener (Screen Unlock hook).");
 
-                // Capture instantaneous Boot trigger
                 Task.Run(async () =>
                 {
-                    await Task.Delay(1000); // Wait for subsystem warmup
+                    await Task.Delay(1000);
                     if (!TriggerBootEnabled) return;
-                    await CaptureUserActivity(triggerType: "boot");
-                    Console.WriteLine("[ContextService] 🚀 Captured initial BOOT context trigger.");
+                    await CaptureUserBehavior(internalEvent: "boot");
                 });
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"[ContextService] Trigger initialization note: {ex.Message}");
+                Console.WriteLine($"[BehaviorService] Trigger init note: {ex.Message}");
             }
         }
 
@@ -104,105 +115,238 @@ namespace ZariBackend
             {
                 if (!TriggerUnlockEnabled) return;
                 if (e.Reason == SessionSwitchReason.SessionUnlock)
-                {
-                    Console.WriteLine("[ContextService] 🔓 TRIGGER DETECTED: Windows Screen Unlock!");
-                    await CaptureUserActivity(triggerType: "unlock");
-                }
+                    await CaptureUserBehavior(internalEvent: "unlock");
                 else if (e.Reason == SessionSwitchReason.SessionLock)
-                {
-                    Console.WriteLine("[ContextService] 🔒 TRIGGER DETECTED: Windows Screen Lock.");
-                    await CaptureUserActivity(triggerType: "lock");
-                }
+                    await CaptureUserBehavior(internalEvent: "lock");
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"[ContextService] SessionSwitch handler error: {ex.Message}");
+                Console.WriteLine($"[BehaviorService] SessionSwitch error: {ex.Message}");
             }
         }
 
-        // ── Public API ───────────────────────────────────────────
+        // ── Public Behavioral API ────────────────────────────────
 
         /// <summary>
-        /// Capture a fresh snapshot of user activity with a specified trigger type,
-        /// persist it to SQLite, and return it for immediate use.
+        /// Evaluates current user activity and returns a pure Behavioral Data model
+        /// (no raw vector lists).
         /// </summary>
-        public async Task<UserActivityContext> CaptureUserActivity(string triggerType = "auto")
+        public async Task<UserBehaviorData> CaptureUserBehavior(string internalEvent = "auto")
         {
-            var ctx = BuildContext(triggerType);
+            var now = DateTime.Now;
+            var activeApp = GetTopForegroundApp();
+            var runningApps = GetUserApps();
+            var networkEnv = GetNetworkEnvironment();
+            CurrentAudio = AudioEndpoint.Current();
+            bool headphonesOn = CurrentAudio?.LooksLikeHeadphones ?? false;
 
-            // Audio trigger: the default output device changed (headphones in / out).
+            // Detect audio event internally
             if (TriggerAudioEnabled && CurrentAudio is { } audio)
             {
                 if (_lastAudioId != null && audio.Id != _lastAudioId)
                 {
-                    ctx.TriggerType = audio.LooksLikeHeadphones ? "headphone_connected"
-                                    : _lastHeadphoneState ? "headphone_disconnected"
-                                    : "audio_device_changed";
-                    Console.WriteLine($"[ContextService] 🎧 Audio trigger: {ctx.TriggerType} ({audio.Name})");
+                    internalEvent = audio.LooksLikeHeadphones ? "headphone_connected"
+                                  : _lastHeadphoneState ? "headphone_disconnected"
+                                  : "audio_changed";
                 }
                 _lastAudioId = audio.Id;
-                _lastHeadphoneState = ctx.IsHeadphoneConnected;
+                _lastHeadphoneState = headphonesOn;
             }
 
-            _currentContext = ctx;
-            // The live log (FR3.3) gets every trigger, and ordinary ticks at most every 30 s
-            // (the loop now runs every 3 s; writing each tick would bloat the database).
-            if (ctx.TriggerType != "auto" || DateTime.Now - _lastStored > TimeSpan.FromSeconds(30))
+            // Track Markov app transition & dwell duration
+            if (!string.Equals(activeApp, _currentApp, StringComparison.OrdinalIgnoreCase))
             {
-                _lastStored = DateTime.Now;
-                await StoreContextData(ctx);
+                _previousApp = string.IsNullOrEmpty(_currentApp) ? "SessionStart" : _currentApp;
+                _currentApp = activeApp;
+                _appEnteredAt = now;
+                _recentSwitchTimestamps.Enqueue(now);
             }
-            return ctx;
+
+            // Keep only switches within the last 10 minutes to measure multitasking intensity
+            while (_recentSwitchTimestamps.Count > 0 && (now - _recentSwitchTimestamps.Peek()).TotalMinutes > 10)
+            {
+                _recentSwitchTimestamps.Dequeue();
+            }
+
+            double dwellSeconds = (now - _appEnteredAt).TotalSeconds;
+            bool isIdle = GetUserIdleSeconds() > 120 || internalEvent == "lock";
+
+            // Synthesize raw signals into Behavioral Output
+            var behavior = SynthesizeBehavior(
+                now: now,
+                internalEvent: internalEvent,
+                activeApp: activeApp,
+                previousApp: _previousApp,
+                coOccurringApps: runningApps,
+                dwellSeconds: dwellSeconds,
+                switchesIn10Min: _recentSwitchTimestamps.Count,
+                isIdle: isIdle,
+                headphonesOn: headphonesOn,
+                networkEnv: networkEnv
+            );
+
+            _currentBehavior = behavior;
+
+            if (internalEvent != "auto" || now - _lastStored > TimeSpan.FromSeconds(30))
+            {
+                _lastStored = now;
+                await StoreBehaviorData(behavior);
+            }
+
+            return behavior;
         }
 
-        /// <summary>Returns the most recently captured context (null if none yet).</summary>
-        public UserActivityContext? GetCurrentContext() => _currentContext;
+        /// <summary>Returns the latest inferred user behavior (null if not yet evaluated).</summary>
+        public UserBehaviorData? GetCurrentBehavior() => _currentBehavior;
 
-        /// <summary>Persist a context snapshot to the context_logs table.</summary>
-        public async Task StoreContextData(UserActivityContext ctx)
+        /// <summary>Persists the inferred behavioral state (not raw vectors) to SQLite.</summary>
+        public async Task StoreBehaviorData(UserBehaviorData behavior)
         {
             try
             {
                 using var db = new ZariContext();
                 var log = new ContextLog
                 {
-                    Timestamp       = ctx.Timestamp,
-                    TriggerType     = ctx.TriggerType,
-                    WifiSsid        = ctx.WifiSsid,
-                    ActiveApp       = ctx.ActiveApplication,
-                    SystemState     = ctx.SystemState,
-                    RunningApps     = string.Join(",", ctx.RunningApps),
+                    Timestamp   = behavior.ObservedAt,
+                    TriggerType = behavior.HabitSignature,
+                    ActiveApp   = behavior.BehavioralState,
+                    SystemState = $"{behavior.EngagementPattern} | {behavior.WorkflowTransition} | Dwell:{behavior.BehaviorDurationSec:F0}s",
+                    WifiSsid    = $"Conf:{behavior.Confidence:F2}",
+                    RunningApps = string.Empty // Intentionally omitted: storing behavior, not raw app vectors
                 };
                 db.ContextLogs.Add(log);
                 await db.SaveChangesAsync();
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"[Context] Store error: {ex.Message}");
+                Console.WriteLine($"[BehaviorService] Store error: {ex.Message}");
             }
         }
 
-        // ── Private helpers ──────────────────────────────────────
+        // ── Behavioral Synthesis Engine (Signals -> Behavior) ────
 
-        private UserActivityContext BuildContext(string triggerType)
+        private static UserBehaviorData SynthesizeBehavior(
+            DateTime now,
+            string internalEvent,
+            string activeApp,
+            string previousApp,
+            List<string> coOccurringApps,
+            double dwellSeconds,
+            int switchesIn10Min,
+            bool isIdle,
+            bool headphonesOn,
+            string networkEnv)
         {
-            var now  = DateTime.Now;
-            var apps = GetUserApps();
-            var wifi = GetWifiName();
-            var top  = GetTopForegroundApp();
-            CurrentAudio = AudioEndpoint.Current();
-            var hp   = CurrentAudio?.LooksLikeHeadphones ?? false;
+            string appLower = activeApp.ToLowerInvariant();
+            string allAppsLower = string.Join(" ", coOccurringApps).ToLowerInvariant();
 
-            return new UserActivityContext
+            // 1. Determine Behavioral State (Intent)
+            string behavioralState;
+            double confidence = 0.85;
+
+            if (isIdle)
             {
-                Timestamp            = now,
-                TriggerType          = triggerType,
-                ActiveApplication    = top,
-                SystemState          = $"Apps:{apps.Count} WiFi:{wifi} Trigger:{triggerType}",
-                WifiSsid             = wifi,
-                IsHeadphoneConnected = hp,
-                RunningApps          = apps,
+                behavioralState = "Disengaged_Idle";
+                confidence = 0.95;
+            }
+            else if (internalEvent == "boot" || internalEvent == "unlock")
+            {
+                behavioralState = "Session_Initiation";
+                confidence = 0.90;
+            }
+            else if (appLower.Contains("code") || appLower.Contains("studio") || appLower.Contains("idea") || appLower.Contains("git"))
+            {
+                behavioralState = "Software_Development";
+                confidence = 0.92;
+            }
+            else if (appLower.Contains("word") || appLower.Contains("docs") || appLower.Contains("notion") || appLower.Contains("obsidian"))
+            {
+                behavioralState = "Document_Authoring";
+                confidence = 0.88;
+            }
+            else if (appLower.Contains("zoom") || appLower.Contains("teams") || appLower.Contains("meet") || appLower.Contains("discord"))
+            {
+                behavioralState = "Collaborative_Communication";
+                confidence = 0.90;
+            }
+            else if (headphonesOn && (appLower.Contains("spotify") || appLower.Contains("vlc") || appLower.Contains("youtube") || allAppsLower.Contains("spotify")))
+            {
+                behavioralState = "Focused_Audio_Media";
+                confidence = 0.91;
+            }
+            else if (appLower.Contains("chrome") || appLower.Contains("edge") || appLower.Contains("firefox") || appLower.Contains("brave"))
+            {
+                behavioralState = dwellSeconds > 90 ? "Deep_Web_Research" : "Quick_Information_Lookup";
+                confidence = 0.80;
+            }
+            else
+            {
+                behavioralState = $"Active_Task_({activeApp})";
+                confidence = 0.75;
+            }
+
+            // 2. Determine Engagement Pattern
+            string engagementPattern;
+            if (isIdle)
+                engagementPattern = "Passive_Away";
+            else if (dwellSeconds >= 300 && switchesIn10Min <= 3)
+                engagementPattern = "Deep_Sustained_Focus";
+            else if (switchesIn10Min >= 8)
+                engagementPattern = "High_Frequency_Context_Switching";
+            else
+                engagementPattern = "Normal_Steady_Engagement";
+
+            // 3. Construct Workflow Transition
+            string workflowTransition = $"{previousApp} -> {activeApp}";
+
+            // 4. Construct Circadian + Environmental Habit Signature
+            string timePeriod = now.Hour switch
+            {
+                >= 5 and < 12  => "Morning",
+                >= 12 and < 17 => "Afternoon",
+                >= 17 and < 22 => "Evening",
+                _              => "LateNight"
             };
+            string dayType = (now.DayOfWeek == DayOfWeek.Saturday || now.DayOfWeek == DayOfWeek.Sunday) ? "Weekend" : "Weekday";
+            string audioCue = headphonesOn ? "AudioIsolated" : "OpenAudio";
+            string habitSignature = $"{dayType}_{timePeriod}_{networkEnv}_{audioCue}";
+
+            return new UserBehaviorData
+            {
+                ObservedAt          = now,
+                BehavioralState     = behavioralState,
+                WorkflowTransition  = workflowTransition,
+                EngagementPattern   = engagementPattern,
+                HabitSignature      = habitSignature,
+                BehaviorDurationSec = Math.Round(dwellSeconds, 1),
+                Confidence          = confidence
+            };
+        }
+
+        // ── Native Win32 & System Helpers (Internal Only) ────────
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LASTINPUTINFO
+        {
+            public uint cbSize;
+            public uint dwTime;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+
+        private static double GetUserIdleSeconds()
+        {
+            var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+            if (!GetLastInputInfo(ref info)) return 0;
+            uint idleTicks = unchecked((uint)Environment.TickCount - info.dwTime);
+            return idleTicks / 1000.0;
         }
 
         private static List<string> GetUserApps()
@@ -223,19 +367,11 @@ namespace ZariBackend
                 .Select(p => BackgroundDataCollector.GetFriendlyAppName(p.ProcessName, p))
                 .Where(n => !string.IsNullOrWhiteSpace(n))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(n => n)
                 .ToList();
         }
 
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern IntPtr GetForegroundWindow();
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
-
         private static string GetTopForegroundApp()
         {
-            // The window the user is actually using (hit/miss scoring depends on this).
             try
             {
                 var h = GetForegroundWindow();
@@ -246,9 +382,8 @@ namespace ZariBackend
                         return BackgroundDataCollector.GetFriendlyAppName(fg.ProcessName, fg);
                 }
             }
-            catch { /* fall back below */ }
+            catch { }
 
-            // Fallback: the process with the longest non-empty window title
             var proc = Process.GetProcesses()
                 .Where(p =>
                 {
@@ -261,29 +396,26 @@ namespace ZariBackend
             return proc != null ? BackgroundDataCollector.GetFriendlyAppName(proc.ProcessName, proc) : "Unknown";
         }
 
-        private static string GetWifiName()
+        private static string GetNetworkEnvironment()
         {
             try
             {
                 foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
                 {
-                    if (ni.OperationalStatus  == OperationalStatus.Up &&
+                    if (ni.OperationalStatus == OperationalStatus.Up &&
                         ni.NetworkInterfaceType != NetworkInterfaceType.Loopback)
-                        return ni.Name;
+                        return "Connected";
                 }
             }
-            catch { /* silent */ }
-            return "Disconnected";
+            catch { }
+            return "Offline";
         }
 
         public void Dispose()
         {
             if (!_isDisposed)
             {
-                try
-                {
-                    SystemEvents.SessionSwitch -= OnSessionSwitch;
-                }
+                try { SystemEvents.SessionSwitch -= OnSessionSwitch; }
                 catch { }
                 _isDisposed = true;
             }
