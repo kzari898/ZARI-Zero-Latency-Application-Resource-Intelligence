@@ -78,3 +78,4 @@ Moved-out files (local only): see [rough/README.md](rough/README.md).
 | [logs/review/2026-12-08-testing-libraries.md](logs/review/2026-12-08-testing-libraries.md) | Which libraries the tests use | done | 2026-12-08 | 2026-12-08 |
 | [logs/review/2026-12-08-model-learned-behaviour.md](logs/review/2026-12-08-model-learned-behaviour.md) | What behaviour the model has learned (redo after crash) | done | 2026-12-08 | 2026-12-08 |
 | [logs/backend/2026-12-10-installer-battery-green-learned-newuser.md](logs/backend/2026-12-10-installer-battery-green-learned-newuser.md) | Installer choices, plugged-in battery rule, Green interval, Engine learned screen, blank model for new users, zombie check | done | 2026-12-10 | 2026-12-10 |
+| [logs/tooling/2026-12-10-push-to-main.md](logs/tooling/2026-12-10-push-to-main.md) | Push 10 Dec work to main (remote had a breaking commit) | done | 2026-12-10 | 2026-12-10 |
