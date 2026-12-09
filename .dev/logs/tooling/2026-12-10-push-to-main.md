@@ -18,6 +18,9 @@ area: tooling
 ## Outcome
 - GitHub main = 6af4b66 with all work. It does NOT build: ZariBackend/ContextAwarenessService.cs from bcb4f96 (was already broken on GitHub before this push).
 
+### Revert (user: "ye")
+- `git revert bcb4f96` on main; dotnet build Release succeeded, dotnet test 101 passed. Pushed main and ui-motion.
+
 ## Follow-ups
-- Fix or revert bcb4f96 (`git revert bcb4f96` restores the working ContextAwarenessService.cs). Until then CI and a new release build fail.
+- If the UserBehaviorData refactor is still wanted, it must update PredictionEngine.cs, LocalDataManager.cs and Program.cs too.
 - LightGBM/XGBoost/CatBoost comparison not done (cancelled).
