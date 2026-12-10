@@ -187,6 +187,10 @@ var userPrefs = new PreloadSettingsSource();      // Flutter settings (preload c
 var health    = new ModelHealth();                // live score of forest vs neural network
 var installed = new InstalledApps();              // device scan: installed / uninstalled apps
 var lastRetrain = new RetrainClock();
+var switches  = new SwitchHistory();               // last 2 apps, for a switch-trained forest
+string learnedPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ZARI_Data", "learned.json");
+string? learnedFor = null;                         // forest the file was last written for
+DateTime learnedAt = DateTime.MinValue;
 
 // ── Module 8: Local Data Manager ────────────────────────────
 var localData = new LocalDataManager(new ZariContext());
@@ -411,6 +415,8 @@ _ = Task.Run(async () =>
         action.PinnedApps             = prefs.PinnedApps;   // protected from zombie cleanup
         action.GamingSnoozeNotifications = prefs.GamingSnoozeNotifications;
         action.GamingKeepScreenOn     = prefs.GamingKeepScreenOn;
+        action.GamingModeAuto         = prefs.GamingModeAuto;
+        engineStatus.UserRole         = prefs.UserRole;
 
         bool isGreen = false;
         try { interval = await greenMode.GetPollInterval(); isGreen = await greenMode.IsGreenModeActive(); } catch { }
@@ -429,6 +435,8 @@ _ = Task.Run(async () =>
 
         // ── Module 3: Capture context ─────────────────────────
         var ctx = await context.CaptureUserActivity();
+        // Every tick, before the guards, like ContextLogs (the training source): only apps the forest knows count.
+        switches.Observe(AppName.Normalize(ctx.ActiveApplication), now, a => engine.Forest?.Labels.Contains(a) == true);
         engineStatus.ActiveApp = ctx.ActiveApplication;
         engineStatus.OpenApps = ctx.RunningApps;
         engineStatus.Audio = context.CurrentAudio;
@@ -441,6 +449,18 @@ _ = Task.Run(async () =>
         }
         var raw = (rawCache ?? PredictionEngine.DefaultRaw(ctx)) with { Timestamp = now, ForegroundAppCount = Math.Max(1, ctx.RunningApps.Count) };
         safety.ReportCpuTemperature(raw.CpuTemperatureC);
+
+        // "Engine learned" screen: rewritten for each new model, and hourly for the current context.
+        if (engine.Forest is { } learnedForest && (learnedForest.TrainedAt != learnedFor || now - learnedAt > TimeSpan.FromHours(1)))
+        {
+            try
+            {
+                LearnedHabits.Write(learnedPath, LearnedHabits.Build(learnedForest, raw, switches.Prev1, switches.Prev2));
+                learnedFor = learnedForest.TrainedAt;
+                learnedAt  = now;
+            }
+            catch (Exception ex) { LogLine($"[{now:HH:mm:ss}] [Learned] {ex.Message}"); }
+        }
 
         try { foreach (var l in action.MaintainPrelaunches()) { Console.WriteLine(l); LogLine($"[{now:HH:mm:ss}] {l}"); } }
         catch (Exception ex) { LogLine($"[Prelaunch] {ex.Message}"); }
@@ -510,7 +530,7 @@ _ = Task.Run(async () =>
             launches.Reset();
             continue;
         }
-        var forestScores  = engine.ScoreForest(raw);
+        var forestScores  = engine.ScoreForest(raw, switches);
         var networkScores = engine.ScoreNetwork(raw);
 
         // "Open" = a visible window OR the app's process running in the tray/background.
@@ -680,7 +700,7 @@ void LaunchRetrain(string reason)
     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
     {
         FileName        = "python",
-        Arguments       = $"\"{script}\" --no-multiuser --model-dir \"{modelDir}\"",
+        Arguments       = $"\"{script}\" --no-multiuser --switch-events --model-dir \"{modelDir}\"",
         UseShellExecute = false,
         CreateNoWindow  = true,
     })?.Dispose();

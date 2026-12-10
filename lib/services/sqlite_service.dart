@@ -20,7 +20,7 @@ class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._internal();
 
   static const _dbName    = 'zari_local.db';
-  static const _dbVersion = 4; // bumped from 3 – adds context_snapshots
+  static const _dbVersion = 5; // 4: context_snapshots, 5: user_profile (user class)
 
   Database? _db;
 
@@ -130,6 +130,7 @@ class DatabaseHelper {
 
     // ── v4 tables ──
     await _createV4Tables(db);
+    await _createV5Tables(db);
 
     // Indexes
     await db.execute(
@@ -202,6 +203,17 @@ class DatabaseHelper {
     );
   }
 
+  /// One row per signed-in user: their SRS user class (general | developer | gamer).
+  Future<void> _createV5Tables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS user_profile (
+        uid        TEXT PRIMARY KEY,
+        role       TEXT NOT NULL DEFAULT 'general',
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+  }
+
   Future<void> _onUpgrade(Database db, int oldV, int newV) async {
     if (oldV < 2) {
       await db.execute('''
@@ -220,6 +232,9 @@ class DatabaseHelper {
     }
     if (oldV < 4) {
       await _createV4Tables(db);
+    }
+    if (oldV < 5) {
+      await _createV5Tables(db);
     }
   }
 
@@ -448,6 +463,20 @@ class DatabaseHelper {
     final db = await database;
     final rows = await db.query('app_settings');
     return {for (final r in rows) r['key'] as String: r['value'] as String};
+  }
+
+  /// The user's class id, or null when they have not chosen one.
+  Future<String?> getUserRole(String uid) async {
+    final rows = await (await database).query('user_profile', columns: ['role'], where: 'uid = ?', whereArgs: [uid]);
+    return rows.isEmpty ? null : rows.first['role'] as String?;
+  }
+
+  Future<void> setUserRole(String uid, String role) async {
+    await (await database).insert(
+      'user_profile',
+      {'uid': uid, 'role': role, 'updated_at': DateTime.now().millisecondsSinceEpoch},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   Future<void> setSetting(String key, String value) async {

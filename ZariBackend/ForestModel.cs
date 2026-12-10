@@ -21,6 +21,8 @@ namespace ZariBackend
 
         public IReadOnlyList<string> Labels { get; }
         public int FeatureCount { get; }
+        /// <summary>Switch-trained forest: one-hot order of the last-2-apps inputs (null = context only).</summary>
+        public IReadOnlyList<string>? PrevAppLabels { get; }
         public string TrainedAt { get; }
         public JsonElement? Metrics { get; }
         public int TreeCount => _trees.Length;
@@ -31,6 +33,7 @@ namespace ZariBackend
         {
             Labels       = file.Labels;
             FeatureCount = file.NFeatures;
+            PrevAppLabels = file.PrevAppLabels;
             TrainedAt    = file.TrainedAt ?? "";
             Metrics      = file.Metrics;
             _trees       = file.Trees.Select(t => new Tree(t, file.Labels.Count, file.NFeatures)).ToArray();
@@ -47,6 +50,9 @@ namespace ZariBackend
                 throw new InvalidDataException($"Unsupported forest format '{file.Format}', expected '{Format}'.");
             if (file.Labels.Count == 0 || file.Trees.Count == 0 || file.NFeatures <= 0)
                 throw new InvalidDataException("Forest has no labels, trees or features.");
+            int expected = FeatureVector.Length + 2 * (file.PrevAppLabels?.Count ?? 0);
+            if (file.NFeatures != expected)
+                throw new InvalidDataException($"Forest expects {file.NFeatures} inputs; this engine builds {expected}.");
 
             var model = new ForestModel(file);
             model.VerifyParity(file.Parity);
@@ -139,6 +145,7 @@ namespace ZariBackend
             [JsonPropertyName("format")]     public string Format { get; set; } = "";
             [JsonPropertyName("n_features")] public int NFeatures { get; set; }
             [JsonPropertyName("labels")]     public List<string> Labels { get; set; } = new();
+            [JsonPropertyName("prev_app_labels")] public List<string>? PrevAppLabels { get; set; }
             [JsonPropertyName("trees")]      public List<TreeFile> Trees { get; set; } = new();
             [JsonPropertyName("metrics")]    public JsonElement? Metrics { get; set; }
             [JsonPropertyName("trained_at")] public string? TrainedAt { get; set; }

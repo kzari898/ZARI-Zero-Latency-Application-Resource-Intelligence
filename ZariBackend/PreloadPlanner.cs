@@ -189,7 +189,7 @@ namespace ZariBackend
     {
         public const int MaxSlots = 5;
 
-        [JsonPropertyName("max_preload_apps")]          public int MaxPreloadApps { get; set; } = 3;
+        [JsonPropertyName("max_preload_apps")]          public int MaxPreloadApps { get; set; } = 5;
         [JsonPropertyName("app_preload_enabled")]       public bool PreloadEnabled { get; set; } = true;
         [JsonPropertyName("prediction_engine_enabled")] public bool PredictionEnabled { get; set; } = true;
         [JsonPropertyName("min_confidence")]            public double NotifyConfidence { get; set; } = 0.85;
@@ -227,6 +227,12 @@ namespace ZariBackend
         // ── Gaming mode (FR7.2) ──
         [JsonPropertyName("gaming_snooze_notifications")] public bool GamingSnoozeNotifications { get; set; } = true;
         [JsonPropertyName("gaming_keep_screen_on")]       public bool GamingKeepScreenOn { get; set; } = true;
+        /// <summary>Turn the game booster on by itself when a game starts (true when not published: the behaviour before user classes).</summary>
+        [JsonPropertyName("gaming_mode_auto")]            public bool GamingModeAuto { get; set; } = true;
+
+        // ── SRS user class (Settings → User Profile Class) ──
+        public static readonly string[] UserRoles = { "general", "developer", "gamer" };
+        [JsonPropertyName("user_role")]                 public string UserRole { get; set; } = "general";
 
         public static string DefaultPath => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ZARI_Data", "zari_settings.json");
@@ -238,6 +244,7 @@ namespace ZariBackend
             s.MinChance = Math.Clamp(s.MinChance, 0.05, 0.50);   // same range as the Settings slider
             s.GreenIntervalSeconds = Math.Clamp(s.GreenIntervalSeconds, 15, 300);
             s.PredictionMode ??= "smart";
+            s.UserRole = UserRoles.FirstOrDefault(r => string.Equals(r, s.UserRole?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? "general";
             s.PinnedApps ??= new();
             s.BlacklistedApps ??= new();
             return s;

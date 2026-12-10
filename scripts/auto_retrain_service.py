@@ -234,17 +234,23 @@ NON_APP_LABELS = {'unknown', 'edge webview', 'file explorer', ''}
 
 def _switches(logs: pd.DataFrame, keep) -> pd.DataFrame:
     """One row per switch to a different app among apps where keep(app) is true.
-    prev_app = the app the user left ('none' at a session start), dwell_min = minutes spent in it."""
-    rows, last, last_t, since = [], None, None, None
-    for t, a in zip(logs['ts'], logs['app']):
+    prev_app   = the app the user left ('none' at a session start), prev_app_2 = the one before it,
+    dwell_sec  = seconds spent in prev_app,
+    open_apps  = kept apps open in the log row just before the switch ('|'-joined; ZARI never preloads those).
+    ZariBackend/SwitchHistory.cs rebuilds the same values live; keep the two in step."""
+    rows, last, before, last_t, since, open_prev = [], None, None, None, None, frozenset()
+    opens = logs['open'] if 'open' in logs.columns else [frozenset()] * len(logs)
+    for t, a, op in zip(logs['ts'], logs['app'], opens):
         if last_t is not None and t - last_t > SWITCH_GAP:
-            last = None
+            last = before = None
         last_t = t
+        open_before, open_prev = open_prev, op
         if not keep(a) or a == last:
             continue
-        rows.append((t, a, last or 'none', (t - since).total_seconds() / 60 if last else 0.0))
-        last, since = a, t
-    return pd.DataFrame(rows, columns=['captured_at', 'label', 'prev_app', 'dwell_min'])
+        rows.append((t, a, last or 'none', before or 'none', (t - since).total_seconds() if last else 0.0,
+                     '|'.join(sorted(x for x in open_before if keep(x)))))
+        before, last, since = last, a, t
+    return pd.DataFrame(rows, columns=['captured_at', 'label', 'prev_app', 'prev_app_2', 'dwell_sec', 'open_apps'])
 
 
 def load_switch_events(db_path: Path, min_occ: int) -> pd.DataFrame:
@@ -263,7 +269,7 @@ def load_switch_events(db_path: Path, min_occ: int) -> pd.DataFrame:
         return pd.DataFrame()
     try:
         conn = sqlite3.connect(str(db_path))
-        logs = pd.read_sql("SELECT Timestamp AS ts, ActiveApp AS app FROM ContextLogs", conn)
+        logs = pd.read_sql("SELECT Timestamp AS ts, ActiveApp AS app, RunningApps AS running FROM ContextLogs", conn)
         snaps = pd.read_sql("""
             SELECT CapturedAt AS ts, WifiConnected AS wifi_connected, WifiSignalDbm AS wifi_signal_dbm,
                    BluetoothEnabled AS bluetooth_enabled, BluetoothDeviceCount AS bluetooth_device_count,
@@ -281,6 +287,8 @@ def load_switch_events(db_path: Path, min_occ: int) -> pd.DataFrame:
         d.dropna(subset=['ts'], inplace=True)
         d.sort_values('ts', kind='stable', inplace=True)
     logs['app'] = logs['app'].fillna('').map(extract_primary_app)
+    logs['open'] = logs['running'].fillna('').map(
+        lambda r: frozenset(extract_primary_app(x) for x in str(r).split(',') if x.strip()))
 
     first = _switches(logs, lambda a: a not in SYSTEM_APPS and a not in NON_APP_LABELS)
     if first.empty:
@@ -543,17 +551,19 @@ def build_features(df: pd.DataFrame, prev_labels=None) -> np.ndarray:
     Build the feature matrix:
       Indices 0-11: Match context_vector.dart exactly (used in TFLite model).
       Indices 12-13: sin/cos hour encoding (RF-only, improve time-pattern accuracy).
-    With prev_labels (RF only, switch-event training):
-      14 .. 14+len-1: one-hot of prev_app (the app being left) over prev_labels
-      last:           minutes in prev_app, 0-60 -> 0-1
+    With prev_labels (RF only, switch-event training; ZariBackend/FeatureVector.cs BuildWithHistory):
+      14 .. 14+n-1:   one-hot of prev_app   (the app being left) over prev_labels
+      14+n .. 14+2n-1: one-hot of prev_app_2 (the app before it)
+    dwell_sec and open-app flags were tested and left out: no gain on closed-app launches
+    (model_comparison/closed_app_eval.py, 2026-12-10).
     """
     X14 = _context_features(df)
     if prev_labels is None:
         return X14
-    prev = df['prev_app'] if 'prev_app' in df.columns else pd.Series(['none'] * len(df), index=df.index)
-    dwell = df['dwell_min'] if 'dwell_min' in df.columns else pd.Series([0.0] * len(df), index=df.index)
-    onehot = np.stack([(prev == l).values for l in prev_labels], axis=1).astype(np.float32)
-    return np.hstack([X14, onehot, normalise(dwell.astype(float), 0, 60).values[:, None]]).astype(np.float32)
+    none = pd.Series(['none'] * len(df), index=df.index)
+    hist = [df[c] if c in df.columns else none for c in ('prev_app', 'prev_app_2')]
+    onehot = [np.stack([(h == l).values for l in prev_labels], axis=1).astype(np.float32) for h in hist]
+    return np.hstack([X14] + onehot).astype(np.float32)
 
 
 def _context_features(df: pd.DataFrame) -> np.ndarray:
@@ -711,12 +721,12 @@ def load_incumbent(model_dir: Path):
 
 
 def preload_slots(settings_path=None) -> int:
-    """The user's "apps to preload" (Documents/ZARI_Data/zari_settings.json), 1..MAX_SLOTS, default 3."""
+    """The user's "apps to preload" (Documents/ZARI_Data/zari_settings.json), 1..MAX_SLOTS, default 5."""
     try:
         doc = json.loads(Path(settings_path or ZARI_DATA / 'zari_settings.json').read_text(encoding='utf-8'))
-        return int(min(MAX_SLOTS, max(1, int(doc.get('max_preload_apps', 3)))))
+        return int(min(MAX_SLOTS, max(1, int(doc.get('max_preload_apps', 5)))))
     except (OSError, ValueError, TypeError, AttributeError):
-        return 3
+        return 5
 
 
 MIN_COMPARE_ROWS = 50   # fewer test rows newer than the installed model: too noisy to judge
@@ -1009,7 +1019,7 @@ def forest_to_dict(clf, idx2label, metrics, parity_X=None, prev_labels=None) -> 
         'parity':     parity,
     }
     if prev_labels:
-        out['prev_app_labels'] = list(prev_labels)   # one-hot order of features 14.. (FeatureVector.cs)
+        out['prev_app_labels'] = list(prev_labels)   # order of both one-hot blocks from feature 14 (FeatureVector.cs)
     return out
 
 
@@ -1234,8 +1244,8 @@ def main():
     p.add_argument('--settings',       type=str, default=None,
                    help='zari_settings.json with max_preload_apps (default: Documents/ZARI_Data)')
     p.add_argument('--switch-events',  action='store_true',
-                   help='EXPERIMENTAL: train on real app switches + previous-app input '
-                        '(needs an engine that builds those features; not deployed)')
+                   help='train on real app switches with the last 2 apps as input (the engine passes this; '
+                        'falls back to snapshot labels while fewer than --min-rows switches are logged)')
     args = p.parse_args()
 
     global PERSONAL_DB, STATUS_JSON_PATH
@@ -1255,7 +1265,6 @@ def main():
     try:
         uninstalled = load_uninstalled_labels(args.installed_apps)
         # Preferred: real app switches. Old snapshot labels only while too few are logged.
-        # Opt-in: the deployed engine (FeatureVector.cs) only builds the 14 context features.
         events = load_switch_events(PERSONAL_DB, args.min_class_rows) if args.switch_events else pd.DataFrame()
         if len(events) >= args.min_rows:
             src += '_switches'

@@ -162,8 +162,11 @@ namespace ZariBackend
         // ── Scoring ──────────────────────────────────────────────
 
         /// <summary>Raw probabilities from the forest, or null when it is not loaded.</summary>
-        public ModelScores? ScoreForest(RawContext raw) =>
-            _forest == null ? null : new ModelScores(ModelKind.Forest, _forest.Labels, _forest.PredictProba(FeatureVector.Build(raw)));
+        public ModelScores? ScoreForest(RawContext raw, SwitchHistory? history = null) =>
+            _forest == null ? null : new ModelScores(ModelKind.Forest, _forest.Labels, _forest.PredictProba(
+                _forest.PrevAppLabels is { } prev
+                    ? FeatureVector.BuildWithHistory(raw, prev, history?.Prev1 ?? SwitchHistory.None, history?.Prev2 ?? SwitchHistory.None)
+                    : FeatureVector.Build(raw)));
 
         /// <summary>Raw probabilities from the neural network, or null when it is not loaded.</summary>
         public ModelScores? ScoreNetwork(RawContext raw) =>

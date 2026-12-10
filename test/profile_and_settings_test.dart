@@ -58,7 +58,7 @@ void main() {
       expect(prefs.predictionFrequency, equals('balanced'));
       expect(prefs.minConfidence, equals(0.85));
       expect(prefs.appPreloadingEnabled, isTrue);
-      expect(prefs.maxPreloadApps, equals(3));
+      expect(prefs.maxPreloadApps, equals(5));
       expect(prefs.greenReduceBg, isTrue);
       expect(prefs.greenBatteryThreshold, equals(20));
       expect(prefs.contextAwarenessEnabled, isTrue);

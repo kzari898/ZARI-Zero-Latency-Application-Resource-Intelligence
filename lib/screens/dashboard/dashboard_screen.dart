@@ -245,7 +245,7 @@ class _MetricsRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final modelInfo = prefs?.modelInfo;
-    final slots = prefs?.maxPreloadApps ?? 3;
+    final slots = prefs?.maxPreloadApps ?? 5;
     final hit = ref.watch(liveHitRateProvider).value;
 
     // As many columns as fit, balanced across rows; tiles in a row share a height.

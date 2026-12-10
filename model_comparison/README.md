@@ -117,6 +117,112 @@ habits until it has seen enough of them. On the newest 7 days even "most used ap
 - Competitors use sensible defaults, not heavy tuning; tuning could move them a few points,
   still inside the swing above.
 
+## Update 10 Dec 2026: LightGBM, XGBoost and CatBoost added
+
+Re-run on 6,927 snapshots, 14 apps, at the current setting of **5 preloads** (so the scores are higher than the
+30 Nov table above, which used 2; compare rows within one table only). `results/` now holds this run.
+New: LightGBM, XGBoost, CatBoost, and **Random Forest + LightGBM**, where LightGBM takes the neural network's
+place as the second opinion (same rule: it takes the last slot when its top app differs).
+
+| Model | Newest 7 days | Rolling (mean ± swing) | Weekly real use | Average rank |
+|---|---|---|---|---|
+| Logistic Regression | 88.7 % | 79.1 % ± 9.6 | **68.6 %** | **2.33** |
+| **Random Forest + neural network (ZARI)** | 87.0 % | **80.1 %** ± 10.8 | 66.9 % | 2.67 |
+| Random Forest + LightGBM | 85.3 % | **80.1 %** ± 10.7 | 66.9 % | 3.00 |
+| Random Forest alone | 85.3 % | **80.1 %** ± 10.8 | 66.9 % | 3.33 |
+| Extra Trees | 88.7 % | 79.9 % ± 11.0 | 66.1 % | 3.33 |
+| ZARI's neural network alone | 86.4 % | 76.7 % ± 11.4 | 64.8 % | 6.67 |
+| XGBoost | 80.2 % | 76.9 % ± 9.8 | 63.7 % | 8.33 |
+| CatBoost | 78.5 % | 77.7 % ± 11.3 | 61.7 % | 9.00 |
+| LightGBM | 66.7 % | 73.4 % ± 10.6 | 58.1 % | 11.67 |
+
+**LightGBM in place of the network: no.** As the second opinion it changes nothing in the rolling and weekly tests
+(the same 80.1 % and 66.9 % as the forest alone) and scores 1.7 points lower than the network on the newest week.
+Both are tree models, so LightGBM misses the same cases as the forest. On its own it is the weakest of the three
+boosters (8.8 points below the forest in real use) and would need new C# and Dart code.
+
+**Best booster: XGBoost**, then CatBoost, then LightGBM. All three stay below the Random Forest in every test.
+CatBoost brings no advantage here: all 14 inputs are numbers, not categories.
+
+**Most accurate overall: no model is clearly better than ZARI's pair.** Logistic Regression ranks first on average,
+but by small margins: +1.7 points on the newest week (177 test rows, about 3 predictions), +1.7 in weekly use and
+-1.0 in the rolling check. Every gap is far inside the ±10-point swing between periods. **Keep the Random Forest +
+neural network.**
+
+### Combinations (soft voting, same day)
+
+Each mix averages the models' probabilities, then uses the normal preload rule. Re-run a few hours later with
+slightly more data, so the single models moved by under 1 point; the full table is in `results/`.
+
+| Model | Newest 7 days | Rolling (mean ± swing) | Weekly real use | Average rank (of 19) |
+|---|---|---|---|---|
+| **Random Forest + network (ZARI, slot rule)** | 87.6 % | **80.1 %** ± 10.9 | 67.2 % | **3.67** |
+| Logistic Regression alone | 89.2 % | 79.0 % ± 9.7 | **68.7 %** | 4.00 |
+| Average: RF + network + Logistic Regression | **89.8 %** | 79.9 % ± 10.8 | 67.0 % | 4.00 |
+| Average: RF + Logistic Regression | 87.6 % | **80.1 %** ± 10.5 | 68.2 % | 4.33 |
+| Average: top 5 (RF, LR, Extra Trees, network, XGBoost) | 89.2 % | 79.9 % ± 10.8 | 66.7 % | 4.67 |
+| Average: RF + network | 89.2 % | 79.7 % ± 11.2 | 66.1 % | 6.00 |
+
+**No combination is clearly better.** With them in the race, ZARI's pair ranks first on average. The only mix that
+is never worse than the pair is **RF + Logistic Regression** (same on the newest week and rolling, +1.0 point
+weekly), and that gain is far inside the ±10-point swing. Adding more models (top 5) does not help: they mostly
+agree, so averaging them changes little. Keep the pair; RF + Logistic Regression is the one mix worth re-testing
+once there is more data (Logistic Regression is a 2 KB model and easy to add to the C# engine).
+
+## Update 10 Dec 2026: stacked ensemble with app-sequence history
+
+`stacked_sequence.py` (results in `results/stacked_sequence.md`). Every model gets the **app history**: the apps
+used before each switch in the same session. Data = **691 real app switches** (8 apps, 67 sessions, 10 Nov to
+10 Dec), not snapshots: in snapshots the previous row is nearly always the same app, which would leak the answer.
+
+| Model | Top-1 newest 7 days | Top-1 rolling | Top-3 newest 7 days | Top-3 rolling |
+|---|---|---|---|---|
+| **Random Forest + history** | **69.9 %** | 57.2 % ± 7.3 | **86.0 %** | **82.3 %** ± 4.8 |
+| CatBoost (history as app names) | 69.4 % | **58.6 %** ± 7.7 | 84.4 % | 81.9 % ± 5.6 |
+| XGBoost | 67.2 % | 54.4 % ± 6.9 | 82.3 % | 81.7 % ± 2.5 |
+| Average of the four | 67.2 % | 53.2 % ± 8.3 | 83.3 % | 79.8 % ± 4.5 |
+| LightGBM | 65.1 % | 49.9 % ± 7.6 | 80.6 % | 81.2 % ± 2.9 |
+| Most common next app after this one | 61.8 % | 49.4 % ± 11.4 | 79.0 % | 81.9 % ± 6.5 |
+| 1D-CNN + BiGRU | 64.5 % | 53.0 % ± 9.3 | 80.6 % | 75.1 % ± 5.2 |
+| Stack: four + Logistic Regression judge | 66.7 % | 46.1 % ± 10.4 | 80.1 % | 72.7 % ± 2.0 |
+| Random Forest, no history (ZARI's inputs today) | 45.2 % | 36.5 % ± 4.6 | 78.5 % | 73.9 % ± 4.2 |
+
+**The history is the win, not the model mix.** The same forest goes from 45.2 % to 69.9 % top-1 on the newest week
+(+24.7 points; +20.7 in the rolling check, twice the swing). **The stack is worse than its own parts:** the judge
+learns from only the last 20 % of each training period (23 to 100 switches), too few to learn whom to trust.
+The 1D-CNN + BiGRU is below the tree models: 691 rows is far too little for a sequence network.
+
+How much history (Random Forest, top-1 newest 7 days / rolling): last 1 app 63.4 % / 48.5 %, **last 2 apps
+71.0 % / 60.3 %**, last 3 69.9 % / 57.2 %, last 5 68.3 % / 57.7 %. Two apps is enough.
+
+Caveat: the forest here trains on the 691 switches only, not ZARI's ~6,900 snapshots, so "no history" is not the
+live model's exact score; the gap between the two forests on the same rows is what this test measures.
+
+## Update 10 Dec 2026: closed-app launches, dwell time and open apps (shipped: last 2 apps)
+
+`closed_app_eval.py` (results in `results/closed_app_eval.md`). ZARI never preloads an app that is already open,
+so this scores only **launches of an app that was not open** (214 of 668 switches), with open apps removed from
+the guesses. "Open" = the running apps in the engine's log row just before the switch.
+
+| Inputs (Random Forest) | Top-1 newest 7 days | Top-1 rolling | Top-3 newest 7 days | Top-3 rolling |
+|---|---|---|---|---|
+| ZARI before (snapshot-trained, context only) | 43.9 % | 42.9 % ± 6.6 | 63.2 % | 71.2 % ± 13.4 |
+| Switch-trained, context only | 52.6 % | 44.6 % ± 9.1 | 77.2 % | 79.3 % ± 7.7 |
+| + last app | 50.9 % | 45.7 % ± 5.8 | 75.4 % | 79.9 % ± 7.9 |
+| **+ last 2 apps (shipped)** | 50.9 % | **51.6 %** ± 7.7 | **78.9 %** | **79.9 %** ± 6.6 |
+| + last 2 apps + dwell_sec | 50.9 % | 50.5 % ± 7.0 | 77.2 % | 79.9 % ± 6.6 |
+| + last 2 apps + open-app flags | 52.6 % | 50.0 % ± 7.7 | 77.2 % | 77.2 % ± 6.9 |
+| + last 2 apps + dwell_sec + open flags | **57.9 %** | 50.5 % ± 6.5 | 77.2 % | 78.3 % ± 5.6 |
+
+- **Most of the gain is training on real switches** instead of snapshots: top-3 +14 points on the newest week, +8 rolling.
+- The large history gain seen on all switches (45 -> 70 % top-1) came mostly from moving between apps that were
+  already open. On closed-app launches the last 2 apps add about +7 points top-1 in the rolling check.
+- **dwell_sec and open-app flags: no measurable gain**, so they are not shipped (the loader still records them
+  for re-tests). Their best row (57.9 %) is 3 launches out of 57 above the shipped one and lower in the rolling check.
+
+Shipped: `auto_retrain_service.py --switch-events` (the engine passes it) trains on switches with the last 2 apps;
+`ZariBackend/SwitchHistory.cs` + `FeatureVector.BuildWithHistory` build the same inputs live.
+
 ## Re-run
 
 ```

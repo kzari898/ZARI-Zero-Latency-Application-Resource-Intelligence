@@ -21,6 +21,7 @@ import '../../services/action_engine_service.dart';
 import '../../services/app_prefs_service.dart';
 import '../../services/firebase_service.dart';
 import '../../services/green_mode_service.dart';
+import '../../models/user_class.dart';
 import '../../services/profile_service.dart';
 import '../../services/sqlite_service.dart';
 import '../../widgets/avatar_picker_dialog.dart';
@@ -207,6 +208,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 onPhoto: () => _pickPhoto(p.photoPath),
                 chips: [
                   if (p.age != null) (Icons.cake_outlined, '${p.age} years'),
+                  ((p.userClass ?? UserClass.general).icon, (p.userClass ?? UserClass.general).badge),
                   (Icons.event_outlined, 'Joined $joinStr'),
                   (user != null ? Icons.cloud_done_outlined : Icons.cloud_off_outlined, user != null ? 'Synced account' : 'Local mode'),
                   (Icons.work_outline_rounded, '${p.workStartTime}–${p.workEndTime}'),

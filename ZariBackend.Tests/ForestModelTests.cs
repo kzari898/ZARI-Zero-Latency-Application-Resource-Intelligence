@@ -31,6 +31,22 @@ public class ForestModelTests
     }
 
     [Fact]
+    public void Learned_habits_list_the_expected_app_for_each_time_of_day()
+    {
+        var model = ForestModel.Parse(Fixture);
+        var doc = LearnedHabits.Build(model, new RawContext(), "none", "none");
+        var cells = doc["cells"]!.AsArray();
+        Assert.Equal(12, cells.Count);                                  // 2 days x 6 times
+        Assert.Equal(model.Labels.Count, doc["apps"]!.AsArray().Count);
+        foreach (var c in cells)
+        {
+            var top = c!["top"]!.AsArray();
+            Assert.Contains(top[0]!["app"]!.GetValue<string>(), model.Labels);
+            Assert.True(top[0]!["p"]!.GetValue<double>() >= top[^1]!["p"]!.GetValue<double>());
+        }
+    }
+
+    [Fact]
     public void Rejects_file_whose_parity_rows_do_not_match()
     {
         var doc = JsonNode.Parse(Fixture)!;

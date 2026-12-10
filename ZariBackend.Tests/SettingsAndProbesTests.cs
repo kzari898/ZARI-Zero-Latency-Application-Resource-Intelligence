@@ -24,6 +24,39 @@ public class SettingsAndProbesTests
         Assert.True(s.GamingSnoozeNotifications);
     }
 
+    // The presets as test/app_prefs_test.dart publishes them for each user class.
+    [Theory]
+    [InlineData("""{"user_role": "general", "prediction_mode": "smart", "min_chance": 0.10, "max_preload_apps": 3, "prelaunch_heavy_apps": false, "gaming_mode_auto": false, "ram_threshold_pct": 80}""",
+                "general", false, 0.10, 3, false, false, 80)]
+    [InlineData("""{"user_role": "developer", "prediction_mode": "smart", "min_chance": 0.10, "max_preload_apps": 5, "prelaunch_heavy_apps": true, "gaming_mode_auto": false, "ram_threshold_pct": 85}""",
+                "developer", false, 0.10, 5, true, false, 85)]
+    [InlineData("""{"user_role": "gamer", "prediction_mode": "strict", "min_confidence": 0.85, "max_preload_apps": 2, "prelaunch_heavy_apps": false, "gaming_mode_auto": true, "ram_threshold_pct": 75}""",
+                "gamer", true, 0.85, 2, false, true, 75)]
+    public void User_class_presets_reach_the_engine(string json, string role, bool strict, double floor, int slots,
+                                                    bool prelaunch, bool gamingAuto, double ramPct)
+    {
+        var s = PreloadSettings.Parse(json);
+        Assert.Equal(role, s.UserRole);
+        Assert.Equal(strict, s.StrictMode);
+        Assert.Equal(floor, strict ? s.NotifyConfidence : s.MinChance, 3);
+        Assert.Equal(slots, s.MaxPreloadApps);
+        Assert.Equal(prelaunch, s.PrelaunchHeavyApps);
+        Assert.Equal(gamingAuto, s.GamingModeAuto);
+        Assert.Equal(ramPct, s.RamThresholdPct);
+    }
+
+    [Theory]
+    [InlineData("{}", "general")]                          // older app: no role published
+    [InlineData("""{"user_role": "Gamer "}""", "gamer")]
+    [InlineData("""{"user_role": "admin"}""", "general")]
+    [InlineData("""{"user_role": null}""", "general")]
+    public void User_role_defaults_safely_to_general(string json, string role)
+    {
+        var s = PreloadSettings.Parse(json);
+        Assert.Equal(role, s.UserRole);
+        Assert.True(PreloadSettings.Parse("{}").GamingModeAuto);   // unpublished: the booster stays automatic, as before
+    }
+
     [Fact]
     public void Defaults_when_flutter_has_not_written_them()
     {

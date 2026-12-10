@@ -25,6 +25,8 @@ namespace ZariBackend
         public List<string> OpenApps { get; set; } = new();
         public AudioDevice? Audio { get; set; }
         public string? Game { get; set; }
+        /// <summary>SRS user class from zari_settings.json (general | developer | gamer); kept across ticks.</summary>
+        public string UserRole { get; set; } = "general";
         public string? Blocked { get; set; }
         public string? SafetyReason { get; set; }
         public PredictionResult? Prediction { get; set; }
@@ -50,6 +52,7 @@ namespace ZariBackend
                 ["pid"]           = Environment.ProcessId,
                 ["poll_seconds"]  = _interval.TotalSeconds,
                 ["green_mode"]    = _green,
+                ["user_role"]     = UserRole,
                 ["engine_cpu_percent"] = Math.Round(engineCpuPct, 2),
                 ["active_app"]    = ActiveApp,
                 ["open_apps"]     = OpenApps,

@@ -1,16 +1,17 @@
 // ============================================================
 //  screens/profile/profile_onboarding.dart
 //  ZARI – Profile Onboarding & Setup Wizard
-//  Steps (9 Screens):
+//  Steps (10 Screens):
 //    0. Full Name (Mandatory, no skip)
 //    1. Nickname / What to call you (Mandatory, no skip)
 //    2. Profile Picture (Upload / Camera, CAN BE SKIPPED)
 //    3. Age (Numeric, Mandatory, no skip)
-//    4. Permission 1: Location Access
-//    5. Permission 2: Background Data Collector
-//    6. Permission 3: System Notifications
-//    7. Permission 4: Reading Process Data
-//    8. Welcome Screen (Celebration & 3-second auto-redirect to Dashboard)
+//    4. Profile Type: General User / Power User / Gamer (Mandatory, presets settings)
+//    5. Permission 1: Location Access
+//    6. Permission 2: Background Data Collector
+//    7. Permission 3: System Notifications
+//    8. Permission 4: Reading Process Data
+//    9. Welcome Screen (Celebration & 3-second auto-redirect to Dashboard)
 // ============================================================
 
 import 'dart:async';
@@ -21,6 +22,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/constants/glass_constants.dart';
 import '../../core/router/app_router.dart';
+import '../../models/user_class.dart';
 import '../../services/firebase_service.dart';
 import '../../services/profile_service.dart';
 import '../../widgets/avatar_picker_dialog.dart';
@@ -44,6 +46,7 @@ class _ProfileOnboardingScreenState
   final _nicknameCtrl = TextEditingController();
   final _ageCtrl      = TextEditingController();
   String? _photoPath;
+  UserClass? _userClass;   // Step 4, required
 
   // 4 Dedicated Permissions state
   bool _permLocation       = true;
@@ -51,7 +54,7 @@ class _ProfileOnboardingScreenState
   bool _permNotifications  = true;
   bool _permReadingData    = true;
 
-  // Timer & Countdown for Welcome screen (Step 8)
+  // Timer & Countdown for Welcome screen (Step 9)
   Timer? _countdownTimer;
   int _secondsRemaining = 3;
 
@@ -69,6 +72,7 @@ class _ProfileOnboardingScreenState
         if (p.photoPath != null && p.photoPath!.isNotEmpty) {
           setState(() => _photoPath = p.photoPath);
         }
+        if (p.userClass != null) setState(() => _userClass = p.userClass);
       }
     });
   }
@@ -129,8 +133,14 @@ class _ProfileOnboardingScreenState
       }
     }
 
-    // Step 7: Final Permission (Reading Process Data) -> Save & Proceed to Welcome Screen (Step 8)
-    if (_step == 7) {
+    // Step 4: a profile type must be chosen
+    if (_step == 4 && _userClass == null) {
+      _showError('Please choose the profile type that fits you best.');
+      return;
+    }
+
+    // Step 8: Final Permission (Reading Process Data) -> Save & Proceed to Welcome Screen (Step 9)
+    if (_step == 8) {
       _saveProfileAndProceedToWelcome();
       return;
     }
@@ -153,7 +163,7 @@ class _ProfileOnboardingScreenState
   }
 
   void _back() {
-    if (_step == 0 || _step == 8) return;
+    if (_step == 0 || _step == 9) return;
     setState(() => _step--);
     _pageCtrl.previousPage(
       duration: const Duration(milliseconds: 350),
@@ -180,15 +190,17 @@ class _ProfileOnboardingScreenState
       photoPath: _photoPath,
       onboarded: true,
     );
+    await ref.read(profileServiceProvider.notifier).setUserClass(_userClass ?? UserClass.general);
 
-    // Advance to Step 8 (Welcome screen)
+    if (!mounted) return;
+    // Advance to Step 9 (Welcome screen)
     setState(() {
-      _step = 8;
+      _step = 9;
       _secondsRemaining = 3;
     });
 
     _pageCtrl.animateToPage(
-      8,
+      9,
       duration: const Duration(milliseconds: 400),
       curve: Curves.easeInOutCubic,
     );
@@ -263,10 +275,10 @@ class _ProfileOnboardingScreenState
                   ),
                   const SizedBox(height: 16),
 
-                  // Progress Dots (9 Steps: 0 to 8)
+                  // Progress Dots (10 Steps: 0 to 9)
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(9, (i) {
+                    children: List.generate(10, (i) {
                       final isActive = i == _step;
                       final isCompleted = i < _step;
                       return AnimatedContainer(
@@ -443,7 +455,23 @@ class _ProfileOnboardingScreenState
                           ),
                         ),
 
-                        // Screen 4: Permission 1 - Location Access
+                        // Screen 4: Profile Type (user class, presets the engine settings)
+                        _StepCard(
+                          icon: Icons.tune_rounded,
+                          iconColor: GlassConstants.neonCyan,
+                          title: 'Select Your Profile Type',
+                          subtitle: 'Sets how ZARI pre-loads. Change it anytime in Settings.',
+                          child: Column(children: [
+                            for (final c in UserClass.values)
+                              _UserClassCard(
+                                userClass: c,
+                                selected: _userClass == c,
+                                onTap: () => setState(() => _userClass = c),
+                              ),
+                          ]),
+                        ),
+
+                        // Screen 5: Permission 1 - Location Access
                         _SinglePermissionStep(
                           permissionNumber: 1,
                           totalPermissions: 4,
@@ -462,7 +490,7 @@ class _ProfileOnboardingScreenState
                           onChanged: (v) => setState(() => _permLocation = v),
                         ),
 
-                        // Screen 5: Permission 2 - Background Data Collector
+                        // Screen 6: Permission 2 - Background Data Collector
                         _SinglePermissionStep(
                           permissionNumber: 2,
                           totalPermissions: 4,
@@ -481,7 +509,7 @@ class _ProfileOnboardingScreenState
                           onChanged: (v) => setState(() => _permDataCollector = v),
                         ),
 
-                        // Screen 6: Permission 3 - System Notifications
+                        // Screen 7: Permission 3 - System Notifications
                         _SinglePermissionStep(
                           permissionNumber: 3,
                           totalPermissions: 4,
@@ -500,7 +528,7 @@ class _ProfileOnboardingScreenState
                           onChanged: (v) => setState(() => _permNotifications = v),
                         ),
 
-                        // Screen 7: Permission 4 - Reading Process Data
+                        // Screen 8: Permission 4 - Reading Process Data
                         _SinglePermissionStep(
                           permissionNumber: 4,
                           totalPermissions: 4,
@@ -519,7 +547,7 @@ class _ProfileOnboardingScreenState
                           onChanged: (v) => setState(() => _permReadingData = v),
                         ),
 
-                        // Screen 8: Welcome Screen & 3-Second Auto-Redirect
+                        // Screen 9: Welcome Screen & 3-Second Auto-Redirect
                         _WelcomeStep(
                           nickname: _nicknameCtrl.text.trim().isNotEmpty
                               ? _nicknameCtrl.text.trim()
@@ -532,8 +560,8 @@ class _ProfileOnboardingScreenState
                   ),
                   const SizedBox(height: 18),
 
-                  // Bottom Controls (Shown on screens 0-7; screen 8 has its own countdown)
-                  if (_step < 8)
+                  // Bottom Controls (Shown on screens 0-8; screen 9 has its own countdown)
+                  if (_step < 9)
                     Row(
                       children: [
                         if (_step > 0)
@@ -555,16 +583,16 @@ class _ProfileOnboardingScreenState
                         ElevatedButton.icon(
                           onPressed: _next,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: _step >= 4 ? GlassConstants.neonGreen : GlassConstants.neonViolet,
+                            backgroundColor: _step >= 5 ? GlassConstants.neonGreen : GlassConstants.neonViolet,
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 13),
                           ),
                           icon: Icon(
-                            _step == 7 ? Icons.check_circle_rounded : Icons.arrow_forward_rounded,
+                            _step == 8 ? Icons.check_circle_rounded : Icons.arrow_forward_rounded,
                             size: 18,
                           ),
                           label: Text(
-                            _step == 7 ? 'FINISH & CONTINUE →' : (_step >= 4 ? 'ALLOW & NEXT →' : 'NEXT →'),
+                            _step == 8 ? 'FINISH & CONTINUE →' : (_step >= 5 ? 'ALLOW & NEXT →' : 'NEXT →'),
                             style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.1),
                           ),
                         ),
@@ -636,6 +664,53 @@ class _StepCard extends StatelessWidget {
           const SizedBox(height: 20),
           child,
         ],
+      ),
+    );
+  }
+}
+
+// ── Profile type card (Step 4) ────────────────────────────────
+class _UserClassCard extends StatelessWidget {
+  final UserClass userClass;
+  final bool selected;
+  final VoidCallback onTap;
+  const _UserClassCard({required this.userClass, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    const accent = GlassConstants.neonCyan;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: Material(
+          color: selected ? accent.withValues(alpha: 0.10) : Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: GlassConstants.smallRadius,
+            side: BorderSide(color: selected ? accent : GlassConstants.borderWeak, width: selected ? 1.5 : 1),
+          ),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: GlassConstants.smallRadius,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              child: Row(children: [
+                Icon(userClass.icon, size: 22, color: selected ? accent : GlassConstants.textMuted),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(userClass.title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                    Text(userClass.description,
+                        style: const TextStyle(fontSize: 10.5, height: 1.25, color: GlassConstants.textMuted)),
+                  ]),
+                ),
+                Icon(selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                    size: 18, color: selected ? accent : GlassConstants.textMuted),
+              ]),
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -161,6 +161,10 @@ class FirebaseService {
         .set(profile.toMap(), SetOptions(merge: true));
   }
 
+  /// users/{uid}.role = the SRS user class id (general | developer | gamer).
+  Future<void> saveUserRole(String uid, String role) =>
+      _fs.collection('users').doc(uid).set({'role': role}, SetOptions(merge: true));
+
   Future<UserProfile?> fetchUserProfile(String uid) async {
     final doc = await _fs.collection('users').doc(uid).get();
     if (!doc.exists || doc.data() == null) return null;

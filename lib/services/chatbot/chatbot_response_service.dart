@@ -270,7 +270,7 @@ class ChatbotResponseService {
     final snapshotCount = await DatabaseHelper.instance.getSnapshotCount(user?.uid ?? 'guest');
     final prefs = _ref.read(appPrefsProvider).value;
     final info = prefs?.modelInfo;
-    final slots = (prefs?.maxPreloadApps ?? 3).clamp(1, 5);
+    final slots = (prefs?.maxPreloadApps ?? 5).clamp(1, 5);
     final engine = await _engine();
 
     final testAcc = info?.preloadAccuracyLabel(slots) ?? '--';
@@ -661,7 +661,7 @@ class ChatbotResponseService {
   // ── 12. What is preloaded ───────────────────────────────────
   Future<ChatbotResponse> _handlePreloadStatus(ChatLang l) async {
     final st = await _engine();
-    final slots = (_ref.read(appPrefsProvider).value?.maxPreloadApps ?? 3).clamp(1, 5);
+    final slots = (_ref.read(appPrefsProvider).value?.maxPreloadApps ?? 5).clamp(1, 5);
     final floor = ((_ref.read(appPrefsProvider).value?.preloadFloor ?? 0.10) * 100).round();
     if (st == null || !st.isLive) {
       return ChatbotResponse(text: _t(l, 'The background engine is not running, so nothing is preloaded.',
@@ -682,7 +682,7 @@ class ChatbotResponseService {
   // ── 13. The preload rule ────────────────────────────────────
   Future<ChatbotResponse> _handlePreloadRule(ChatLang l) async {
     final prefs = _ref.read(appPrefsProvider).value;
-    final slots = (prefs?.maxPreloadApps ?? 3).clamp(1, 5);
+    final slots = (prefs?.maxPreloadApps ?? 5).clamp(1, 5);
     final heavy = ((prefs?.minConfidence ?? 0.85) * 100).round();
     final strict = prefs?.predictionMode == 'strict';
     final floor = ((prefs?.preloadFloor ?? 0.10) * 100).round();

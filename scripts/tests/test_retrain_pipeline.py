@@ -187,7 +187,7 @@ class InstallCheckTest(unittest.TestCase):
     def test_preload_slots_reads_and_clamps_the_setting(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / 's.json'
-            self.assertEqual(ars.preload_slots(p), 3)                       # missing file -> default
+            self.assertEqual(ars.preload_slots(p), 5)                       # missing file -> default
             p.write_text(json.dumps({'max_preload_apps': 9}), encoding='utf-8')
             self.assertEqual(ars.preload_slots(p), ars.MAX_SLOTS)
             p.write_text(json.dumps({'max_preload_apps': 1}), encoding='utf-8')

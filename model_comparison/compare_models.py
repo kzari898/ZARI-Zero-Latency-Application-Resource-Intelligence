@@ -42,6 +42,9 @@ from sklearn.neighbors import KNeighborsClassifier  # noqa: E402
 from sklearn.neural_network import MLPClassifier  # noqa: E402
 from sklearn.svm import SVC  # noqa: E402
 from sklearn.tree import DecisionTreeClassifier  # noqa: E402
+from catboost import CatBoostClassifier  # noqa: E402
+from lightgbm import LGBMClassifier  # noqa: E402
+from xgboost import XGBClassifier  # noqa: E402
 
 zari.log.setLevel(logging.WARNING)
 warnings.filterwarnings('ignore')
@@ -49,13 +52,36 @@ warnings.filterwarnings('ignore')
 SELECTED = 'Random Forest + neural network (ZARI)'
 RF_ALONE = 'Random Forest alone'
 NN_ALONE = "ZARI's neural network alone"
+RF_LGBM = "Random Forest + LightGBM (in the network's place)"
 FLOOR = 0.10   # ZariBackend/PreloadPlanner.cs NoiseFloor: a pick under 10 % is never preloaded
 
 FEATURES = ['hour', 'day of week', 'weekend', 'wifi connected', 'wifi signal', 'bluetooth on',
             'bluetooth devices', 'battery %', 'charging', 'cpu temperature', 'ram usage %',
             'open app count', 'hour (sin)', 'hour (cos)']
 
+class IntLabels:
+    """XGBoost only takes labels 0..n-1: map app names to numbers for it and back."""
+    def __init__(self, model):
+        self.model = model
+
+    def fit(self, X, y, sample_weight=None):
+        self.classes_, yi = np.unique(y, return_inverse=True)
+        self.model.fit(X, yi, sample_weight=sample_weight)
+        return self
+
+    def predict_proba(self, X):
+        return self.model.predict_proba(X)
+
+
 OTHERS = {
+    'LightGBM':               lambda: LGBMClassifier(n_estimators=300, learning_rate=0.05, num_leaves=31,
+                                                     subsample=0.8, subsample_freq=1, colsample_bytree=0.8,
+                                                     random_state=42, n_jobs=-1, verbose=-1),
+    'XGBoost':                lambda: IntLabels(XGBClassifier(n_estimators=300, learning_rate=0.05, max_depth=6,
+                                                              subsample=0.8, colsample_bytree=0.8, tree_method='hist',
+                                                              random_state=42, n_jobs=-1)),
+    'CatBoost':               lambda: CatBoostClassifier(iterations=300, learning_rate=0.1, depth=6, random_seed=42,
+                                                         thread_count=-1, verbose=0),
     'Extra Trees':            lambda: ExtraTreesClassifier(n_estimators=200, max_depth=15, min_samples_leaf=5,
                                                            n_jobs=-1, random_state=42),
     'Gradient Boosting':      lambda: HistGradientBoostingClassifier(max_iter=200, random_state=42),
@@ -75,6 +101,8 @@ ENGINE_FIT = {
     'Neural network (MLP, trained on its own)': 'yes (same layer format)', 'Logistic Regression': 'easy to add',
     'k-Nearest Neighbours': 'must ship all training rows', 'Naive Bayes': 'easy to add',
     'SVM (RBF kernel)': 'must ship support vectors (your own snapshots)',
+    'LightGBM': 'needs new C# code (boosted trees)', 'XGBoost': 'needs new C# code (boosted trees)',
+    'CatBoost': 'needs new C# code (boosted trees)', RF_LGBM: 'needs new C# code for the LightGBM half',
 }
 
 # Why a model was not chosen (design facts only; its scores in the other tests are added from the data).
@@ -99,6 +127,15 @@ WHY_NOT = {
     'SVM (RBF kernel)': 'It must ship its support vectors, which are a slice of your own snapshots, has no C# version in '
                         'the engine, and cannot say why it picked an app.',
 }
+WHY_NOT.update({
+    'LightGBM': 'Boosted trees: the engine would need a new C# evaluator (many small trees per app, added up), and the '
+                "app's in-app TFLite model would need a Dart replacement.",
+    'XGBoost': 'Boosted trees like LightGBM, with the same new C# and Dart work, and a larger training install.',
+    'CatBoost': "Built for many text-like (categorical) inputs; ZARI's 14 inputs are all numbers, and it needs the "
+                'same new C# and Dart work as LightGBM.',
+    RF_LGBM: 'Both halves are tree models, so they tend to miss the same cases; LightGBM here trains on the real labels '
+             '(the network copies the forest), and the engine would need a C# LightGBM evaluator.',
+})
 TESTS = [('holdout', 'top_k', 'hold-out (newest 7 days)'), ('rolling', 'mean_top_k', 'rolling check'),
          ('weekly', 'top_k', 'weekly real use')]
 
@@ -215,14 +252,28 @@ def evaluate_block(Xtr, ytr, Xte, yte, classes, wtr, timing=False):
         out[SELECTED].update(fit_seconds=round(pair_fit, 2),
                              size_kb=round((len(pickle.dumps(rf)) + sum(a.nbytes for a in nn.get_weights())) / 1024))
 
+    probs = {}
     for name, factory in OTHERS.items():
         t = time.perf_counter()
         model = fit_other(factory, Xtr, ytr, wtr)
         fit_s = time.perf_counter() - t
-        p = full_proba(model, Xte, classes)
+        p = probs[name] = full_proba(model, Xte, classes)
         out[name] = {'top_k': score(lambda i, k: picks_single(p[i], classes, k), len(yte), yte)}
         if timing:
             out[name].update(fit_seconds=round(fit_s, 2), size_kb=round(len(pickle.dumps(model)) / 1024))
+    # LightGBM as the forest's second opinion, with the same rule the network uses (takes the last slot when it disagrees).
+    p_lgb = probs['LightGBM']
+    out[RF_LGBM] = {'top_k': score(lambda i, k: picks_pair(p_rf[i], p_lgb[i], classes, k), len(yte), yte)}
+    # Soft voting: average the models' probabilities, then the normal preload rule.
+    lr, et, xgb = probs['Logistic Regression'], probs['Extra Trees'], probs['XGBoost']
+    for name, parts in {
+        'Average: Random Forest + Logistic Regression': [p_rf, lr],
+        'Average: Random Forest + network': [p_rf, p_nn],
+        'Average: Random Forest + network + Logistic Regression': [p_rf, p_nn, lr],
+        'Average: top 5 (RF, LR, Extra Trees, network, XGBoost)': [p_rf, lr, et, p_nn, xgb],
+    }.items():
+        p = sum(parts) / len(parts)
+        out[name] = {'top_k': score(lambda i, k, p=p: picks_single(p[i], classes, k), len(yte), yte)}
     return out
 
 

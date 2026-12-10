@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite/sqflite.dart';
+import '../models/user_class.dart';
 import 'app_name_matcher.dart';
 import 'green_mode_service.dart';
 import 'safety_settings_service.dart';
@@ -47,6 +48,8 @@ const _kTriggerAudio = 'trigger_audio';
 const _kGamingSnooze = 'gaming_snooze_notifications';
 const _kGamingKeepScreenOn = 'gaming_keep_screen_on';
 const _kPredNotifications   = 'pred_notifications';
+const _kUserRole            = 'user_role';             // UserClass id of the last preset applied
+const _kGamingModeAuto      = 'gaming_mode_auto';      // engine turns on gaming mode when a game starts
 
 // Green Mode Granular Keys
 const _kGreenReduceBg       = 'green_reduce_bg';
@@ -105,6 +108,10 @@ class AppPrefs {
   final bool   gamingSnooze;
   final bool   gamingKeepScreenOn;
   final bool   predictionNotifications;
+  /// User class (general | developer | gamer) whose presets were last applied.
+  final String userRole;
+  /// Engine applies the game booster by itself when a game starts (default on: the behaviour before user classes).
+  final bool   gamingModeAuto;
 
   // Green Mode
   final bool   greenReduceBg;
@@ -147,7 +154,7 @@ class AppPrefs {
     this.predictionMode          = 'smart',
     this.minChance               = 0.10,
     this.appPreloadingEnabled    = true,
-    this.maxPreloadApps          = 3,
+    this.maxPreloadApps          = 5,   // default 5 (2026-12-10)
     this.prelaunchHeavyApps      = true,
     this.triggerBoot = true,
     this.triggerUnlock = true,
@@ -155,6 +162,8 @@ class AppPrefs {
     this.gamingSnooze = true,
     this.gamingKeepScreenOn = true,
     this.predictionNotifications = true,
+    this.userRole                = 'general',
+    this.gamingModeAuto          = true,
     this.greenReduceBg           = true,
     this.greenReducePreload      = true,
     this.greenAutoLowBattery     = true,
@@ -176,6 +185,17 @@ class AppPrefs {
   /// Lowest probability that is preloaded, as PreloadPlanner.Floor (C#):
   /// the confidence bar in Strict mode, else the minimum chance.
   double get preloadFloor => predictionMode == 'strict' ? minConfidence : minChance;
+
+  /// These settings with [c]'s presets applied (the RAM limit is a Safety setting: [UserClass.ramThresholdPct]).
+  AppPrefs withUserClass(UserClass c) => copyWith(
+        userRole: c.id,
+        predictionMode: c.predictionMode,
+        minChance: c.minChance,
+        minConfidence: c.minConfidence,
+        maxPreloadApps: c.maxPreloadApps,
+        prelaunchHeavyApps: c.prelaunchHeavyApps,
+        gamingModeAuto: c.gamingModeAuto,
+      );
 
   String get timeSavedLabel {
     if (timeSavedSeconds <= 0) return '0.0s';
@@ -213,6 +233,8 @@ class AppPrefs {
     bool?         gamingSnooze,
     bool?         gamingKeepScreenOn,
     bool?         predictionNotifications,
+    String?       userRole,
+    bool?         gamingModeAuto,
     bool?         greenReduceBg,
     bool?         greenReducePreload,
     bool?         greenAutoLowBattery,
@@ -252,6 +274,8 @@ class AppPrefs {
     gamingSnooze: gamingSnooze ?? this.gamingSnooze,
     gamingKeepScreenOn: gamingKeepScreenOn ?? this.gamingKeepScreenOn,
     predictionNotifications: predictionNotifications ?? this.predictionNotifications,
+    userRole:                userRole                ?? this.userRole,
+    gamingModeAuto:          gamingModeAuto          ?? this.gamingModeAuto,
     greenReduceBg:           greenReduceBg           ?? this.greenReduceBg,
     greenReducePreload:      greenReducePreload      ?? this.greenReducePreload,
     greenAutoLowBattery:     greenAutoLowBattery     ?? this.greenAutoLowBattery,
@@ -604,6 +628,8 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
         'trigger_audio': p.triggerAudio,
         'gaming_snooze_notifications': p.gamingSnooze,
         'gaming_keep_screen_on': p.gamingKeepScreenOn,
+        'gaming_mode_auto': p.gamingModeAuto,
+        'user_role': p.userRole,
         'pinned_apps': p.pinnedApps,
         'blacklisted_apps': p.blacklistedApps,
         'updated_at': DateTime.now().toIso8601String(),
@@ -644,6 +670,8 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
     final gamingSnoozeStr = await db.getSetting(_kGamingSnooze);
     final gamingKeepScreenOnStr = await db.getSetting(_kGamingKeepScreenOn);
     final predNotifStr = await db.getSetting(_kPredNotifications);
+    final userRoleStr  = await db.getSetting(_kUserRole);
+    final gamingAutoStr = await db.getSetting(_kGamingModeAuto);
 
     // Green Mode
     final gRedBgStr    = await db.getSetting(_kGreenReduceBg);
@@ -776,7 +804,7 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
       predictionMode:          modeStr == 'strict' ? 'strict' : 'smart',
       minChance:               (double.tryParse(minChanceStr ?? '') ?? 0.10).clamp(0.05, 0.50),
       appPreloadingEnabled:    appPreStr != null ? appPreStr == 'true' : true,
-      maxPreloadApps:          maxPreStr != null ? (int.tryParse(maxPreStr) ?? 3) : 3,
+      maxPreloadApps:          int.tryParse(maxPreStr ?? '') ?? 5,
       prelaunchHeavyApps:      prelaunchStr != 'false',   // default on (2026-11-13)
       triggerBoot: triggerBootStr != 'false',
       triggerUnlock: triggerUnlockStr != 'false',
@@ -784,6 +812,8 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
       gamingSnooze: gamingSnoozeStr != 'false',
       gamingKeepScreenOn: gamingKeepScreenOnStr != 'false',
       predictionNotifications: predNotifStr != null ? predNotifStr == 'true' : true,
+      userRole:                UserClass.parse(userRoleStr).id,
+      gamingModeAuto:          gamingAutoStr != 'false',
       greenReduceBg:           gRedBgStr != null ? gRedBgStr == 'true' : true,
       greenReducePreload:      gRedPreStr != null ? gRedPreStr == 'true' : true,
       greenAutoLowBattery:     gAutoBatStr != null ? gAutoBatStr == 'true' : true,
@@ -800,6 +830,21 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
       autoRetrainEnabled:      autoRetrainStr != null ? autoRetrainStr == 'true' : true,
       retrainFrequencyDays:    retrainFreqStr != null ? (int.tryParse(retrainFreqStr) ?? 7) : 7,
       modelSource:             modelSourceStr ?? 'personal',
+    );
+  }
+
+  /// Applies [c]'s presets (Settings can still change each one afterwards) and publishes them.
+  Future<void> applyUserClass(UserClass c) async {
+    final p = (state.value ?? const AppPrefs()).withUserClass(c);
+    await ref.read(safetySettingsProvider.notifier).setRamThreshold(c.ramThresholdPct);
+    await updateSetting(
+      userRole: p.userRole,
+      predictionMode: p.predictionMode,
+      minChance: p.minChance,
+      minConfidence: p.minConfidence,
+      maxPreloadApps: p.maxPreloadApps,
+      prelaunchHeavyApps: p.prelaunchHeavyApps,
+      gamingModeAuto: p.gamingModeAuto,
     );
   }
 
@@ -822,6 +867,8 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
     bool?   gamingSnooze,
     bool?   gamingKeepScreenOn,
     bool?   predictionNotifications,
+    String? userRole,
+    bool?   gamingModeAuto,
     bool?   greenReduceBg,
     bool?   greenReducePreload,
     bool?   greenAutoLowBattery,
@@ -879,6 +926,8 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
     if (predictionNotifications != null) {
       await db.setSetting(_kPredNotifications, predictionNotifications.toString());
     }
+    if (userRole != null) await db.setSetting(_kUserRole, userRole);
+    if (gamingModeAuto != null) await db.setSetting(_kGamingModeAuto, gamingModeAuto.toString());
     if (greenReduceBg != null) {
       await db.setSetting(_kGreenReduceBg, greenReduceBg.toString());
     }
@@ -946,6 +995,8 @@ class AppPrefsNotifier extends AsyncNotifier<AppPrefs> {
       gamingSnooze: gamingSnooze,
       gamingKeepScreenOn: gamingKeepScreenOn,
       predictionNotifications: predictionNotifications,
+      userRole:                userRole,
+      gamingModeAuto:          gamingModeAuto,
       greenReduceBg:           greenReduceBg,
       greenReducePreload:      greenReducePreload,
       greenAutoLowBattery:     greenAutoLowBattery,

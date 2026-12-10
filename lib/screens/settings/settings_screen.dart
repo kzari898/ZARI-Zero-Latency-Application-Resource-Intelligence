@@ -17,7 +17,9 @@ import '../../services/app_name_matcher.dart';
 import '../../services/app_prefs_service.dart';
 import '../../services/firebase_service.dart';
 import '../../services/green_mode_service.dart';
+import '../../models/user_class.dart';
 import '../../services/profile_backup_service.dart';
+import '../../services/profile_service.dart';
 import '../../services/sqlite_service.dart';
 import '../../services/system_monitor.dart';
 import '../../services/theme_service.dart';
@@ -517,6 +519,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             icon: Icons.settings_rounded,
             iconColor: GlassConstants.neonCyan,
             children: [
+              _ControlRow(
+                icon: Icons.badge_outlined,
+                label: 'User Profile Class',
+                subtitle: 'Picking one re-applies its pre-loading presets; you can still change each setting below',
+                color: GlassConstants.neonCyan,
+                trailing: DropdownButton<UserClass>(
+                  value: ref.watch(profileServiceProvider).value?.userClass ?? UserClass.parse(prefs.userRole),
+                  dropdownColor: isDark ? const Color(0xFF171717) : Colors.white,
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    for (final c in UserClass.values) DropdownMenuItem(value: c, child: Text(c.title)),
+                  ],
+                  onChanged: (c) async {
+                    if (c == null) return;
+                    await ref.read(profileServiceProvider.notifier).setUserClass(c);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('${c.title} presets applied')),
+                      );
+                    }
+                  },
+                ),
+              ),
+              const Divider(height: 20),
               _SettingRow(
                 icon: Icons.power_settings_new_rounded,
                 label: 'Start With Windows',
@@ -939,6 +965,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 accentColor: GlassConstants.neonViolet,
                 value: prefs.triggerAudio,
                 onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(triggerAudio: v),
+              ),
+              const Divider(height: 20),
+              _SettingRow(
+                icon: Icons.sports_esports_rounded,
+                label: 'Gaming: Automatic Gaming Mode',
+                subtitle: 'Turn on the game booster by itself when a game starts (Gamer profile turns this on)',
+                accentColor: GlassConstants.neonViolet,
+                value: prefs.gamingModeAuto,
+                onChanged: (v) => ref.read(appPrefsProvider.notifier).updateSetting(gamingModeAuto: v),
               ),
               const Divider(height: 20),
               _SettingRow(

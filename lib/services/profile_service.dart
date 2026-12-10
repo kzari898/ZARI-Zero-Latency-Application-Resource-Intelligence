@@ -4,11 +4,15 @@
 //  Includes Full Name, Nickname, Working Hours, & ZARI Preferences.
 // ============================================================
 
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/user_class.dart';
+import 'app_prefs_service.dart';
 import 'firebase_service.dart';
+import 'sqlite_service.dart';
 
 // ── SharedPreferences keys (prefixed with UID) ───────────────
 String _kFullName(String uid)             => 'zari_${uid}_full_name';
@@ -37,6 +41,8 @@ class UserProfile {
   final bool    predictionAssistance;
   final bool    appPreloading;
   final bool    contextAwareness;
+  /// SRS user class; null until chosen (shown as General User).
+  final UserClass? userClass;
 
   const UserProfile({
     this.fullName = '',
@@ -50,6 +56,7 @@ class UserProfile {
     this.predictionAssistance = true,
     this.appPreloading = true,
     this.contextAwareness = true,
+    this.userClass,
   });
 
   /// Backward-compatible primary display name
@@ -75,6 +82,7 @@ class UserProfile {
     bool? predictionAssistance,
     bool? appPreloading,
     bool? contextAwareness,
+    UserClass? userClass,
   }) => UserProfile(
     fullName:             fullName             ?? this.fullName,
     nickname:             nickname             ?? this.nickname,
@@ -87,6 +95,7 @@ class UserProfile {
     predictionAssistance: predictionAssistance ?? this.predictionAssistance,
     appPreloading:        appPreloading        ?? this.appPreloading,
     contextAwareness:     contextAwareness     ?? this.contextAwareness,
+    userClass:            userClass            ?? this.userClass,
   );
 
   Map<String, dynamic> toJson() => {
@@ -168,7 +177,33 @@ class ProfileNotifier extends AsyncNotifier<UserProfile> {
       predictionAssistance: prefs.getBool(_kPredAssist(uid)) ?? true,
       appPreloading:        prefs.getBool(_kAppPreload(uid)) ?? true,
       contextAwareness:     prefs.getBool(_kContextAware(uid)) ?? true,
+      userClass:            await _loadRole(uid),
     );
+  }
+
+  static Future<UserClass?> _loadRole(String uid) async {
+    try {
+      final role = await DatabaseHelper.instance.getUserRole(uid);
+      return role == null ? null : UserClass.parse(role);
+    } catch (e) {
+      debugPrint('[Profile] Could not read user class: $e');
+      return null;
+    }
+  }
+
+  /// Saves the user's class (zari_local.db user_profile.role + Firestore users/{uid}.role)
+  /// and applies its presets to the settings the engine uses.
+  Future<void> setUserClass(UserClass c) async {
+    final firebase = ref.read(firebaseServiceProvider);
+    final uid = firebase.currentUser?.uid;
+    if (uid == null) return;
+    await DatabaseHelper.instance.setUserRole(uid, c.id);
+    await ref.read(appPrefsProvider.notifier).applyUserClass(c);
+    final current = state.value ?? await _load(uid);
+    state = AsyncData(current.copyWith(userClass: c));
+    // Cloud copy: best effort, the local row is the one the app uses.
+    unawaited(firebase.saveUserRole(uid, c.id).timeout(const Duration(seconds: 10))
+        .catchError((Object e) => debugPrint('[Profile] User class not synced: $e')));
   }
 
   Future<void> save({

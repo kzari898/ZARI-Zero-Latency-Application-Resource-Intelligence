@@ -12,6 +12,8 @@
 	<ItemGroup>
 		<Compile Include="..\ZariBackend\ForestModel.cs" Link="Linked\ForestModel.cs" />
 		<Compile Include="..\ZariBackend\FeatureVector.cs" Link="Linked\FeatureVector.cs" />
+		<Compile Include="..\ZariBackend\SwitchHistory.cs" Link="Linked\SwitchHistory.cs" />
+		<Compile Include="..\ZariBackend\LearnedHabits.cs" Link="Linked\LearnedHabits.cs" />
 		<Compile Include="..\ZariBackend\LaunchScorer.cs" Link="Linked\LaunchScorer.cs" />
 		<Compile Include="..\ZariBackend\MlpModel.cs" Link="Linked\MlpModel.cs" />
 		<Compile Include="..\ZariBackend\PreloadPlanner.cs" Link="Linked\PreloadPlanner.cs" />

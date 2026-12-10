@@ -52,6 +52,8 @@ namespace ZariBackend
         // Gaming-mode switches (Settings, spec FR7.2).
         public bool GamingSnoozeNotifications { get; set; } = true;
         public bool GamingKeepScreenOn { get; set; } = true;
+        /// <summary>Settings → Automatic Gaming Mode: off = a game is still detected and reported, but the booster stays off.</summary>
+        public bool GamingModeAuto { get; set; } = true;
 
         // "RAM Managed" (spec FR2.1): bytes loaded into the file cache and RAM
         // freed by zombie cleanup, today.
@@ -309,7 +311,8 @@ namespace ZariBackend
                     _gamingState.SessionStartTime = DateTime.Now;
 
                     // FE-4: Auto-snooze notifications and lock brightness
-                    EnableGamingModeBooster(_gamingState.ActiveGameName);
+                    if (GamingModeAuto) EnableGamingModeBooster(_gamingState.ActiveGameName);
+                    else Console.WriteLine($"[ActionEngine] 🎮 Game detected: '{_gamingState.ActiveGameName}' (automatic gaming mode is off).");
                 }
             }
             else

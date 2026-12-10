@@ -56,6 +56,24 @@ namespace ZariBackend
             return f;
         }
 
+        /// <summary>
+        /// Switch-trained forest: the 14 context inputs, then a one-hot of the app being left (prev1)
+        /// and one of the app before it (prev2), both over <paramref name="prevLabels"/>
+        /// (build_features with prev_labels; "none" = all zeros).
+        /// </summary>
+        public static float[] BuildWithHistory(RawContext c, IReadOnlyList<string> prevLabels, string prev1, string prev2)
+        {
+            int n = prevLabels.Count;
+            var f = new float[Length + 2 * n];
+            Array.Copy(Build(c), f, Length);
+            for (int i = 0; i < n; i++)
+            {
+                if (prevLabels[i] == prev1) f[Length + i] = 1;
+                if (prevLabels[i] == prev2) f[Length + n + i] = 1;
+            }
+            return f;
+        }
+
         private static double Norm(double x, double lo, double hi) =>
             (Math.Clamp(x, lo, hi) - lo) / (hi - lo);
     }

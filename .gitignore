@@ -82,3 +82,6 @@ ZariBackend.Tests/obj/
 
 /windows-release/
 /exe/
+
+# CatBoost training scratch output (model_comparison runs)
+catboost_info/

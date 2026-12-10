@@ -90,7 +90,7 @@ class PredictionNotifier extends Notifier<PredictionState> {
       final prefs = ref.read(appPrefsProvider).value;
       final blacklist = (prefs?.blacklistedApps ?? []).toSet();
       final pinned = prefs?.pinnedApps ?? [];
-      final maxPreload = (prefs?.maxPreloadApps ?? 3).clamp(1, 5);
+      final maxPreload = (prefs?.maxPreloadApps ?? 5).clamp(1, 5);
 
       List<String> installed = [];
       try {
@@ -216,7 +216,7 @@ class PredictionNotifier extends Notifier<PredictionState> {
       final prefs = ref.read(appPrefsProvider).value;
       final blk = (prefs?.blacklistedApps ?? []).toSet();
       final pinned = prefs?.pinnedApps ?? [];
-      final maxPreload = (prefs?.maxPreloadApps ?? 3).clamp(1, 5);
+      final maxPreload = (prefs?.maxPreloadApps ?? 5).clamp(1, 5);
 
       List<String> installed = [];
       try {
@@ -1067,7 +1067,7 @@ class _TicketRail extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final max = (ref.watch(appPrefsProvider).value?.maxPreloadApps ?? 3).clamp(1, 5);
+    final max = (ref.watch(appPrefsProvider).value?.maxPreloadApps ?? 5).clamp(1, 5);
     return GlassCard(
       padding: const EdgeInsets.all(24),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
