@@ -103,7 +103,8 @@ class EngineStatus {
     final audio = (j['audio'] as Map?)?.cast<String, dynamic>();
     final inst = (j['installed'] as Map?)?.cast<String, dynamic>() ?? const {};
     return EngineStatus(
-      updatedAt: DateTime.tryParse(j['updated_at'] as String? ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0),
+      // The engine writes UTC ("...Z"); screens show it as local time.
+      updatedAt: DateTime.tryParse(j['updated_at'] as String? ?? '')?.toLocal() ?? DateTime.fromMillisecondsSinceEpoch(0),
       pollSeconds: _d(j['poll_seconds']) ?? 3,
       greenMode: j['green_mode'] == true,
       engineCpuPercent: _d(j['engine_cpu_percent']),

@@ -188,7 +188,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         ('Release', 'v1.0.0 (thesis build)', false),
         ('Models', 'Random forest + neural net (TFLite)', false),
         ('Storage', 'SQLite on device, Firebase sync', false),
-        ('Features', '12-value context vector', false),
+        ('Features', 'Time and device context', false),
         ('Inference', 'On device, no cloud calls', false),
       ]),
     ]);

@@ -1,0 +1,62 @@
+<!doctype html><meta charset="utf-8"><title>Poster hero: app keys, one already lit</title>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+const q = new URLSearchParams(location.search), W = +q.get('w'), H = +q.get('h'), N = +q.get('n');
+const post = (body) => fetch('http://127.0.0.1:8123/', {method: 'POST', mode: 'no-cors', body});
+addEventListener('error', e => post('ERR ' + e.message)); addEventListener('unhandledrejection', e => post('ERR ' + e.reason));
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+const r = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true});
+r.setSize(W, H, false); r.shadowMap.enabled = true; r.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0);
+scene.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .25;
+const cam = new THREE.PerspectiveCamera(22, W / H, .1, 100); cam.position.set(-.6, 10.2, 12.5); cam.lookAt(.75, -.2, .55);
+
+// Generic app icons, drawn as strokes on a 100 x 100 grid.
+const ICONS = ['M36 30L16 50L36 70M64 30L84 50L64 70M56 22L44 78', 'M50 16a34 34 0 1 0 .1 0M16 50H84M50 16C28 36 28 64 50 84M50 16C72 36 72 64 50 84',
+  'M28 14H60L76 30V86H28ZM40 46H64M40 58H64M40 70H56', 'M38 72V24L74 16V64M38 72a10 10 0 1 1-.1-5M74 64a10 10 0 1 1-.1-5',
+  'M14 26H86V74H14ZM14 28L50 56L86 28', 'M16 22H84V64H50L32 80V64H16Z', 'M14 26H40L48 36H86V76H14Z', 'M14 20H86V80H14ZM26 38L38 50L26 62M46 64H64',
+  'M18 82H84M28 82V54M46 82V34M64 82V44M80 82V20', 'M16 20H84V80H16ZM18 70L40 46L56 62L66 52L82 68M62 34a5 5 0 1 0 .1 0', 'M34 22L76 50L34 78Z', 'M18 24H82V82H18ZM18 42H82M34 14V30M66 14V30'];
+const icon = (d, color, bg) => { const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d');
+  x.fillStyle = bg; x.fillRect(0, 0, 512, 512); x.translate(102, 102); x.scale(3.08, 3.08); x.strokeStyle = color; x.lineWidth = 6.5; x.lineCap = x.lineJoin = 'round'; x.stroke(new Path2D(d));
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; return t; };
+const body = new RoundedBoxGeometry(1, .62, 1, 8, .13), face = new THREE.PlaneGeometry(.8, .8).rotateX(-Math.PI / 2);
+const LIT = {'0,0': 1, '-2,2': .3, '3,-1': .3}, STEP = 1.13, AQUA = new THREE.Color('#6fbfc6');
+let k = 0;
+for (let z = -8; z <= 6; z++) for (let x = -11; x <= 11; x++) {
+  const lit = LIT[`${x},${z}`] || 0, d = ICONS[lit === 1 ? 2 : x === 3 && z === -1 ? 4 : (k++ * 5 + (z + 8) * 3) % ICONS.length], y = lit === 1 ? .75 : .42 * Math.exp(-(x * x + z * z) / 5) + (lit ? .1 : (rnd() - .5) * .16);
+  const m = new THREE.Mesh(body, new THREE.MeshPhysicalMaterial({color: lit === 1 ? '#a9e4e8' : '#343f44', roughness: .34, metalness: .1, clearcoat: .5, clearcoatRoughness: .3, emissive: AQUA, emissiveIntensity: lit === 1 ? .8 : lit * .34}));
+  m.position.set(x * STEP, y, z * STEP); m.castShadow = lit !== 1; m.receiveShadow = true; scene.add(m);
+  const t = icon(d, lit === 1 ? '#02292d' : lit ? '#f1fbfc' : '#c3ced1', lit === 1 ? '#dcf8f9' : lit ? '#48767c' : '#343f44');
+  const f = new THREE.Mesh(face, lit ? new THREE.MeshBasicMaterial({map: t, toneMapped: false}) : new THREE.MeshStandardMaterial({map: t, roughness: .5}));
+  f.position.set(x * STEP, y + .3115, z * STEP); f.receiveShadow = true; scene.add(f);
+}
+// The mouse pointer, floating just short of the lit key.
+const s = new THREE.Shape(); [[0, 0], [0, -4.1], [.98, -3.2], [1.36, -4.11], [2.05, -3.84], [1.67, -2.95], [2.98, -2.9]].forEach(([x, y], i) => i ? s.lineTo(x, y) : s.moveTo(x, y));
+const ptr = new THREE.Mesh(new THREE.ExtrudeGeometry(s, {depth: .34, bevelEnabled: true, bevelSize: .09, bevelThickness: .09, bevelSegments: 8}), new THREE.MeshPhysicalMaterial({color: '#ffffff', roughness: .28, clearcoat: .6, emissive: '#ffffff', emissiveIntensity: .1}));
+ptr.scale.setScalar(.18); ptr.rotation.set(-1.22, .1, .04); ptr.position.set(.42, 2.1, 1.55); ptr.castShadow = true; scene.add(ptr);
+
+const sun = new THREE.DirectionalLight('#eef3f4', 1.8); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0008; sun.shadow.normalBias = .02;
+Object.assign(sun.shadow.camera, {left: -13, right: 13, top: 11, bottom: -11, far: 40}); scene.add(sun);
+const glow = new THREE.PointLight('#86cbd1', 26, 16, 1.6); glow.castShadow = true; glow.shadow.mapSize.set(1024, 1024); glow.shadow.bias = -.002; scene.add(glow);
+
+// Average many renders with moved lights and sub-pixel shifts: soft shadows and clean edges.
+const gl = r.getContext(), buf = new Uint8Array(W * H * 4), sum = new Float32Array(W * H * 4);
+for (let i = 0; i < N; i++) {
+  sun.position.set(-7 + rnd() * 4, 11 + rnd() * 2, -6 + rnd() * 4);
+  glow.position.set((rnd() - .5) * 1.1, 1.3 + rnd() * .4, (rnd() - .5) * 1.1);
+  cam.setViewOffset(W, H, rnd() - .5 - W * .24, rnd() - .5 - H * .17, W, H); r.render(scene, cam);
+  gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, buf); for (let j = 0; j < buf.length; j++) sum[j] += buf[j];
+}
+const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), im = x.createImageData(W, H);
+const smooth = t => (t = Math.min(1, Math.max(0, t))) * t * (3 - 2 * t);
+for (let y = 0; y < H; y++) { const v = y / H, fade = smooth((v - .13) / .25) * smooth((.93 - v) / .2);  // melts into the black poster
+  for (let i = 0; i < W; i++) { const a = ((H - 1 - y) * W + i) * 4, b = (y * W + i) * 4; for (let n = 0; n < 3; n++) im.data[b + n] = sum[a + n] / N * fade * smooth((i / W - .47) / .15) + rnd() - .5; im.data[b + 3] = 255; } }
+x.putImageData(im, 0, 0);
+const bloom = document.createElement('canvas'); bloom.width = W; bloom.height = H; const bx = bloom.getContext('2d'); bx.filter = `blur(${W / 45}px) brightness(.85)`; bx.drawImage(c, 0, 0);
+x.globalCompositeOperation = 'screen'; x.globalAlpha = .5; x.drawImage(bloom, 0, 0);
+c.toBlob(post, 'image/jpeg', .95);
+</script>

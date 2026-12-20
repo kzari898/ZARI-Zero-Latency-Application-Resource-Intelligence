@@ -23,6 +23,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/constants/glass_constants.dart';
 import '../../core/router/app_router.dart';
 import '../../models/user_class.dart';
+import '../../services/app_prefs_service.dart';
 import '../../services/firebase_service.dart';
 import '../../services/profile_service.dart';
 import '../../widgets/avatar_picker_dialog.dart';
@@ -191,6 +192,14 @@ class _ProfileOnboardingScreenState
       onboarded: true,
     );
     await ref.read(profileServiceProvider.notifier).setUserClass(_userClass ?? UserClass.general);
+    // A permission switched off in steps 6-8 turns its feature off (location has no setting of its own).
+    if (!_permDataCollector || !_permNotifications || !_permReadingData) {
+      await ref.read(appPrefsProvider.notifier).updateSetting(
+        contextAwarenessEnabled: _permDataCollector ? null : false,
+        predictionNotifications: _permNotifications ? null : false,
+        appTrackingEnabled:      _permReadingData ? null : false,
+      );
+    }
 
     if (!mounted) return;
     // Advance to Step 9 (Welcome screen)

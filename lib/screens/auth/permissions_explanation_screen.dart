@@ -10,9 +10,10 @@ class PermissionsExplanationScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    
+    final isDark = theme.brightness == Brightness.dark;
+
     return Scaffold(
-      backgroundColor: GlassConstants.scaffoldBg,
+      backgroundColor: theme.scaffoldBackgroundColor,
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 500),
@@ -28,7 +29,7 @@ class PermissionsExplanationScreen extends StatelessWidget {
                   Text(
                     'Permissions needed',
                     style: theme.textTheme.headlineSmall?.copyWith(
-                      color: GlassConstants.textPrimary,
+                      color: isDark ? const Color(0xFFF2F2F2) : GlassConstants.textPrimary,
                       fontWeight: FontWeight.bold,
                     ),
                   ),

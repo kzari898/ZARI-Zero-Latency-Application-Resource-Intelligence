@@ -85,3 +85,10 @@ ZariBackend.Tests/obj/
 
 # CatBoost training scratch output (model_comparison runs)
 catboost_info/
+
+# Career Expo downloads (CVs hold phone numbers): deployed to hosting, not committed
+public/files/
+
+# Local only: CVs hold phone numbers; recordings exceed GitHub's 100 MB file limit
+/CV/
+/Project recording/

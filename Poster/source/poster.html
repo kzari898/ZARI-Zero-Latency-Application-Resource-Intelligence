@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>ZARI Career Expo poster</title>
+<style>
+@font-face{font-family:Urbanist;src:url(Urbanist.ttf);font-weight:100 900}
+@page{size:914.4mm 609.6mm;margin:0}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{width:914.4mm;height:609.6mm;background:#000;color:#fff;font-family:Urbanist;font-weight:500;position:relative;overflow:hidden}
+body>*{position:absolute;left:22mm;right:22mm}
+.top{top:22mm;display:flex;align-items:center;justify-content:space-between;font-size:10.5mm;line-height:1.3;color:#c9cdd0}
+.brand{display:flex;align-items:center;gap:9mm;color:#fff}
+.tile{width:32mm;height:32mm;border-radius:8mm;background:#93F1F7;color:#04181a;display:grid;place-items:center;font-size:23mm;font-weight:800}
+.brand b{display:block;font-size:23mm;font-weight:700;letter-spacing:.06em;line-height:1}
+.top p{text-align:right}
+.hero{left:0;top:0;width:914.4mm;height:384mm}
+h1{top:63mm;left:18.5mm;font-size:77mm;font-weight:680;line-height:1.04;letter-spacing:-.04em}
+.sub{top:243mm;right:490mm;font-size:16.5mm;line-height:1.25}
+.race{top:305mm;left:0;right:0}
+.bar{height:28mm;display:flex;align-items:center;justify-content:space-between;padding:0 8mm 0 22mm;border-radius:0 7mm 7mm 0;font-size:13mm;font-weight:600}
+.bar b{font-size:23mm;font-weight:750;letter-spacing:-.02em}
+.cold{width:892.4mm;background:#2a2e30}
+.warm{width:calc(892.4mm*1.057/3.288);margin-top:4mm;background:#9AD3D8;color:#04181a}
+.note{position:absolute;left:303mm;right:22mm;top:38.5mm;font-size:11mm;line-height:1.3;color:#c9cdd0}
+.facts{top:385mm;display:grid;grid-template-columns:repeat(4,1fr);gap:16mm}
+h2{font-size:18mm;font-weight:700;letter-spacing:-.015em;line-height:1.1;margin-bottom:2mm;color:#9AD3D8}
+.facts p{font-size:12.6mm;line-height:1.24;color:#e2e6e8;text-wrap:pretty}
+.qr{left:0;right:0;bottom:0;height:149mm;padding:22mm;background:#fff;color:#000;display:grid;grid-template-columns:repeat(3,1fr)}
+.qr div{display:flex;gap:11.5mm;align-items:flex-end}
+.qr svg{width:104mm;height:104mm;flex:none;display:block}
+.qr p{font-size:13mm;max-width:132mm;text-wrap:balance;line-height:1.16}
+.qr b{display:block;font-size:20mm;font-weight:780;line-height:1.05;margin-bottom:2mm}
+</style>
+<img class="hero" src="hero.jpg">
+<div class="top"><div class="brand"><div class="tile">Z</div><div><b>ZARI</b>Zero-latency Application Resource Intelligence</div></div>
+<p>Final Year Project, COMSATS University Islamabad<br>Supervisor: Ms. Sara Ali</p></div>
+<h1>Ready before<br>you click.</h1>
+<p class="sub">ZARI learns your routine on Windows and loads your next app before you open it.</p>
+<div class="race"><div class="bar cold"><span>Word, opened cold</span><b>3.3 s</b></div><div class="bar warm"><span>Word, in memory</span><b>1.1 s</b></div>
+<p class="note">Time to open Microsoft Word on our test PC.</p></div>
+<div class="facts"><div><h2>Learns you</h2><p>Time, network, power, heat, RAM and your last two apps.</p></div>
+<div><h2>Predicts</h2><p>Random Forest and neural network: 95.3% top-five hits in our model test.</p></div>
+<div><h2>Protects</h2><p>Pauses on a hot CPU (75&nbsp;°C), full RAM (80%) or low battery (20%).</p></div>
+<div><h2>Built with</h2><p>C#, .NET, Flutter, Python and Firebase.</p></div></div>
+<div class="qr"><div>{{page}}<p><b>All in one</b>Project page, video and poster</p></div>
+<div>{{huzaifa}}<p><b>CV</b>Muhammad Huzaifa Samad</p></div>
+<div>{{zarmaan}}<p><b>CV</b>Muhammad Amir Zarmaan Ullah Khan</p></div></div>
+</html>

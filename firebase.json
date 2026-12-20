@@ -28,6 +28,8 @@
       "**/node_modules/**"
     ],
     "rewrites": [
+      { "source": "/huzaifa", "destination": "/files/huzaifa.html" },
+      { "source": "/zarmaan", "destination": "/files/zarmaan.html" },
       {
         "source": "**",
         "destination": "/index.html"

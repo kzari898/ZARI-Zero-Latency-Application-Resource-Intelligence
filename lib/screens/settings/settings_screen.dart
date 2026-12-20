@@ -1617,7 +1617,7 @@ class _ModelInfoCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Random Forest Classifier (12 Context Features, ${modelInfo?.numClasses ?? 7} Target Apps)',
+                      'Random Forest Classifier (time + device context, ${modelInfo?.numClasses ?? 7} target apps)',
                       style: theme.textTheme.bodyMedium,
                     ),
                   ],

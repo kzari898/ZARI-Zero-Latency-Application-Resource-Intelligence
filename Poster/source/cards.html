@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>ZARI Career Expo cards</title>
+<style>
+@font-face{font-family:Urbanist;src:url(Urbanist.ttf);font-weight:100 900}
+@page{size:297mm 210mm;margin:0}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{width:296.8mm;height:209.8mm;display:grid;grid-template:1fr 1fr/1fr 1fr;overflow:hidden;font:500 3.1mm/1.2 Urbanist;color:#000}
+.card{padding:5mm 5mm 0;position:relative;outline:.1mm dashed #b5babd}
+.panel{position:relative;height:46mm;border-radius:4mm;overflow:hidden;background:#000;color:#fff}
+.panel>*{position:absolute;left:5mm}
+.panel img{left:0;top:0;width:100%}
+.brand{top:4.2mm;display:flex;align-items:center;gap:2.2mm;font-size:2.8mm}
+.tile{width:8mm;height:8mm;border-radius:2mm;background:#93F1F7;color:#04181a;display:grid;place-items:center;font-size:5.7mm;font-weight:800}
+.brand b{display:block;font-size:4.9mm;font-weight:700;letter-spacing:.06em;line-height:1}
+.panel .uni{left:auto;right:5mm;top:4.6mm;font-size:2.7mm;line-height:1.3;text-align:right;color:#c9cdd0}
+h1{top:13.4mm;margin-left:-.4mm;font-size:10.2mm;font-weight:680;line-height:1.04;letter-spacing:-.04em}
+.sub{top:35.8mm;width:62mm;font-size:2.95mm}
+.codes{display:grid;grid-template-columns:repeat(3,28.5mm);justify-content:space-between;padding-top:4.2mm}
+.codes svg{width:28mm;height:28mm;display:block;margin-bottom:2mm}
+.codes b{display:block;font-size:4.3mm;font-weight:780;line-height:1.1;margin-bottom:.4mm}
+.codes p{white-space:nowrap}
+.codes small{font-size:2.7mm}
+</style>
+{{cards}}
+</html>
