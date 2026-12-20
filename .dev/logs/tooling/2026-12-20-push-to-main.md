@@ -1,6 +1,6 @@
 ---
 title: Push 11-20 Dec work to main, without Claude credit
-status: in-progress
+status: done
 created: 2026-12-20
 updated: 2026-12-20
 area: tooling
@@ -13,9 +13,18 @@ area: tooling
 - .gitignore: added /CV/ (phone numbers) and /Project recording/ (126 MB video, over GitHub's 100 MB limit).
 - Scanned staged text for keys and phone numbers: none found.
 
+- User approved the history rewrite ("ya do it"). Backup of all refs first:
+  .dev/rough/git-backup/zari-before-credit-removal-2026-12-20.bundle (verified; refs-before.txt beside it).
+- git filter-branch --msg-filter on main, ui-motion and chore/repo-cleanup-2026-11-11: removed only the Claude co-author lines.
+  Checked before pushing: files, authors, dates, titles and commit counts identical; mentions 39 -> 0 (main), 4 -> 0 (chore).
+- Force-pushed the three branches with --force-with-lease pinned to the old commit ids.
+
 ## Outcome
-- New commits no longer credit Claude.
-- 39 of the 47 older commits on main still do. Removing those means rewriting history and force-pushing main.
+- No commit message on the three GitHub branches credits Claude.
+- Commit ids changed, so ids quoted in older logs refer to the backup, not to the new history.
 
 ## Follow-ups
-- User to decide on the history rewrite (the repo is shared, so other clones would need a fresh clone).
+- Other clones (e.g. the kzari898 account) must clone again, and must not push their old main.
+- GitHub's contributor list can take a while to refresh.
+- Local-only branches feature/engine-preload-spec-completion and improve/security-ml-reliability still have the old history: do not push them.
+- To undo: git clone the bundle.

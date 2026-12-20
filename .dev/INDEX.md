@@ -92,4 +92,4 @@ Moved-out files (local only): see [rough/README.md](rough/README.md).
 | [logs/docs/2026-12-19-project-video.md](logs/docs/2026-12-19-project-video.md) | 3-minute project video for industrial evaluation (brag + motion graphics) | done | 2026-12-19 | 2026-12-19 |
 | [logs/docs/2026-12-20-career-expo-poster.md](logs/docs/2026-12-20-career-expo-poster.md) | Career Expo banner (landscape, 3 x 2 ft) and cards (4 per A4) with QR codes | in-progress | 2026-12-20 | 2026-12-20 |
 | [logs/review/2026-12-20-installer-up-to-date-check.md](logs/review/2026-12-20-installer-up-to-date-check.md) | Does ZARI-Setup.exe include all the latest changes? (yes) | done | 2026-12-20 | 2026-12-20 |
-| [logs/tooling/2026-12-20-push-to-main.md](logs/tooling/2026-12-20-push-to-main.md) | Push 11-20 Dec work to main, without Claude credit | in-progress | 2026-12-20 | 2026-12-20 |
+| [logs/tooling/2026-12-20-push-to-main.md](logs/tooling/2026-12-20-push-to-main.md) | Push 11-20 Dec work to main, without Claude credit | done | 2026-12-20 | 2026-12-20 |
