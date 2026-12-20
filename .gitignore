@@ -69,8 +69,8 @@ ZariBackend/bin/
 ZariBackend/obj/
 ZariBackend/.vs/
 
-# .dev: logs are tracked, rough files stay local
-.dev/rough/
+# .dev: work logs stay on this PC
+/.dev/
 
 # graphify output (local knowledge graph)
 graphify-out/
